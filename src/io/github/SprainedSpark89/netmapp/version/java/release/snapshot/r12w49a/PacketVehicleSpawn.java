@@ -19,9 +19,9 @@ public class PacketVehicleSpawn extends Packet {
 		this.args.add(Integer.TYPE);
 		this.args.add(Integer.TYPE);
 		this.args.add(Integer.TYPE);
+		this.args.add(Byte.TYPE);
+		this.args.add(Byte.TYPE);
 		this.args.add(Integer.TYPE);
-		this.args.add(Byte.TYPE);
-		this.args.add(Byte.TYPE);
 		this.args.add(Short.TYPE);
 		this.args.add(Short.TYPE);
 		this.args.add(Short.TYPE);
@@ -45,21 +45,21 @@ public class PacketVehicleSpawn extends Packet {
 	
 	@Override
 	public void read(ByteBuffer buf, ParsedPacket out, StringBuilder desc, Class<?> arg) {
-		float velX = 0;
-		float velY = 0;
-		float velZ = 0;
+		short velX = 0;
+		short velY = 0;
+		short velZ = 0;
 		if((int)out.values.get(7) > 0) {
-			velX = (float)NetMapp.parseArgs(out.packet, buf, Float.TYPE, (short) 0);
-			velY = (float)NetMapp.parseArgs(out.packet, buf, Float.TYPE, (short) 0);
-			velZ = (float)NetMapp.parseArgs(out.packet, buf, Float.TYPE, (short) 0);
+			velX = (short)NetMapp.parseArgs(out.packet, buf, Short.TYPE, (short) 0);
+			velY = (short)NetMapp.parseArgs(out.packet, buf, Short.TYPE, (short) 0);
+			velZ = (short)NetMapp.parseArgs(out.packet, buf, Short.TYPE, (short) 0);
 		}
 		
 		out.values.add(velX);
-		desc.append("Float: ").append(velX).append(", ");
+		desc.append("Short: ").append(velX).append(", ");
 		out.values.add(velY);
-		desc.append("Float: ").append(velY).append(", ");
+		desc.append("Short: ").append(velY).append(", ");
 		out.values.add(velZ);
-		desc.append("Float: ").append(velZ).append(", ");
+		desc.append("Short: ").append(velZ).append(", ");
 	}
 
 }

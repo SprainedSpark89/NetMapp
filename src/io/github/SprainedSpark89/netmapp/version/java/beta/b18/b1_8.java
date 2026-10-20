@@ -51,7 +51,7 @@ import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketAddEntity;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketEntityDataSync;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketPlayerInput;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketSleep;
-import io.github.SprainedSpark89.netmapp.version.java.beta.b14.PacketNotification;
+import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketNotification;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketForceAddEntity;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketInvClick;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketStat;
@@ -61,7 +61,7 @@ import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.P
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketExecutionPoints;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketHealth;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketKeepAlive;
-import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketLogin;
+import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre2.PacketLogin;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketPlayerListEntry;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketServerListEntry;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre2.PacketExecutionPointOrbAdd;

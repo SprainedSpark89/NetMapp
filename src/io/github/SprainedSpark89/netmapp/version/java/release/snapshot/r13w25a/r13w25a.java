@@ -11,7 +11,7 @@ import io.github.SprainedSpark89.netmapp.version.java.alpha.a1015.PacketAnimate;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a1015.PacketPlayerMoveLook;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a1015.PacketPlayerPos;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a105.PacketKickDisconnect;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a105_01.PacketBlockChange;
+import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w30a.PacketBlockChange;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a105_01.PacketDig;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a106.PacketEntity;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a106.PacketEntityTP;
@@ -31,7 +31,7 @@ import io.github.SprainedSpark89.netmapp.version.java.beta.b10.PacketSignData;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b12.PacketPaintingSpawn;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketEntityDataSync;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketSleep;
-import io.github.SprainedSpark89.netmapp.version.java.beta.b14.PacketNotification;
+import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketNotification;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketForceAddEntity;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketEffectAdd;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketEffectRemove;
@@ -43,7 +43,7 @@ import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b19_pre2.P
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b19_pre4.PacketExecutionPoints;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b19_pre4.PacketMenuClick;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b19_pre5.PacketCreativeMenuSlot;
-import io.github.SprainedSpark89.netmapp.version.java.beta.test_build.b16_tb3.PacketBlockUpdate;
+import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w42b.PacketBlockUpdate;
 import io.github.SprainedSpark89.netmapp.version.java.release.r144.PacketMapData;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.ReleaseSnapshotVersion;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r11w49a.PacketModPluginDataTransfer;
@@ -51,7 +51,7 @@ import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w03a.P
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w08a.PacketMultiBlockChange;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w08a.PacketRespawn;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w16a.PacketCommandSuggestion;
-import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w17a.PacketServerEncryption;
+import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w25a.PacketServerEncryption;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w18a.PacketHandshake;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w18a.PacketLogin;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w22a.PacketPlace;
@@ -62,7 +62,7 @@ import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w24a.P
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w25a.PacketClientEncryption;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w25a.PacketSound;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w27a.PacketAddEntity;
-import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w27a.PacketChunks;
+import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w50a.PacketChunks;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w27a.PacketMapChunk;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w27a.PacketRemoveEntity;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w27a.PacketTriggerBlockEvent;
@@ -259,7 +259,7 @@ public class r13w25a extends ReleaseSnapshotVersion {
 		p = new PacketSound(new ArrayList<Class<?>>(), new ArrayList<String>()); // 62
 		this.packetList.put(p, p.packetType);
 		
-		p = new PacketParticles(new ArrayList<Class<?>>(), new ArrayList<String>()); // 62
+		p = new PacketParticles(new ArrayList<Class<?>>(), new ArrayList<String>()); // 63
 		this.packetList.put(p, p.packetType);
 		
 		

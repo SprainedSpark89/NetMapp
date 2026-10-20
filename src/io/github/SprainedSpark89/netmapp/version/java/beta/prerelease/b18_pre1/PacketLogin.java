@@ -23,7 +23,7 @@ public class PacketLogin extends Packet {
 		this.argsDesc.add("Gamemode");
 		this.argsDesc.add("Dimension");
 		this.argsDesc.add("Difficulty");
-		this.argsDesc.add("Max Player Count");
+		this.argsDesc.add("World Height"); // no longer hard coded?
 		this.packetID = 1;
 		this.packetType = PacketType.login;
 	}

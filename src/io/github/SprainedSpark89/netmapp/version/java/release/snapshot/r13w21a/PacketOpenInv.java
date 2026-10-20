@@ -18,11 +18,13 @@ public class PacketOpenInv extends Packet {
 		this.args.add(Byte.TYPE);
 		this.args.add(String.class);
 		this.args.add(Byte.TYPE);
+		this.args.add(Boolean.TYPE);
 		this.args.add(Integer.TYPE);
 		this.argsDesc.add("MenuID");
 		this.argsDesc.add("Menu Type");
 		this.argsDesc.add("Displayed Name");
 		this.argsDesc.add("Size");
+		this.argsDesc.add("Custom Name");
 		this.argsDesc.add("Owner ID");
 		this.packetID = 100;
 		this.packetType = PacketType.openInv;

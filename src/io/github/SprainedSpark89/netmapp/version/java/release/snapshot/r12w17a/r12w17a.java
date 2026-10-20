@@ -42,7 +42,7 @@ import io.github.SprainedSpark89.netmapp.version.java.beta.b12.PacketSetSlot;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b12.PacketTriggerBlockEvent;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketEntityDataSync;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketSleep;
-import io.github.SprainedSpark89.netmapp.version.java.beta.b14.PacketNotification;
+import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketNotification;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketForceAddEntity;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketStat;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketEffectAdd;
@@ -69,7 +69,6 @@ import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w03a.P
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w03a.PacketHeadAngles;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w06a.PacketTileEntityData;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w07a.PacketMapChunk;
-import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w08a.PacketLogin;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w08a.PacketMultiBlockChange;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w08a.PacketRespawn;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w16a.PacketCommandSuggestion;

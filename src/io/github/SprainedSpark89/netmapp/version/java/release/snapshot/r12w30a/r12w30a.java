@@ -12,7 +12,6 @@ import io.github.SprainedSpark89.netmapp.version.java.alpha.a1015.PacketPlayerMo
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a1015.PacketPlayerPos;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a1017.PacketTime;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a105.PacketKickDisconnect;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a105_01.PacketBlockChange;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a105_01.PacketDig;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a106.PacketEntity;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.a106.PacketEntityTP;
@@ -36,7 +35,7 @@ import io.github.SprainedSpark89.netmapp.version.java.beta.b12.PacketPaintingSpa
 import io.github.SprainedSpark89.netmapp.version.java.beta.b12.PacketPlayerActionChange;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketEntityDataSync;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketSleep;
-import io.github.SprainedSpark89.netmapp.version.java.beta.b14.PacketNotification;
+import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketNotification;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketForceAddEntity;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketStat;
 import io.github.SprainedSpark89.netmapp.version.java.beta.prerelease.b18_pre1.PacketEffectAdd;
@@ -62,7 +61,7 @@ import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w06a.P
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w08a.PacketMultiBlockChange;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w08a.PacketRespawn;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w16a.PacketCommandSuggestion;
-import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w17a.PacketServerEncryption;
+import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w25a.PacketServerEncryption;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w18a.PacketClientSettings;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w18a.PacketHandshake;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w18a.PacketLogin;

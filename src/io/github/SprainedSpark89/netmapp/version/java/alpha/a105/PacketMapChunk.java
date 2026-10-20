@@ -24,6 +24,8 @@ public class PacketMapChunk extends Packet {
 		this.argsDesc.add("X Size");
 		this.argsDesc.add("Y Size");
 		this.argsDesc.add("Z Size");
+		this.argsDesc.add("Compressed Size");
+		this.argsDesc.add("Compressed Data");
 		this.packetID = 10;
 		this.packetType = PacketType.worldData;
 	}

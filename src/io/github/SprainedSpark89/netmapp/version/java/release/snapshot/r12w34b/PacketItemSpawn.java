@@ -29,7 +29,7 @@ public class PacketItemSpawn extends Packet {
 		this.argsDesc.add("ItemID");
 		this.argsDesc.add("Item Count");
 		this.argsDesc.add("Item Damage");
-		
+		this.argsDesc.add("NBT");
 		this.argsDesc.add("X");
 		this.argsDesc.add("Y");
 		this.argsDesc.add("Z");

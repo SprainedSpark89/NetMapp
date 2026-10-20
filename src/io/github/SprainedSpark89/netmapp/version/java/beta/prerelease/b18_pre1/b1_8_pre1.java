@@ -50,7 +50,6 @@ import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketAddEntity;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketEntityDataSync;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketPlayerInput;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b13.PacketSleep;
-import io.github.SprainedSpark89.netmapp.version.java.beta.b14.PacketNotification;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketForceAddEntity;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketInvClick;
 import io.github.SprainedSpark89.netmapp.version.java.beta.b15.PacketStat;

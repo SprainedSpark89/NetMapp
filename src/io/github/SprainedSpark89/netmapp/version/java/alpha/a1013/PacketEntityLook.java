@@ -15,8 +15,8 @@ public class PacketEntityLook extends PacketEntity { // I don't know why
 		// TODO Auto-generated constructor stub
 		this.args.add(Byte.TYPE);
 		this.args.add(Byte.TYPE);
-		this.argsDesc.add("X");
-		this.argsDesc.add("Y");
+		this.argsDesc.add("Yaw");
+		this.argsDesc.add("Pitch");
 		this.packetID = 32;
 		this.packetType = PacketType.entityRot;
 	}

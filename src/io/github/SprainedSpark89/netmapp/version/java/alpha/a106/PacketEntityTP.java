@@ -16,6 +16,7 @@ public class PacketEntityTP extends Packet {
 		this.args.add(Integer.TYPE);
 		this.args.add(Byte.TYPE);
 		this.args.add(Byte.TYPE);
+		this.argsDesc.add("EntityID");
 		this.argsDesc.add("X");
 		this.argsDesc.add("Y");
 		this.argsDesc.add("Z");

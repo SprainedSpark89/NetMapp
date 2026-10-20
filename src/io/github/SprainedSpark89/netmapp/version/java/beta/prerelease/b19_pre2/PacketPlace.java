@@ -21,6 +21,7 @@ public class PacketPlace extends Packet {
 		this.args.add(Short.TYPE);
 		this.args.add(Byte.TYPE);
 		this.args.add(Short.TYPE);
+		this.args.add(byte[].class);
 		this.argsDesc.add("X");
 		this.argsDesc.add("Y");
 		this.argsDesc.add("Z");
@@ -28,6 +29,7 @@ public class PacketPlace extends Packet {
 		this.argsDesc.add("ItemID");
 		this.argsDesc.add("Item Amount"); // only reads if id > -1
 		this.argsDesc.add("Item Damage"); // only reads if id > -1
+		this.argsDesc.add("NBT"); // only reads if id > -1
 		this.packetID = 15;
 		this.packetType = PacketType.blockPlace;
 		this.read = new SpecialRead(true, 5);
@@ -38,7 +40,7 @@ public class PacketPlace extends Packet {
 		byte amount = 0;
 		short damage = 0;
 		byte[] nbt = null;
-		if((short)out.values.get(2) >= 0) {
+		if((short)out.values.get(4) >= 0) {
 			amount = (byte)NetMapp.parseArgs(out.packet, buf, Byte.TYPE, (short) 0);
 			damage = (short)NetMapp.parseArgs(out.packet, buf, Short.TYPE, (short) 0);
 			
