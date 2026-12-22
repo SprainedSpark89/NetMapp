@@ -22,7 +22,7 @@ public class PacketRespawn extends Packet {
 		this.argsDesc.add("World Height");
 		this.argsDesc.add("Generator");
 		
-		this.packetType = PacketType.respawn;
+		this.packetType = PacketType.playerRespawn;
 		this.packetID = 9;
 	}
 

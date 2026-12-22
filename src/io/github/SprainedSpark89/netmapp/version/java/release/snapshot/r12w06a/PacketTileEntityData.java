@@ -25,7 +25,7 @@ public class PacketTileEntityData extends Packet {
 		this.argsDesc.add("Val3");
 		
 		this.packetID = 132;
-		this.packetType = PacketType.tileEntityData;
+		this.packetType = PacketType.blockEntityUpdate;
 	}
 
 }

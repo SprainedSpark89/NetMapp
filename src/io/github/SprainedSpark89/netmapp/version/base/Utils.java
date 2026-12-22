@@ -1,5 +1,7 @@
 package io.github.SprainedSpark89.netmapp.version.base;
 
+import java.nio.BufferUnderflowException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -44,18 +46,26 @@ public class Utils {
 		return -1;
 	}
 	
+	/** Legacy lookup by wire id (single id space versions). */
 	public static Packet getPacketFromID(byte id, Versions ver) {
-		
-		for (Packet packet : ver.packetList.keySet()) {
-			if ((id & 0xFF) == (packet.packetID & 0xFF)) {
-				return packet;
-			}
-		}
-		return null;
+		return ver.getPacket(id);
+	}
+
+	/** 1.7+ lookup by protocol state, direction and wire id. */
+	public static Packet getPacketFromID(String state, String flow, int id, Versions ver) {
+		return ver.getPacket(state, flow, id);
 	}
 	
 	public static List<Versions> getAllVersions() {
 		return versionList;
+	}
+
+	/** Finds a version by its label or by one of its aliases (e.g. "1.7.10" resolves to the 1.7.6 entry). */
+	public static Versions getVersionByName(String name) {
+		for (Versions ver : versionList) {
+			if (ver.matches(name)) return ver;
+		}
+		return null;
 	}
 	
 	
@@ -96,7 +106,8 @@ public class Utils {
 		List<Packet> out = new ArrayList<Packet>();
 		for(Versions ver : vers) {
 			for(Packet packet : ver.packetList.keySet()) {
-				if(packet.packetType == PacketType.login) {
+				// only pre-Netty login packets (the modern loginS2C is the play-state Join Game packet)
+				if(packet.packetType == PacketType.login && !packet.isModern()) {
 					out.add(packet);
 				}
 			}
@@ -108,7 +119,7 @@ public class Utils {
 		List<Packet> out = new ArrayList<Packet>();
 		for(Versions ver : vers) {
 			for(Packet packet : ver.packetList.keySet()) {
-				if(packet.packetType == PacketType.handshake) {
+				if(packet.packetType == PacketType.handshake && !packet.isModern()) {
 					out.add(packet);
 				}
 			}
@@ -125,6 +136,52 @@ public class Utils {
 		return null;
 	}
 	
+	// ---- 1.7+ variable length integers ----
+
+	/** Reads a VarInt (up to 5 bytes). */
+	public static int readVarInt(ByteBuffer buf) {
+		int value = 0;
+		int shift = 0;
+		while (true) {
+			if (buf.remaining() < 1) throw new BufferUnderflowException();
+			byte b = buf.get();
+			value |= (b & 0x7F) << shift;
+			if ((b & 0x80) == 0) return value;
+			shift += 7;
+			if (shift > 35) throw new IllegalStateException("VarInt too big");
+		}
+	}
+
+	public static void writeVarInt(ByteBuffer out, int value) {
+		while ((value & ~0x7F) != 0) {
+			out.put((byte) ((value & 0x7F) | 0x80));
+			value >>>= 7;
+		}
+		out.put((byte) value);
+	}
+
+	/** Reads a VarLong (up to 10 bytes). */
+	public static long readVarLong(ByteBuffer buf) {
+		long value = 0L;
+		int shift = 0;
+		while (true) {
+			if (buf.remaining() < 1) throw new BufferUnderflowException();
+			byte b = buf.get();
+			value |= (long) (b & 0x7F) << shift;
+			if ((b & 0x80) == 0) return value;
+			shift += 7;
+			if (shift > 70) throw new IllegalStateException("VarLong too big");
+		}
+	}
+
+	public static void writeVarLong(ByteBuffer out, long value) {
+		while ((value & ~0x7FL) != 0L) {
+			out.put((byte) ((int) (value & 0x7FL) | 0x80));
+			value >>>= 7;
+		}
+		out.put((byte) value);
+	}
+
 	public static <K, V> HashMap<V, K> invertMap(Map<K, V> map) {
 	    HashMap<V, K> inverted = new HashMap<>();
 

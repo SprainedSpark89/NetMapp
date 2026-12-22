@@ -21,7 +21,7 @@ public class PacketPerms extends Packet {
 		
 		this.packetID = 202;
 		
-		this.packetType = PacketType.userPerms;
+		this.packetType = PacketType.playerAbilities;
 	}
 
 }

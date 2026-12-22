@@ -24,58 +24,58 @@ public class a1_0_6 extends AlphaVersion {
 		Packet p;
 		
 		p = new PacketLogin(new ArrayList<Class<?>>(), new ArrayList<String>()); // 0
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("BOTH"));
 		
 		p = new PacketPlayerMoveLook(new ArrayList<Class<?>>(), new ArrayList<String>()); // 1
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("BOTH"));
 		
 		p = new PacketNamedEntitySpawn(new ArrayList<Class<?>>(), new ArrayList<String>()); // 2
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketRemoveEntity(new ArrayList<Class<?>>(), new ArrayList<String>()); // 3
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketPreChunk(new ArrayList<Class<?>>(), new ArrayList<String>()); // 9
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketMapChunk(new ArrayList<Class<?>>(), new ArrayList<String>()); // 10
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketMultiBlockChange(new ArrayList<Class<?>>(), new ArrayList<String>()); // 11
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketBlockChange(new ArrayList<Class<?>>(), new ArrayList<String>()); // 12
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketDig(new ArrayList<Class<?>>(), new ArrayList<String>()); // 50
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("SERVERBOUND"));
 		
 		p = new PacketPlace(new ArrayList<Class<?>>(), new ArrayList<String>()); // 51
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("SERVERBOUND"));
 		
 		p = new PacketHeldSwitch(new ArrayList<Class<?>>(), new ArrayList<String>()); // 52
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("BOTH"));
 		
 		p = new PacketRelEntityMoveLook(new ArrayList<Class<?>>(), new ArrayList<String>()); // 100
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketRelEntityMove(new ArrayList<Class<?>>(), new ArrayList<String>()); // 101
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketEntityLook(new ArrayList<Class<?>>(), new ArrayList<String>()); // 102, the one we don't question
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketEntity(new ArrayList<Class<?>>(), new ArrayList<String>()); // 103
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketEntityTP(new ArrayList<Class<?>>(), new ArrayList<String>()); // 104
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketKeepAlive(new ArrayList<Class<?>>(), new ArrayList<String>()); // 254
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("BOTH"));
 		
 		p = new PacketKickDisconnect(new ArrayList<Class<?>>(), new ArrayList<String>()); // 255
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("BOTH"));
 	}
 
 }

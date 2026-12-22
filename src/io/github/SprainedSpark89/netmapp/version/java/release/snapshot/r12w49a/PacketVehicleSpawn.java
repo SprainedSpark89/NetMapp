@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketVehicleSpawn extends Packet {
 
@@ -38,7 +39,7 @@ public class PacketVehicleSpawn extends Packet {
 		this.argsDesc.add("Y Vel"); // only read when data > 0
 		this.argsDesc.add("Z Vel"); // only read when data > 0
 		this.packetID = 23;
-		this.packetType = PacketType.vehicleSpawn;
+		this.packetType = PacketType.addEntity;
 		
 		this.read = new SpecialRead(true, 8);
 	}
@@ -62,4 +63,13 @@ public class PacketVehicleSpawn extends Packet {
 		desc.append("Short: ").append(velZ).append(", ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		if (((Number) values.get(index - 1)).intValue() > 0) {
+			PacketWriter.writeSimple(out, Short.TYPE, values.get(index));
+			PacketWriter.writeSimple(out, Short.TYPE, values.get(index + 1));
+			PacketWriter.writeSimple(out, Short.TYPE, values.get(index + 2));
+		}
+		return true;
+	}
 }

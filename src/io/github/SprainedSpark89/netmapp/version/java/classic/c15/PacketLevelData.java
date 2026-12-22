@@ -16,7 +16,7 @@ public class PacketLevelData extends Packet {
 		this.argsDesc.add("Block array size (len the number of bytes to write.)");
 		this.argsDesc.add("GZipped Block Array (the world)");
 		this.argsDesc.add("Progress bar");
-		this.packetType = PacketType.worldData;
+		this.packetType = PacketType.worldChunk;
 		this.packetID = 3;
 	}
 	

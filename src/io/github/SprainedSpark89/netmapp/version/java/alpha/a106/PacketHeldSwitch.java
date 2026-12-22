@@ -15,7 +15,7 @@ public class PacketHeldSwitch extends Packet {
 		this.argsDesc.add("EntityID");
 		this.argsDesc.add("ItemID");
 		this.packetID = 52;
-		this.packetType = PacketType.handSwap;
+		this.packetType = PacketType.selectSlot;
 	}
 
 }

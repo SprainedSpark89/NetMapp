@@ -23,7 +23,7 @@ public class PacketBlockUpdate extends Packet {
 		this.argsDesc.add("Data");
 		
 		this.packetID = 61;
-		this.packetType = PacketType.updateBlock;
+		this.packetType = PacketType.worldEvent;
 	}
 
 }

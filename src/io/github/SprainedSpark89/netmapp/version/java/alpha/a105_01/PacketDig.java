@@ -21,7 +21,7 @@ public class PacketDig extends Packet {
 		this.argsDesc.add("Z");
 		this.argsDesc.add("Face");
 		this.packetID = 50;
-		this.packetType = PacketType.dig;
+		this.packetType = PacketType.playerHandAction;
 	}
 
 }

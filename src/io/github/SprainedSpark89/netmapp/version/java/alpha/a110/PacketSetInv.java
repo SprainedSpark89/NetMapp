@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketSetInv extends Packet {
 
@@ -37,7 +38,7 @@ public class PacketSetInv extends Packet {
 		 */
 		
 		this.packetID = 5;
-		this.packetType = PacketType.setInventory;
+		this.packetType = PacketType.inventoryMenuContent;
 		this.read = new SpecialRead(true, 2); // this sets it to read, and where to inject it's self
 	}
 	
@@ -63,4 +64,9 @@ public class PacketSetInv extends Packet {
 		desc.append("ShortArray[").append(length).append("], ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		PacketWriter.writeItemArray(out, (short[]) values.get(index), (byte[]) values.get(index + 1), (short[]) values.get(index + 2));
+		return true;
+	}
 }

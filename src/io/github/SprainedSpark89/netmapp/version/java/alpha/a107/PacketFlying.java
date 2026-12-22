@@ -13,7 +13,7 @@ public class PacketFlying extends Packet {
 		// TODO Auto-generated constructor stub
 		this.args.add(Byte.TYPE);
 		this.argsDesc.add("On Ground"); // 1 is on the ground
-		this.packetType = PacketType.flying;
+		this.packetType = PacketType.playerMove;
 		this.packetID = 10;
 	}
 	

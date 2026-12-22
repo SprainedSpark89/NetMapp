@@ -55,6 +55,7 @@ import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r13w36a.r
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r13w37a.r13w37a;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r13w38a.r13w38a;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r13w39a.r13w39a;
+import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r13w39b.r13w39b;
 
 public class ReleaseSnapshotVersion extends ReleaseVersion {
 
@@ -117,7 +118,8 @@ public class ReleaseSnapshotVersion extends ReleaseVersion {
 		instance.registerVersion(new r13w36a(instance)); // 13w36a-b
 		instance.registerVersion(new r13w37a(instance)); // 13w37a-b
 		instance.registerVersion(new r13w38a(instance)); // 13w38a-c
-		instance.registerVersion(new r13w39a(instance)); // 13w39a-b
+		instance.registerVersion(new r13w39a(instance)); // 13w39a
+		instance.registerVersion(new r13w39b(instance)); // 13w39b
 	}
 
 }

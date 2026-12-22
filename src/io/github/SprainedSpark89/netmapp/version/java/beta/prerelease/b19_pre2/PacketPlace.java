@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketPlace extends Packet {
 
@@ -31,7 +32,7 @@ public class PacketPlace extends Packet {
 		this.argsDesc.add("Item Damage"); // only reads if id > -1
 		this.argsDesc.add("NBT"); // only reads if id > -1
 		this.packetID = 15;
-		this.packetType = PacketType.blockPlace;
+		this.packetType = PacketType.playerUse;
 		this.read = new SpecialRead(true, 5);
 	}
 	
@@ -68,4 +69,11 @@ public class PacketPlace extends Packet {
 		}
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		if (((Number) values.get(index - 1)).shortValue() >= 0) {
+			PacketWriter.writeItemStackTail(out, ((Number) values.get(index)).byteValue(), (Number) values.get(index + 1), true, (byte[]) values.get(index + 2));
+		}
+		return true;
+	}
 }

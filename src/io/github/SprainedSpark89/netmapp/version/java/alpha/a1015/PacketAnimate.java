@@ -15,7 +15,7 @@ public class PacketAnimate extends Packet {
 		this.argsDesc.add("EntityID");
 		this.argsDesc.add("Animation");
 		this.packetID = 18;
-		this.packetType = PacketType.animate;
+		this.packetType = PacketType.entityAnimation;
 	}
 
 }

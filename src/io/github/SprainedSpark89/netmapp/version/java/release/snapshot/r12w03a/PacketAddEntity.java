@@ -9,6 +9,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketAddEntity extends Packet {
 
@@ -34,7 +35,7 @@ public class PacketAddEntity extends Packet {
 		this.argsDesc.add("Head Yaw");
 		this.argsDesc.add("Data");
 		this.packetID = 24;
-		this.packetType = PacketType.entityAdd;
+		this.packetType = PacketType.addMob;
 		
 		this.read = new SpecialRead(true, 8);
 	}
@@ -97,6 +98,7 @@ public class PacketAddEntity extends Packet {
 	                vec3i[2] = (int) NetMapp.parseArgs(this, buf, Integer.TYPE, (short) 0);
 	                value = vec3i;
 	            
+	            break;
 	            default:
 	                throw new RuntimeException("Unknown metadata type: " + type);
 	        }
@@ -108,4 +110,9 @@ public class PacketAddEntity extends Packet {
 	    desc.append("MetadataEntries[").append(entries.size()).append("], ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		PacketWriter.writeMetadataEntries(out, (Object[]) values.get(index));
+		return true;
+	}
 }

@@ -22,7 +22,7 @@ public class PacketEntityTP extends Packet {
 		this.argsDesc.add("Z"); // client divides this by 32
 		this.argsDesc.add("XRot"); // client * this by 360 then divides this by 256
 		this.argsDesc.add("YRot"); // client * this by 360 then divides this by 256
-		this.packetType = PacketType.entitySetPos;
+		this.packetType = PacketType.entityTeleport;
 		this.packetID = 8;
 	}
 

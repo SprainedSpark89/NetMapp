@@ -12,7 +12,7 @@ public class PacketRemoveEntity extends Packet {
 		// TODO Auto-generated constructor stub
 		this.args.add(Integer.TYPE);
 		this.argsDesc.add("EntityID");
-		this.packetType = PacketType.entityRemove;
+		this.packetType = PacketType.removeEntities;
 		this.packetID = 3;
 	}
 

@@ -16,7 +16,7 @@ public class PacketHealth extends Packet {
 		this.argsDesc.add("Health");
 		this.argsDesc.add("Hunger");
 		this.argsDesc.add("Saturation");
-		this.packetType = PacketType.health;
+		this.packetType = PacketType.playerHealth;
 		this.packetID = 8;
 	}
 

@@ -17,7 +17,7 @@ public class PacketPreChunk extends Packet {
 		this.argsDesc.add("Z");
 		this.argsDesc.add("Load Chunk");
 		this.packetID = 9;
-		this.packetType = PacketType.chunkLoad;	
+		this.packetType = PacketType.preChunk;	
 	}
 
 }

@@ -23,7 +23,7 @@ public class PacketForceAddEntity extends Packet {
 		this.argsDesc.add("Z"); // sends: floored(z*32)
 		
 		this.packetID = 71;
-		this.packetType = PacketType.forceAddEntity;
+		this.packetType = PacketType.addGlobalEntity;
 	}
 
 }

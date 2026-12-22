@@ -26,5 +26,8 @@ public class JavaVersion extends Versions {
 		
 		ReleaseVersion releaseVersion = new ReleaseVersion(instance);
 		releaseVersion.registerVersions();
+
+		// 1.7+ (Netty) versions generated from Feather sources
+		io.github.SprainedSpark89.netmapp.version.java.modern.ModernVersion.registerAll(instance);
 	}
 }

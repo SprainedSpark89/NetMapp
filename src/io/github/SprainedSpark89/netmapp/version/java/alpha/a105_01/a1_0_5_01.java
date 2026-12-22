@@ -19,24 +19,24 @@ public class a1_0_5_01 extends AlphaVersion {
 		Packet p;
 		
 		p = new PacketLogin(new ArrayList<Class<?>>(), new ArrayList<String>());
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("BOTH"));
 		
 		p = new PacketPlayerMoveLook(new ArrayList<Class<?>>(), new ArrayList<String>());
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("BOTH"));
 		
 		p = new PacketMapChunk(new ArrayList<Class<?>>(), new ArrayList<String>());
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketMultiBlockChange(new ArrayList<Class<?>>(), new ArrayList<String>());
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketBlockChange(new ArrayList<Class<?>>(), new ArrayList<String>());
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("CLIENTBOUND"));
 		
 		p = new PacketDig(new ArrayList<Class<?>>(), new ArrayList<String>());
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("SERVERBOUND"));
 		
 		p = new PacketKickDisconnect(new ArrayList<Class<?>>(), new ArrayList<String>());
-		this.packetList.put(p, p.packetType);
+		this.register(p.flow("BOTH"));
 	}
 }

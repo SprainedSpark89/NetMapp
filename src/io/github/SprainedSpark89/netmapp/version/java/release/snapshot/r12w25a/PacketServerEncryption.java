@@ -21,7 +21,7 @@ public class PacketServerEncryption extends Packet {
 		this.argsDesc.add("Nonce");
 		
 		this.packetID = 253;
-		this.packetType = PacketType.serverEncryption;
+		this.packetType = PacketType.hello;
 	}
 
 }

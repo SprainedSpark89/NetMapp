@@ -16,7 +16,7 @@ public class PacketRelEntityMove extends PacketEntity {
 		this.argsDesc.add("Y");
 		this.argsDesc.add("Z");
 		this.packetID = 101;
-		this.packetType = PacketType.entityRelMove;
+		this.packetType = PacketType.entityMovePosition;
 	}
 
 }

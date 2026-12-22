@@ -22,7 +22,7 @@ public class PacketMultiBlockChange extends Packet {
 		this.argsDesc.add("Coord Array");
 		
 		this.packetID = 52;
-		this.packetType = PacketType.multiBlockUpdate;
+		this.packetType = PacketType.blocksUpdate;
 	}
 
 }

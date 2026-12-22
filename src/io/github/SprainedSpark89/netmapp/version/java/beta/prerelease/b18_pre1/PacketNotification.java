@@ -16,7 +16,7 @@ public class PacketNotification extends Packet {
 		
 		this.packetID = 70;
 		
-		this.packetType = PacketType.notification;
+		this.packetType = PacketType.gameEvent;
 		// TODO Auto-generated constructor stub
 	}
 

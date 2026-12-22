@@ -23,7 +23,7 @@ public class PacketTriggerBlockEvent extends Packet {
 		this.argsDesc.add("Data");
 		this.argsDesc.add("Block ID");
 		this.packetID = 54;
-		this.packetType = PacketType.blockEventTrigger;
+		this.packetType = PacketType.blockEvent;
 	}
 
 }

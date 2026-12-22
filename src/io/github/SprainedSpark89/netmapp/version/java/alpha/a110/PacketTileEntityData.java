@@ -20,7 +20,7 @@ public class PacketTileEntityData extends Packet {
 		this.argsDesc.add("Z");
 		this.argsDesc.add("Compressed NBT Length");
 		this.argsDesc.add("Compressed NBT");
-		this.packetType = PacketType.tileEntityData;
+		this.packetType = PacketType.blockEntityUpdate;
 		this.packetID = 59;
 	}
 

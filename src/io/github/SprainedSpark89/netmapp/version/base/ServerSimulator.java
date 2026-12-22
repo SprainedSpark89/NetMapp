@@ -116,7 +116,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 
 			buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
 			
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.flying).packetID); // Entity flying
+				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.playerMove).packetID); // Entity flying
 																									// packet ID
 				buf.put((byte) 0);
 				writeFully(client, buf);
@@ -124,9 +124,9 @@ public class ServerSimulator { // basic server simulator which wont really be us
 			
 				this.createKeepAliveThread(client, ver, 30);
 			
-		} else if (pPacket.packet.packetType == PacketType.entityMoveRot) {
+		} else if (pPacket.packet.packetType == PacketType.playerMovePositionAndAngles) {
 
-		} else if (pPacket.packet.packetType == PacketType.blockPlace) {
+		} else if (pPacket.packet.packetType == PacketType.playerUse) {
 			int blockID;
 			
 				blockID = (short) pPacket.values.get(4);
@@ -180,7 +180,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 						"Crafting Menu".getBytes().length +
 						Byte.BYTES;
 				ByteBuffer buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.openInv).packetID); // id
+				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.openInventoryMenu).packetID); // id
 				buf.put((byte)Math.abs((byte)"Crafting Menu".hashCode()));
 				buf.put(menu);
 				buf.putShort((short)"Crafting Menu".getBytes().length);
@@ -188,7 +188,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 				buf.put((byte) 46);
 				writeFully(client, buf);
 			}
-		} else if (pPacket.packet.packetType == PacketType.dig) {
+		} else if (pPacket.packet.packetType == PacketType.playerHandAction) {
 			byte status = (byte) pPacket.values.get(0);
 			if (status == 3) {
 				int x = (int) pPacket.values.get(1);
@@ -233,14 +233,14 @@ public class ServerSimulator { // basic server simulator which wont really be us
 
 						packetSize = Byte.BYTES + Integer.BYTES + Integer.BYTES;
 						buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-						buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.entityCollect).packetID); // id
+						buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.entityPickup).packetID); // id
 						buf.putInt(Math.abs("Item Id".hashCode()));
 						buf.putInt(-1);
 						writeFully(client, buf);
 
 						packetSize = Byte.BYTES + Byte.BYTES + Short.BYTES + Short.BYTES + Byte.BYTES + Short.BYTES;
 						buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-						buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.slotContents).packetID); // id
+						buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.inventoryMenuSlotContent).packetID); // id
 						buf.put((byte) 0);
 						buf.putShort((short) 0);
 						buf.putShort((short) 17);
@@ -250,7 +250,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 					
 				
 			}
-		} else if (pPacket.packet.packetType == PacketType.handSwap) {
+		} else if (pPacket.packet.packetType == PacketType.selectSlot) {
 			//heldID = (short) pPacket.values.get(0);
 		} else if (pPacket.packet.packetType == PacketType.itemDrop) {
 
@@ -280,14 +280,14 @@ public class ServerSimulator { // basic server simulator which wont really be us
 
 				packetSize = Byte.BYTES + Integer.BYTES + Integer.BYTES;
 				buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.entityCollect).packetID); // id
+				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.entityPickup).packetID); // id
 				buf.putInt(entityID);
 				buf.putInt(-1);
 				writeFully(client, buf);
 
 				packetSize = Byte.BYTES + Byte.BYTES + Short.BYTES + Short.BYTES + Byte.BYTES + Byte.BYTES;
 				buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.slotContents).packetID); // id
+				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.inventoryMenuSlotContent).packetID); // id
 				buf.put((byte) 0);
 				buf.put((byte) 0);
 				buf.putShort((short) itemID);
@@ -295,11 +295,11 @@ public class ServerSimulator { // basic server simulator which wont really be us
 				buf.putShort((short) 0);
 				writeFully(client, buf);
 			
-		} else if (pPacket.packet.packetType == PacketType.chat) {
+		} else if (pPacket.packet.packetType == PacketType.chatMessage) {
 			String message = (String) pPacket.values.get(0);
 			int packetSize = Byte.BYTES + Short.BYTES + message.length();
 			ByteBuffer buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-			buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.chat).packetID); // id
+			buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.chatMessage).packetID); // id
 			buf.putShort((short) message.length());
 			buf.put(message.getBytes(StandardCharsets.UTF_8));
 			writeFully(client, buf);
@@ -409,11 +409,11 @@ public class ServerSimulator { // basic server simulator which wont really be us
 
 			buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
 			if (!(ver instanceof a1_0_5 || ver instanceof a1_0_5_01 || ver instanceof a1_0_6)) {
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.flying).packetID); // Entity flying
+				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.playerMove).packetID); // Entity flying
 																									// packet ID
 				buf.put((byte) 0);
 			} else {
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.entityMoveRot).packetID); // Entity
+				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.playerMovePositionAndAngles).packetID); // Entity
 																										// position
 																										// packet ID
 
@@ -431,7 +431,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 			if (!(ver instanceof a1_0_5 || ver instanceof a1_0_5_01)) {
 				this.createKeepAliveThread(client, ver, 30);
 			}
-		} else if (pPacket.packet.packetType == PacketType.entityMoveRot) {
+		} else if (pPacket.packet.packetType == PacketType.playerMovePositionAndAngles) {
 
 			// failed fix, client couldn't make it out of the chunk:
 
@@ -473,14 +473,14 @@ public class ServerSimulator { // basic server simulator which wont really be us
 			 * 
 			 * ByteBuffer buf =
 			 * ByteBuffer.allocate(loadChunkPacketSize).order(ByteOrder.BIG_ENDIAN);
-			 * buf.put((byte)Utils.invertMap(ver.packetList).get(PacketType.chunkLoad).
+			 * buf.put((byte)Utils.invertMap(ver.packetList).get(PacketType.preChunk).
 			 * packetID); buf.putInt((x + (playerX >> 4))); // chunk X buf.putInt((z +
 			 * (playerZ >> 4))); // chunk Z buf.put((byte) 1); // load writeFully(client,
 			 * buf); } }
 			 */
 			// prevCX = playerChunkX;prevCZ = playerChunkZ;
 			// }
-		} else if (pPacket.packet.packetType == PacketType.blockPlace) {
+		} else if (pPacket.packet.packetType == PacketType.playerUse) {
 			int blockID;
 			if (ver instanceof a1_0_7 || ver instanceof a1_0_6) {
 				blockID = (byte) pPacket.values.get(0);
@@ -523,7 +523,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 				buf.put((byte) 0);
 				writeFully(client, buf);
 			}
-		} else if (pPacket.packet.packetType == PacketType.dig) {
+		} else if (pPacket.packet.packetType == PacketType.playerHandAction) {
 			byte status = (byte) pPacket.values.get(0);
 			if (status == 3) {
 				int x = (int) pPacket.values.get(1);
@@ -559,7 +559,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 
 						packetSize = Byte.BYTES + Integer.BYTES + Integer.BYTES;
 						buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-						buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.entityCollect).packetID); // id
+						buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.entityPickup).packetID); // id
 						buf.putInt(Math.abs("Item Id".hashCode()));
 						buf.putInt(-1);
 						writeFully(client, buf);
@@ -574,7 +574,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 					}
 				}
 			}
-		} else if (pPacket.packet.packetType == PacketType.handSwap) {
+		} else if (pPacket.packet.packetType == PacketType.selectSlot) {
 			heldID = (short) pPacket.values.get(1);
 		} else if (pPacket.packet.packetType == PacketType.itemDrop) {
 
@@ -604,7 +604,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 
 				packetSize = Byte.BYTES + Integer.BYTES + Integer.BYTES;
 				buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.entityCollect).packetID); // id
+				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.entityPickup).packetID); // id
 				buf.putInt(entityID);
 				buf.putInt(-1);
 				writeFully(client, buf);
@@ -617,11 +617,11 @@ public class ServerSimulator { // basic server simulator which wont really be us
 				buf.putShort((short) 0);
 				writeFully(client, buf);
 			}
-		} else if (pPacket.packet.packetType == PacketType.chat) {
+		} else if (pPacket.packet.packetType == PacketType.chatMessage) {
 			String message = (String) pPacket.values.get(0);
 			int packetSize = Byte.BYTES + Short.BYTES + message.length();
 			ByteBuffer buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-			buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.chat).packetID); // id
+			buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.chatMessage).packetID); // id
 			buf.putShort((short) message.length());
 			buf.put(message.getBytes(StandardCharsets.UTF_8));
 			writeFully(client, buf);
@@ -669,11 +669,11 @@ public class ServerSimulator { // basic server simulator which wont really be us
 				chunk = new byte[1024];
 				System.arraycopy(levelData, i, chunk, 0, sizeOverflow);
 				// buf = ByteBuffer.wrap(new byte[] {(byte)
-				// Utils.invertMap(ver.packetList).get(PacketType.worldData).packetID}).order(ByteOrder.BIG_ENDIAN);
+				// Utils.invertMap(ver.packetList).get(PacketType.worldChunk).packetID}).order(ByteOrder.BIG_ENDIAN);
 				buf = ByteBuffer.allocate(1 + 2 + 1024 + 1);
 				buf.order(ByteOrder.BIG_ENDIAN);
 
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.worldData).packetID);
+				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.worldChunk).packetID);
 				buf.putShort((short) sizeOverflow);
 				buf.put(chunk);
 				buf.put((byte) ((i + sizeOverflow) * 100 / 4096));
@@ -692,14 +692,14 @@ public class ServerSimulator { // basic server simulator which wont really be us
 		} else if (pPacket.packet.packetType == PacketType.blockUpdate) {
 			ByteBuffer buf = ByteBuffer.allocate(Utils.getPacketLength(pPacket.packet, ver))
 					.order(ByteOrder.BIG_ENDIAN);
-			buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.setBlock).packetID);
+			buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.blockUpdate).packetID);
 			buf.putShort((short) pPacket.values.get(0));
 			buf.putShort((short) pPacket.values.get(1));
 			buf.putShort((short) pPacket.values.get(2));
 			buf.put((byte) ((byte) pPacket.values.get(3) * (byte) pPacket.values.get(4)));
 			buf.flip();
 			client.write(buf);
-		} else if (pPacket.packet.packetType == PacketType.chat) {
+		} else if (pPacket.packet.packetType == PacketType.chatMessage) {
 			client.write(ByteBuffer.wrap(pPacket.rawData).order(ByteOrder.BIG_ENDIAN));
 		}
 	}
@@ -875,7 +875,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 			int loadChunkPacketSize = Byte.BYTES + Integer.BYTES + Integer.BYTES + Byte.BYTES;
 
 			ByteBuffer buf = ByteBuffer.allocate(loadChunkPacketSize).order(ByteOrder.BIG_ENDIAN);
-			buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.chunkLoad).packetID);
+			buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.preChunk).packetID);
 			buf.putInt(x / 16); // chunk X
 			buf.putInt(z / 16); // chunk Z
 			buf.put((byte) 1); // load
@@ -884,7 +884,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 
 		ByteBuffer buf;
 		buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-		buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.worldData).packetID);
+		buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.worldChunk).packetID);
 		buf.putInt(x); // chunk X
 		buf.putShort((short) y); // chunk Y
 		buf.putInt(z); // chunk Z

@@ -11,7 +11,7 @@ public class PacketDisconnect extends Packet {
 		super(inputs, descriptions);
 		this.args.add(Byte.TYPE);
 		this.argsDesc.add("PlayerID");
-		this.packetType = PacketType.entityRemove;
+		this.packetType = PacketType.removeEntities;
 		this.packetID = 9;
 	}
 

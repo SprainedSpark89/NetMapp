@@ -15,7 +15,7 @@ public class PacketPlayerLook extends PacketFlying {
 		this.argsDesc.add("Pitch");
 		super.addExtra();
 		this.packetID = 12;
-		this.packetType = PacketType.playerLook;
+		this.packetType = PacketType.playerMoveAngles;
 	}
 
 }

@@ -16,6 +16,9 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import io.github.SprainedSpark89.netmapp.version.base.DefinedPacket;
+import io.github.SprainedSpark89.netmapp.version.base.ItemStackData;
+import io.github.SprainedSpark89.netmapp.version.base.Nbt;
 import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
@@ -354,27 +357,31 @@ public class NetMapp {
 
 			StringBuilder desc = new StringBuilder();
 			desc.append("PacketID: ").append(packet.packetID).append(", Data: ");
-			int i = 0;
-			boolean packetRead = false;
-			int stop = Integer.MAX_VALUE;
-			if(packet.read != null && packet.read.hasSpecialReadSequence) {
-				packetRead = packet.read.hasSpecialReadSequence;
-				stop = packet.read.argTransfer;
-			}
-			for (Class<?> arg : packet.args) {
-				
-				if((i < stop)) {
-					parseArgs(packet, buf, out, desc, arg);
-				} else {
-					if(packetRead) {
-						packet.read(buf, out, desc, arg);
-						break;
-					} else {
-						System.out.println("ERROR: Fucked Up");
-					}
+			if (packet.layout != null) {
+				packet.layout.read(packet, buf, out, desc);
+			} else {
+				int i = 0;
+				boolean packetRead = false;
+				int stop = Integer.MAX_VALUE;
+				if(packet.read != null && packet.read.hasSpecialReadSequence) {
+					packetRead = packet.read.hasSpecialReadSequence;
+					stop = packet.read.argTransfer;
 				}
-				
-				i++;
+				for (Class<?> arg : packet.args) {
+					
+					if((i < stop)) {
+						parseArgs(packet, buf, out, desc, arg);
+					} else {
+						if(packetRead) {
+							packet.read(buf, out, desc, arg);
+							break;
+						} else {
+							System.out.println("ERROR: Fucked Up");
+						}
+					}
+					
+					i++;
+				}
 			}
 
 			// trim trailing comma
@@ -408,7 +415,8 @@ public class NetMapp {
 
 	public static void parseArgs(Packet packet, ByteBuffer buf, ParsedPacket out, StringBuilder desc, Class<?> arg)
 			throws BufferUnderflowException, IllegalStateException {
-		if (arg == Byte.TYPE) {
+		boolean modern = packet.isModern();
+		if (arg == Byte.TYPE || arg == Boolean.TYPE) {
 			if (buf.remaining() < Byte.BYTES)
 				throw new BufferUnderflowException();
 			byte v = buf.get();
@@ -450,12 +458,27 @@ public class NetMapp {
 			out.values.add(v);
 			desc.append("Double: ").append(v).append(", ");
 
+		} else if (arg == DefinedPacket.VarInt.class) {
+			int v = Utils.readVarInt(buf);
+			out.values.add(v);
+			desc.append("VarInt: ").append(v).append(", ");
+
+		} else if (arg == DefinedPacket.VarLong.class) {
+			long v = Utils.readVarLong(buf);
+			out.values.add(v);
+			desc.append("VarLong: ").append(v).append(", ");
+
 		} else if (arg == String.class) {
-			// Alpha strings are: short length + bytes
-			if (buf.remaining() < 2)
-				throw new BufferUnderflowException();
-			short len = buf.getShort();
-			if (buf.remaining() < len)
+			// legacy strings are short length + bytes, 1.7+ strings are VarInt length + bytes
+			int len;
+			if (modern) {
+				len = Utils.readVarInt(buf);
+			} else {
+				if (buf.remaining() < 2)
+					throw new BufferUnderflowException();
+				len = buf.getShort() & 0xFFFF;
+			}
+			if (len < 0 || buf.remaining() < len)
 				throw new BufferUnderflowException();
 
 			byte[] strBytes = new byte[len];
@@ -465,70 +488,110 @@ public class NetMapp {
 			out.values.add(s);
 			desc.append("String: \"").append(s).append("\", ");
 
-		} else if (arg == byte[].class) {
-			// Alpha arrays are usually short-length prefixed
-			
-			
-			if(!out.packet.args.contains(short[].class) && packet.packetType != PacketType.tileEntityData) {
-			if (buf.remaining() < 2)
-				throw new BufferUnderflowException();
-			short len = buf.getShort();
-			if (buf.remaining() < len)
-				throw new BufferUnderflowException();
+		} else if (arg == DefinedPacket.NBT.class) {
+			Nbt nbt = Nbt.readNamed(buf);
+			out.values.add(nbt);
+			desc.append("NBT: ").append(nbt == null ? "null" : nbt.snbt()).append(", ");
 
-			byte[] arr = new byte[len & 0xFFFF];
+		} else if (arg == DefinedPacket.ItemStack.class) {
+			int protocol = packet.ownerVersion == null ? 0 : packet.ownerVersion.protocolNumber;
+			ItemStackData item = ItemStackData.read(buf, protocol);
+			out.values.add(item);
+			desc.append("ItemStack: ").append(item).append(", ");
+
+		} else if (arg == DefinedPacket.Bytes.class) {
+			int len = buf.remaining();
+			byte[] arr = new byte[len];
 			buf.get(arr);
-
 			out.values.add(arr);
-			desc.append("ByteArray[").append(len).append("], ");
+			desc.append("Bytes[").append(len).append("], ");
+
+		} else if (arg == byte[].class) {
+			if (modern) {
+				// 1.7+ byte arrays are VarInt length + bytes
+				int len = Utils.readVarInt(buf);
+				if (len < 0 || buf.remaining() < len)
+					throw new BufferUnderflowException();
+				byte[] arr = new byte[len];
+				buf.get(arr);
+				out.values.add(arr);
+				desc.append("ByteArray[").append(len).append("], ");
+			} else if (!out.packet.args.contains(short[].class) && packet.packetType != PacketType.blockEntityUpdate) {
+				// legacy arrays are usually short-length prefixed
+				if (buf.remaining() < 2)
+					throw new BufferUnderflowException();
+				short len = buf.getShort();
+				int size = len & 0xFFFF;
+				if (buf.remaining() < size)
+					throw new BufferUnderflowException();
+				byte[] arr = new byte[size];
+				buf.get(arr);
+				out.values.add(arr);
+				desc.append("ByteArray[").append(size).append("], ");
 			} else {
 				int size = 0;
-				
-				if(packet.packetType == PacketType.multiBlockUpdate) {
+				if (packet.packetType == PacketType.blocksUpdate) {
 					size = (short) out.values.get(2);
 				} else {
-					size = (int)(short) out.values.get(out.values.size() - 1);
+					Object last = out.values.get(out.values.size() - 1);
+					// the length field may be a Short or an Integer depending on the packet layout
+					size = last instanceof Short ? ((Short) last).shortValue() : ((Number) last).intValue();
 				}
-
-			    if (buf.remaining() < size)
-			        throw new BufferUnderflowException();
-
-			    byte[] arr = new byte[size];
-			    buf.get(arr);
-
-			    out.values.add(arr);
-			    desc.append("ByteArray[").append(size).append("], ");
+				if (size < 0 || buf.remaining() < size)
+					throw new BufferUnderflowException();
+				byte[] arr = new byte[size];
+				buf.get(arr);
+				out.values.add(arr);
+				desc.append("ByteArray[").append(size).append("], ");
 			}
 
 		} else if (arg == short[].class) {
+			// assumes size was already parsed and added to out.values
+			int size = (int) (short) out.values.get(out.values.size() - 1);
+			if (size < 0 || buf.remaining() < size * 2)
+				throw new BufferUnderflowException();
 
-		    // assumes size was already parsed and added to out.values
-		    int size = (int)(short) out.values.get(out.values.size() - 1);
+			short[] arr = new short[size];
+			for (int i1 = 0; i1 < size; i1++) {
+				arr[i1] = buf.getShort();
+			}
 
-		    if (buf.remaining() < size * 2)
-		        throw new BufferUnderflowException();
+			out.values.add(arr);
+			desc.append("ShortArray[").append(size).append("], ");
 
-		    short[] arr = new short[size];
+		} else if (arg == int[].class) {
+			// 1.7+ int arrays: VarInt length + VarInt elements
+			int len = Utils.readVarInt(buf);
+			if (len < 0)
+				throw new BufferUnderflowException();
+			int[] arr = new int[len];
+			for (int i = 0; i < len; i++) arr[i] = Utils.readVarInt(buf);
+			out.values.add(arr);
+			desc.append("IntArray[").append(len).append("], ");
 
-		    for (int i1 = 0; i1 < size; i1++) {
-		        arr[i1] = buf.getShort();
-		    }
-
-		    out.values.add(arr);
-		    desc.append("ShortArray[").append(size).append("], ");
+		} else if (arg == long[].class) {
+			// 1.7+ long arrays: VarInt length + longs
+			int len = Utils.readVarInt(buf);
+			if (len < 0 || buf.remaining() < (long) len * 8L)
+				throw new BufferUnderflowException();
+			long[] arr = new long[len];
+			for (int i = 0; i < len; i++) arr[i] = buf.getLong();
+			out.values.add(arr);
+			desc.append("LongArray[").append(len).append("], ");
 
 		} else {
 			throw new IllegalStateException("Unsupported arg type: " + arg);
 		}
 	}
 	
-	public static Object parseArgs(Packet packet, ByteBuffer buf, Class<?> arg, short length)
+		public static Object parseArgs(Packet packet, ByteBuffer buf, Class<?> arg, short length)
 			throws BufferUnderflowException, IllegalStateException {
-		if (arg == Byte.TYPE) {
+		if (arg == Byte.TYPE || arg == Boolean.TYPE) {
 			if (buf.remaining() < Byte.BYTES)
 				throw new BufferUnderflowException();
 			byte v = buf.get();
-			return v;
+			// special readers cast booleans to Boolean, normal args keep storing the raw byte
+			return arg == Boolean.TYPE ? Boolean.valueOf(v != 0) : v;
 
 		} else if (arg == Short.TYPE) {
 			if (buf.remaining() < Short.BYTES)

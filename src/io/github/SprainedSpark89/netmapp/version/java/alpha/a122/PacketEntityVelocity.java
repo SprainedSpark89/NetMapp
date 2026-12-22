@@ -20,7 +20,7 @@ public class PacketEntityVelocity extends Packet {
 		this.argsDesc.add("X Vel"); // double, * 32000, int casted, then short casted, 32000 replaced with 8000 in a1.2.3_05
 		this.argsDesc.add("Y Vel"); // double, * 32000, int casted, then short casted, 32000 replaced with 8000 in a1.2.3_05
 		this.argsDesc.add("Z Vel"); // double, * 32000, int casted, then short casted, 32000 replaced with 8000 in a1.2.3_05
-		this.packetType = PacketType.entityVel;
+		this.packetType = PacketType.entityVelocity;
 		this.packetID = 28;
 	}
 

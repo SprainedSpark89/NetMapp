@@ -17,7 +17,7 @@ public class PacketEffectRemove extends Packet {
 		this.argsDesc.add("Effect ID");
 		
 		this.packetID = 42;
-		this.packetType = PacketType.effectRemove;
+		this.packetType = PacketType.entityRemoveStatusEffect;
 	}
 
 }

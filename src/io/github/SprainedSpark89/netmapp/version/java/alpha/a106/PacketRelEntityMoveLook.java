@@ -20,7 +20,7 @@ public class PacketRelEntityMoveLook extends PacketEntity { // yep
 		this.argsDesc.add("Yaw");
 		this.argsDesc.add("Pitch");
 		this.packetID = 100;
-		this.packetType = PacketType.entityRelMoveRot;
+		this.packetType = PacketType.entityMovePositionAndAngles;
 	}
 
 }

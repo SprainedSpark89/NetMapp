@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketEntityData extends Packet {
 
@@ -35,7 +36,7 @@ public class PacketEntityData extends Packet {
 		
 		this.packetID = 44;
 		
-		this.packetType = PacketType.entityData;
+		this.packetType = PacketType.entityAttributes;
 		
 		this.read = new SpecialRead(true, 2);
 	}
@@ -83,4 +84,27 @@ public class PacketEntityData extends Packet {
 		desc.append("ByteArrayArray[").append(operation.length).append("][], ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		int size = ((Number) values.get(1)).intValue();
+		String[] keys = (String[]) values.get(index);
+		double[] vals = (double[]) values.get(index + 1);
+		short[] mods = (short[]) values.get(index + 2);
+		long[][] most = (long[][]) values.get(index + 3);
+		long[][] least = (long[][]) values.get(index + 4);
+		double[][] modifier = (double[][]) values.get(index + 5);
+		byte[][] operation = (byte[][]) values.get(index + 6);
+		for (int i = 0; i < size; i++) {
+			PacketWriter.writeSimple(out, String.class, keys[i]);
+			PacketWriter.writeSimple(out, Double.TYPE, vals[i]);
+			PacketWriter.writeSimple(out, Short.TYPE, mods[i]);
+			for (int j = 0; j < mods[i]; j++) {
+				PacketWriter.writeSimple(out, Long.TYPE, most[i][j]);
+				PacketWriter.writeSimple(out, Long.TYPE, least[i][j]);
+				PacketWriter.writeSimple(out, Double.TYPE, modifier[i][j]);
+				PacketWriter.writeSimple(out, Byte.TYPE, operation[i][j]);
+			}
+		}
+		return true;
+	}
 }

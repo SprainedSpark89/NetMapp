@@ -17,7 +17,7 @@ public class PacketInvVerify extends Packet {
 		this.argsDesc.add("Interaction ID");
 		this.argsDesc.add("Undo"); // Undoes what's done if == to 0
 		this.packetID = 106;
-		this.packetType = PacketType.invCheck;
+		this.packetType = PacketType.inventoryMenuConfirm;
 	}
 
 }

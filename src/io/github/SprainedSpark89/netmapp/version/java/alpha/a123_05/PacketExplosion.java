@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketExplosion extends Packet {
 
@@ -33,7 +34,7 @@ public class PacketExplosion extends Packet {
 		this.packetID = 60;
 		this.packetType = PacketType.explosion;
 		
-		this.read = new SpecialRead(true, 4); // this sets it to read, and where to inject it's self
+		this.read = new SpecialRead(true, 5); // this sets it to read, and where to inject it's self
 	}
 	
 	@Override
@@ -58,4 +59,14 @@ public class PacketExplosion extends Packet {
 	}
 	
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		byte[] x = (byte[]) values.get(index), y = (byte[]) values.get(index + 1), z = (byte[]) values.get(index + 2);
+		for (int i = 0; i < x.length; i++) {
+			out.put(x[i]);
+			out.put(y[i]);
+			out.put(z[i]);
+		}
+		return true;
+	}
 }

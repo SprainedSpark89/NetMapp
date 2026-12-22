@@ -23,7 +23,7 @@ public class PacketExecutionPointOrbAdd extends Packet {
 		this.argsDesc.add("Execution Point Amount");
 		
 		this.packetID = 26;
-		this.packetType = PacketType.executionPointOrbAdd;
+		this.packetType = PacketType.addExperienceOrb;
 	}
 
 }

@@ -14,7 +14,7 @@ public class PacketCollect extends Packet {
 		this.args.add(Integer.TYPE);
 		this.argsDesc.add("EntityID Collected");
 		this.argsDesc.add("EntityID Collector");
-		this.packetType = PacketType.entityCollect;
+		this.packetType = PacketType.entityPickup;
 		this.packetID = 22;
 	}
 

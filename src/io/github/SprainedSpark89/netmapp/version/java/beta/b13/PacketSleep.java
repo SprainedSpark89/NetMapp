@@ -22,7 +22,7 @@ public class PacketSleep extends Packet {
 		this.argsDesc.add("Z");
 		
 		this.packetID = 17;
-		this.packetType = PacketType.sleep;
+		this.packetType = PacketType.playerSleep;
 	}
 
 }

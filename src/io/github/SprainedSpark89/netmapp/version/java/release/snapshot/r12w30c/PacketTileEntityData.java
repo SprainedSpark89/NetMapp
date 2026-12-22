@@ -23,7 +23,7 @@ public class PacketTileEntityData extends Packet {
 		this.argsDesc.add("NBT");
 		
 		this.packetID = 132;
-		this.packetType = PacketType.tileEntityData;
+		this.packetType = PacketType.blockEntityUpdate;
 	}
 
 }

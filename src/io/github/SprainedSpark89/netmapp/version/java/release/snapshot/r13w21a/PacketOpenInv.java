@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketOpenInv extends Packet {
 
@@ -27,7 +28,7 @@ public class PacketOpenInv extends Packet {
 		this.argsDesc.add("Custom Name");
 		this.argsDesc.add("Owner ID");
 		this.packetID = 100;
-		this.packetType = PacketType.openInv;
+		this.packetType = PacketType.openInventoryMenu;
 		
 		this.read = new SpecialRead(true, 5);
 	}
@@ -43,4 +44,11 @@ public class PacketOpenInv extends Packet {
 		desc.append("Integer: ").append(owner).append(", ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		if ((((Number) values.get(1)).byteValue() & 0xFF) == 11) {
+			PacketWriter.writeSimple(out, Integer.TYPE, values.get(index));
+		}
+		return true;
+	}
 }

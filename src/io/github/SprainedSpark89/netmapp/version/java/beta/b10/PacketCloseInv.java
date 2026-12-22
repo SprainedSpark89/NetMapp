@@ -13,7 +13,7 @@ public class PacketCloseInv extends Packet {
 		this.args.add(Byte.TYPE);
 		this.argsDesc.add("InvID");
 		this.packetID = 101;
-		this.packetType = PacketType.closeInv;
+		this.packetType = PacketType.closeInventoryMenu;
 	}
 
 }

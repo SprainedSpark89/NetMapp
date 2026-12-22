@@ -12,7 +12,7 @@ public class PacketHealth extends Packet {
 		// TODO Auto-generated constructor stub
 		this.args.add(Short.TYPE);
 		this.argsDesc.add("Health");
-		this.packetType = PacketType.health;
+		this.packetType = PacketType.playerHealth;
 		this.packetID = 8;
 	}
 

@@ -15,7 +15,7 @@ public class PacketTime extends Packet {
 		this.argsDesc.add("Time");
 		this.argsDesc.add("Visual Time");
 		this.packetID = 4;
-		this.packetType = PacketType.time;
+		this.packetType = PacketType.worldTime;
 	}
 
 }

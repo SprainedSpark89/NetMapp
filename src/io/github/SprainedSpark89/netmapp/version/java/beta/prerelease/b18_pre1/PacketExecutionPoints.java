@@ -18,7 +18,7 @@ public class PacketExecutionPoints extends Packet { // Undertale reference, hope
 		this.argsDesc.add("Execution Points");
 		
 		this.packetID = 43;
-		this.packetType = PacketType.executionPoints;
+		this.packetType = PacketType.playerXp;
 	}
 
 }

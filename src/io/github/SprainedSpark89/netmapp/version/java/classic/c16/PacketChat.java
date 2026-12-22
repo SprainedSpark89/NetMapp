@@ -15,6 +15,6 @@ public class PacketChat extends Packet {
 		this.argsDesc.add("PlayerID");
 		this.argsDesc.add("Chat Message");
 		this.packetID = 13;
-		this.packetType = PacketType.chat;
+		this.packetType = PacketType.chatMessage;
 	}
 }

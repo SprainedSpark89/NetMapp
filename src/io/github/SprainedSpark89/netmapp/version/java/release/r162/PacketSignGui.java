@@ -20,7 +20,7 @@ public class PacketSignGui extends Packet {
 		this.argsDesc.add("Z");
 		
 		this.packetID = 133;
-		this.packetType = PacketType.signGui;
+		this.packetType = PacketType.openSignEditor;
 	}
 
 }

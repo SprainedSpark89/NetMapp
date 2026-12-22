@@ -22,7 +22,7 @@ public class PacketClientEncryption extends Packet {
 		this.argsDesc.add("Nonce");
 		
 		this.packetID = 252;
-		this.packetType = PacketType.clientEncryption;
+		this.packetType = PacketType.key;
 	}
 
 }

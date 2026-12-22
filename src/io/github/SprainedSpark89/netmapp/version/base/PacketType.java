@@ -1,164 +1,161 @@
 package io.github.SprainedSpark89.netmapp.version.base;
 
+/**
+ * Semantic identity of a packet, shared across all versions (classic, alpha, beta, release snapshots,
+ * 1.7+ Netty packets) so matching packets can be paired for translation.
+ *
+ * <p>PacketType is direction-agnostic: the direction lives in {@link Packet#flow}
+ * (CLIENTBOUND / SERVERBOUND / BOTH for legacy, CLIENTBOUND / SERVERBOUND for 1.7+) and the protocol
+ * state in {@link Packet#state}. Two packets of the same type may exist in one version when both
+ * directions have their own id (e.g. chat, keepAlive, selectSlot).
+ */
 public enum PacketType {
-	// c0.0.15a base stuff
-	blank, // might be the blank new class thing, it's just like unused, just confusing
-	login,
-	startWorldData,
-	worldData,
-	worldDataEnd,
+	acceptTeleport,
+	addEntity,
+	addExperienceOrb,
+	addGlobalEntity,
+	addMob,
+	addPainting,
+	addPlayer,
+	armSwing,
+	attachEntity,
+	beacon,
+	blank,
+	blockEntityUpdate,
+	blockEvent,
+	blockMiningProgress,
 	blockUpdate,
-	entityJoin,
-	entityMove,
-	entityRemove,
-	setBlock,
-	
-	// c0.0.16a
-	entitySetPos,
-	entityMoveRot,
-	entityRot,
-	chat,
-	kick,
-	
-	// c0.30
-	userPerms,
-	
-	// a1.0.5_01
-	multiBlockUpdate,
-	dig,
-	
-	// a1.0.6
-	namedEntitySpawn,
-	chunkLoad,
-	blockPlace,
-	handSwap,
-	entity,
-	entityRelMoveRot,
-	entityRelMove,
-	keepAlive,
-	
-	// a1.0.7
-	flying,
-	playerPos,
-	playerLook,
-	
-	// a1.0.9
-	itemDrop,
-	
-	// a1.0.10
-	itemInvAdd,
-	entityCollect,
-	
-	// a1.0.15
-	handshake,
-	animate,
-	vehicleSpawn,
-	
-	// a1.0.17
-	time,
-	entityAdd,
-	
-	// a1.1.0
-	setInventory,
-	setSpawn,
-	tileEntityData,
-	
-	// a1.2.2
-	entityClick,
-	entityVel,
-	entitySit,
-	
-	// a1.2.3
-	health,
-	respawn,
-	entityTrigger,
-	
-	// a1.2.3_05
-	explosion,
-	
-	// b1.0
-	openInv,
-	closeInv,
-	invClick,
-	slotContents,
-	setInvData,
-	invCheck,
-	signData,
-	
-	// b1.2
-	actionChange,
-	spawnPainting,
-	entityDataSync,
-	blockEventTrigger,
-	
-	// b1.3
-	playerInput,
-	sleep,
-	
-	// b1.4
-	notification,
-	
-	// b1.5
-	forceAddEntity,
-	stat,
-	
-	// b1.6-preview
-	mapData,
-	
-	// b1.6-tb3
-	updateBlock,
-	
-	// b1.8-pre1
-	creativeSlot,
-	effectRemove,
-	effectAdd,
-	serverListEntry,
-	playerListEntry,
-	executionPoints,
-	
-	// b1.8-pre2
-	executionPointOrbAdd,
-	
-	// b1.9-pre4
-	menuClick,
-	
-	// 11w49a
-	modPluginData,
-	
-	// 12w03a
-	headAngles,
-	
-	// 12w16a
+	blocksUpdate,
+	boatPaddle,
+	bossEvent,
+	camera,
+	chatMessage,
 	clientSettings,
-	commandSuggestion,
-	
-	// 12w17a
-	clientEncryption,
-	serverEncryption,
-	
-	// 12w23a
-	miningProgress,
-	
-	// 12w24a
-	requestRespawn,
-	
-	// 12w27a
-	chunks,
-	
-	// 13w04a
+	clientStatus,
+	closeInventoryMenu,
+	commandBlock,
+	commandBlockMinecart,
+	commandSuggestions,
+	commands,
+	compressionThreshold,
+	creativeMenuSlot,
+	customPayload,
+	customSoundEvent,
+	difficulty,
+	disconnect,
+	editBook,
+	entityAnimation,
+	entityAttributes,
+	entityData,
+	entityEquipment,
+	entityEvent,
+	entityHeadAngles,
+	entityMove,
+	entityMoveAngles,
+	entityMovePosition,
+	entityMovePositionAndAngles,
+	entityPassengers,
+	entityPickup,
+	entityRemoveStatusEffect,
+	entityStatusEffect,
+	entitySync,
+	entityTeleport,
+	entityVelocity,
+	explosion,
+	forgetWorldChunk,
+	gameEvent,
+	handshake,
+	hello,
+	inventoryMenuClickSlot,
+	inventoryMenuConfirm,
+	inventoryMenuContent,
+	inventoryMenuData,
+	inventoryMenuSlotContent,
+	itemCooldown,
+	itemDrop,
+	itemInvAdd,
+	keepAlive,
+	key,
+	login,
+	loginCustomPayload,
+	loginFail,
+	loginSuccess,
+	lookAt,
+	mapData,
+	menuClickButton,
+	nbtQuery,
+	openInventoryMenu,
+	openSignEditor,
+	particle,
+	pickItem,
+	ping,
+	placeRecipe,
+	playerAbilities,
+	playerCombat,
+	playerHandAction,
+	playerHealth,
+	playerInfo,
+	playerInput,
+	playerInteractEntity,
+	playerMove,
+	playerMoveAngles,
+	playerMovePosition,
+	playerMovePositionAndAngles,
+	playerMovementAction,
+	playerRespawn,
+	playerSleep,
+	playerSpectate,
+	playerUse,
+	playerUseBlock,
+	playerUseItem,
+	playerXp,
+	preChunk,
+	queryBlockEntityNbt,
+	queryEntityNbt,
+	recipe,
+	recipeBookUpdate,
+	recipes,
+	removeEntities,
+	renameItem,
+	resourcePack,
 	scoreboardDisplay,
 	scoreboardObjective,
 	scoreboardScore,
-	
-	// 13w05a
-	teaming,
-	
-	// 13w09c
-	particles,
-	
-	// 13w21a
-	entityData,
-	
-	// 1.6.2
-	signGui
+	seenAdvancements,
+	selectAdvancementsTab,
+	selectSlot,
+	selectTrade,
+	serverStatus,
+	signUpdate,
+	soundEvent,
+	spawnPoint,
+	startWorldData,
+	stats,
+	stopSound,
+	structureBlock,
+	tabList,
+	tags,
+	team,
+	titles,
+	unknownC03940885,
+	unknownC06708326,
+	unknownC08834914,
+	unknownC20420733,
+	unknownC24077952,
+	unknownC36919255,
+	unknownC42092314,
+	unknownC58202347,
+	unknownC58315662,
+	unknownC64420968,
+	unknownC83417865,
+	unknownC95129113,
+	updateAdvancements,
+	userType,
+	vehicleMove,
+	worldBorder,
+	worldChunk,
+	worldChunks,
+	worldDataEnd,
+	worldEvent,
+	worldTime
 }

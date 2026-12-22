@@ -21,7 +21,7 @@ public class PacketCreativeMenuSlot extends Packet {
 		this.argsDesc.add("Damage");
 		
 		this.packetID = 107;
-		this.packetType = PacketType.creativeSlot;
+		this.packetType = PacketType.creativeMenuSlot;
 	}
 
 }

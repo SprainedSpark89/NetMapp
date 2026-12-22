@@ -18,7 +18,7 @@ public class PacketEntityMove extends Packet {
 		this.argsDesc.add("X"); // client divides this by 32
 		this.argsDesc.add("Y"); // client divides this by 32
 		this.argsDesc.add("Z"); // client divides this by 32
-		this.packetType = PacketType.entityMove;
+		this.packetType = PacketType.entityMovePosition;
 		this.packetID = 10;
 	}
 

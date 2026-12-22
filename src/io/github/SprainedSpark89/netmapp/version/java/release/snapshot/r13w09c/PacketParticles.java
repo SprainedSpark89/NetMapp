@@ -31,7 +31,7 @@ public class PacketParticles extends Packet {
 		this.argsDesc.add("Amount");
 		
 		this.packetID = 63;
-		this.packetType = PacketType.particles;
+		this.packetType = PacketType.particle;
 	}
 
 }

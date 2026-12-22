@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketEntityData extends Packet {
 
@@ -25,7 +26,7 @@ public class PacketEntityData extends Packet {
 		
 		this.packetID = 44;
 		
-		this.packetType = PacketType.entityData;
+		this.packetType = PacketType.entityAttributes;
 		
 		this.read = new SpecialRead(true, 2);
 	}
@@ -47,4 +48,15 @@ public class PacketEntityData extends Packet {
 		desc.append("DoubleArray[").append(values.length).append("], ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		int size = ((Number) values.get(1)).intValue();
+		String[] keys = (String[]) values.get(index);
+		double[] vals = (double[]) values.get(index + 1);
+		for (int i = 0; i < size; i++) {
+			PacketWriter.writeSimple(out, String.class, keys[i]);
+			PacketWriter.writeSimple(out, Double.TYPE, vals[i]);
+		}
+		return true;
+	}
 }

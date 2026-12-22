@@ -13,7 +13,7 @@ public class PacketCommandSuggestion extends Packet {
 		this.argsDesc.add("Command");
 		
 		this.packetID = 203;
-		this.packetType = PacketType.commandSuggestion;
+		this.packetType = PacketType.commandSuggestions;
 	}
 
 }

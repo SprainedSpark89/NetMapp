@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketChunks extends Packet {
 
@@ -34,7 +35,7 @@ public class PacketChunks extends Packet {
 		this.argsDesc.add("Higher Ids");
 
 		this.packetID = 56;
-		this.packetType = PacketType.chunks;
+		this.packetType = PacketType.worldChunks;
 
 		this.read = new SpecialRead(true, 3);
 	}
@@ -75,4 +76,18 @@ public class PacketChunks extends Packet {
 		desc.append("ShortArray[").append(chunkXLength).append("], ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		byte[] compressed = (byte[]) values.get(index);
+		out.put(compressed);
+		int[] chunkX = (int[]) values.get(index + 1), chunkZ = (int[]) values.get(index + 2);
+		short[] lower = (short[]) values.get(index + 3), higher = (short[]) values.get(index + 4);
+		for (int i = 0; i < chunkX.length; i++) {
+			PacketWriter.writeSimple(out, Integer.TYPE, chunkX[i]);
+			PacketWriter.writeSimple(out, Integer.TYPE, chunkZ[i]);
+			PacketWriter.writeSimple(out, Short.TYPE, lower[i]);
+			PacketWriter.writeSimple(out, Short.TYPE, higher[i]);
+		}
+		return true;
+	}
 }

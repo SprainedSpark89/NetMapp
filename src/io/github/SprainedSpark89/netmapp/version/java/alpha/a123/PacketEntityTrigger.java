@@ -15,7 +15,7 @@ public class PacketEntityTrigger extends Packet {
 		this.argsDesc.add("EntityID");
 		this.argsDesc.add("TriggerID");
 		this.packetID = 38;
-		this.packetType = PacketType.entityTrigger;
+		this.packetType = PacketType.entityEvent;
 	}
 
 }

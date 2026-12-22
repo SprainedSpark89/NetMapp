@@ -1,5 +1,7 @@
 package io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w25a;
 
+import io.github.SprainedSpark89.netmapp.version.base.PacketType;
+
 import java.util.List;
 
 import io.github.SprainedSpark89.netmapp.version.base.Packet;
@@ -8,6 +10,7 @@ public class PacketSound extends Packet {
 
 	public PacketSound(List<Class<?>> inputs, List<String> descriptions) {
 		super(inputs, descriptions);
+		this.packetType = PacketType.soundEvent;
 		this.args.add(String.class);
 		this.args.add(Integer.TYPE);
 		this.args.add(Integer.TYPE);

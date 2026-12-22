@@ -25,7 +25,7 @@ public class PacketSignData extends Packet {
 		this.argsDesc.add("Line3");
 		this.argsDesc.add("Line4");
 		this.packetID = 130;
-		this.packetType = PacketType.signData;
+		this.packetType = PacketType.signUpdate;
 	}
 
 }

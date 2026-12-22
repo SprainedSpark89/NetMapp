@@ -16,7 +16,7 @@ public class PacketHeadAngles extends Packet {
 		this.argsDesc.add("Head Yaw");
 		
 		this.packetID = 35;
-		this.packetType = PacketType.headAngles;
+		this.packetType = PacketType.entityHeadAngles;
 	}
 
 }

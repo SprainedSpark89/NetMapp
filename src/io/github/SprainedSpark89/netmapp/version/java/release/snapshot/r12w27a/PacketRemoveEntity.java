@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketRemoveEntity extends Packet {
 
@@ -18,7 +19,7 @@ public class PacketRemoveEntity extends Packet {
 		this.args.add(int[].class);
 		this.argsDesc.add("EntityID list length");
 		this.argsDesc.add("EntityIDs");
-		this.packetType = PacketType.entityRemove;
+		this.packetType = PacketType.removeEntities;
 		this.packetID = 29;
 		
 		this.read = new SpecialRead(true, 1);
@@ -41,4 +42,10 @@ public class PacketRemoveEntity extends Packet {
 	    desc.append("IntegerArray[").append(size).append("], ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		int[] ids = (int[]) values.get(index);
+		for (int id : ids) PacketWriter.writeSimple(out, Integer.TYPE, id);
+		return true;
+	}
 }

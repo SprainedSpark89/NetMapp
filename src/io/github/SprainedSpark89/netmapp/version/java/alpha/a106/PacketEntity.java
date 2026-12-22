@@ -12,7 +12,7 @@ public class PacketEntity extends Packet { // Just like the real system
 		// TODO Auto-generated constructor stub
 		this.args.add(Integer.TYPE);
 		this.argsDesc.add("EntityID");
-		this.packetType = PacketType.entity;
+		this.packetType = PacketType.entityMove;
 		this.packetID = 103;
 	}
 

@@ -16,7 +16,7 @@ public class PacketEntityClick extends Packet {
 		this.argsDesc.add("PlayerID");
 		this.argsDesc.add("EntityID");
 		this.argsDesc.add("Mouse Click ID");
-		this.packetType = PacketType.entityClick;
+		this.packetType = PacketType.playerInteractEntity;
 		this.packetID = 7;
 	}
 

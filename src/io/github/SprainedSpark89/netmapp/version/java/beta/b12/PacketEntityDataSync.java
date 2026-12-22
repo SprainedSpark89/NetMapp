@@ -9,6 +9,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketEntityDataSync extends Packet {
 
@@ -20,7 +21,7 @@ public class PacketEntityDataSync extends Packet {
 		this.argsDesc.add("EntityID");
 		this.argsDesc.add("Data"); // HELL
 		this.packetID = 40;
-		this.packetType = PacketType.entityDataSync;
+		this.packetType = PacketType.entityData;
 		
 		this.read = new SpecialRead(true, 1);
 	}
@@ -88,4 +89,9 @@ public class PacketEntityDataSync extends Packet {
 	    desc.append("MetadataEntries[").append(entries.size()).append("], ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		PacketWriter.writeMetadataEntries(out, (Object[]) values.get(index));
+		return true;
+	}
 }

@@ -27,7 +27,7 @@ public class PacketNamedEntitySpawn extends Packet {
 		this.argsDesc.add("Pitch");
 		this.argsDesc.add("Held Item ID"); // null is 0
 		this.packetID = 2;
-		this.packetType = PacketType.namedEntitySpawn;
+		this.packetType = PacketType.addPlayer;
 	}
 
 }

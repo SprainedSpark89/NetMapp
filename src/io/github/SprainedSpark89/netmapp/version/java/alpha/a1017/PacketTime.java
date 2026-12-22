@@ -13,7 +13,7 @@ public class PacketTime extends Packet {
 		this.args.add(Long.TYPE);
 		this.argsDesc.add("Time");
 		this.packetID = 4;
-		this.packetType = PacketType.time;
+		this.packetType = PacketType.worldTime;
 	}
 
 }

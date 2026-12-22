@@ -21,7 +21,7 @@ public class PacketPlace extends Packet {
 		this.argsDesc.add("Z");
 		this.argsDesc.add("Face Placed On");
 		this.packetID = 15;
-		this.packetType = PacketType.blockPlace;
+		this.packetType = PacketType.playerUse;
 	}
 
 }

@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketInvClick extends Packet {
 
@@ -30,7 +31,7 @@ public class PacketInvClick extends Packet {
 		this.argsDesc.add("Item Amount"); // only reads if id > -1
 		this.argsDesc.add("Item Damage"); // only reads if id > -1
 		this.packetID = 102;
-		this.packetType = PacketType.invClick;
+		this.packetType = PacketType.inventoryMenuClickSlot;
 		
 		this.read = new SpecialRead(true, 5);
 	}
@@ -50,4 +51,11 @@ public class PacketInvClick extends Packet {
 		desc.append("Short: ").append(damage).append(", ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		if (((Number) values.get(index - 1)).shortValue() >= 0) {
+			PacketWriter.writeItemStackTail(out, ((Number) values.get(index)).byteValue(), (Number) values.get(index + 1), true, null);
+		}
+		return true;
+	}
 }

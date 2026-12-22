@@ -14,7 +14,7 @@ public class PacketEntityMount extends Packet {
 		this.args.add(Integer.TYPE); // -1 dismount, or just not a valid entityid
 		this.argsDesc.add("EntityID (Rider)");
 		this.argsDesc.add("EntityID (Victim)");
-		this.packetType = PacketType.entitySit;
+		this.packetType = PacketType.attachEntity;
 		this.packetID = 39;
 	}
 

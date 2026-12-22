@@ -13,7 +13,7 @@ public class PacketChat extends Packet {
 		this.args.add(String.class);
 		this.argsDesc.add("Chat Message");
 		this.packetID = 3;
-		this.packetType = PacketType.chat;
+		this.packetType = PacketType.chatMessage;
 	}
 
 }

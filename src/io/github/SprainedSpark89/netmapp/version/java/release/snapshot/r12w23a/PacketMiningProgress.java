@@ -23,7 +23,7 @@ public class PacketMiningProgress extends Packet {
 		this.argsDesc.add("Progress");
 		
 		this.packetID = 55;
-		this.packetType = PacketType.miningProgress;
+		this.packetType = PacketType.blockMiningProgress;
 	}
 
 }

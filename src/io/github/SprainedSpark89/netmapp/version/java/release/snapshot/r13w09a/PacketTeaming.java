@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketTeaming extends Packet {
 
@@ -32,13 +33,13 @@ public class PacketTeaming extends Packet {
 		this.argsDesc.add("Member Names");
 		
 		this.packetID = 209;
-		this.packetType = PacketType.teaming;
+		this.packetType = PacketType.team;
 		this.read = new SpecialRead(true, 2);
 	}
 	
 	@Override
 	public void read(ByteBuffer buf, ParsedPacket out, StringBuilder desc, Class<?> arg) {
-		byte action = (byte)out.values.get(2);
+		byte action = (byte)out.values.get(1);
 		String displayName = null, prefix = null, suffix = null;
 		byte properties = 0;
 		if(action == 0 || action == 2) {
@@ -80,4 +81,20 @@ public class PacketTeaming extends Packet {
 		
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		byte action = ((Number) values.get(index)).byteValue();
+		if (action == 0 || action == 2) {
+			PacketWriter.writeSimple(out, String.class, values.get(index + 1));
+			PacketWriter.writeSimple(out, String.class, values.get(index + 2));
+			PacketWriter.writeSimple(out, String.class, values.get(index + 3));
+			PacketWriter.writeSimple(out, Byte.TYPE, values.get(index + 4));
+		}
+		if (action == 0 || action == 3 || action == 4) {
+			PacketWriter.writeSimple(out, Short.TYPE, values.get(index + 5));
+			String[] members = (String[]) values.get(index + 6);
+			for (int i = 0; i < members.length; i++) PacketWriter.writeSimple(out, String.class, members[i]);
+		}
+		return true;
+	}
 }

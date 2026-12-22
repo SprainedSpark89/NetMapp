@@ -23,7 +23,7 @@ public class PacketMultiBlockChange extends Packet {
 		this.argsDesc.add("Type Array");
 		this.argsDesc.add("Metadata Array");
 		this.packetID = 11;
-		this.packetType = PacketType.multiBlockUpdate;
+		this.packetType = PacketType.blocksUpdate;
 	}
 
 }

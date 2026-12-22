@@ -21,7 +21,7 @@ public class PacketVehicleSpawn extends Packet {
 		this.argsDesc.add("Y");
 		this.argsDesc.add("Z");
 		this.packetID = 23;
-		this.packetType = PacketType.vehicleSpawn;
+		this.packetType = PacketType.addEntity;
 	}
 
 }

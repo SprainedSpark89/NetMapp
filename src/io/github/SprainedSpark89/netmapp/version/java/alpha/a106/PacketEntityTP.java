@@ -23,7 +23,7 @@ public class PacketEntityTP extends Packet {
 		this.argsDesc.add("Yaw");
 		this.argsDesc.add("Pitch");
 		this.packetID = 104;
-		this.packetType = PacketType.entitySetPos;
+		this.packetType = PacketType.entityTeleport;
 	}
 
 }

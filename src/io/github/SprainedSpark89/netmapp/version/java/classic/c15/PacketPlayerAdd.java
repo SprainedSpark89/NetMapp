@@ -25,7 +25,7 @@ public class PacketPlayerAdd extends Packet { // player join, not the login, jus
 		this.argsDesc.add("Z"); // client divides this by 32
 		this.argsDesc.add("XRot"); // client * this by 360 then divides this by 256
 		this.argsDesc.add("YRot"); // client * this by 360 then divides this by 256
-		this.packetType = PacketType.entityJoin;
+		this.packetType = PacketType.addPlayer;
 		this.packetID = 7;
 	}
 

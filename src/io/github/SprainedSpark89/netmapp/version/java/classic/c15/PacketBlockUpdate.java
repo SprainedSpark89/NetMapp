@@ -20,7 +20,7 @@ public class PacketBlockUpdate extends Packet {
 		this.argsDesc.add("Z");
 		this.argsDesc.add("Place or Break");
 		this.argsDesc.add("BlockID");
-		this.packetType = PacketType.blockUpdate;
+		this.packetType = PacketType.playerUse;
 		this.packetID = 5;
 	}
 

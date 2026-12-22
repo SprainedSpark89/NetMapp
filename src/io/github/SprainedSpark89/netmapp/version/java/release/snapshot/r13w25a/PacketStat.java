@@ -17,7 +17,7 @@ public class PacketStat extends Packet {
 		this.argsDesc.add("value");
 		
 		this.packetID = 200;
-		this.packetType = PacketType.stat;
+		this.packetType = PacketType.stats;
 	}
 
 }

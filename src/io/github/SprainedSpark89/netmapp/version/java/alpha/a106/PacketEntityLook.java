@@ -19,7 +19,7 @@ public class PacketEntityLook extends PacketEntity { // I don't know why
 		this.argsDesc.add("Y");
 		this.argsDesc.add("Z");
 		this.packetID = 102;
-		this.packetType = PacketType.entityRot;
+		this.packetType = PacketType.entityMoveAngles;
 	}
 
 }

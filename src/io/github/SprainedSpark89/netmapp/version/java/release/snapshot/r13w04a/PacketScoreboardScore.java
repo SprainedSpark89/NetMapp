@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketScoreboardScore extends Packet {
 
@@ -43,4 +44,12 @@ public class PacketScoreboardScore extends Packet {
 		desc.append("Integer: ").append(score).append(", ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		if (((Number) values.get(index - 1)).byteValue() != 1) {
+			PacketWriter.writeSimple(out, String.class, values.get(index));
+			PacketWriter.writeSimple(out, Integer.TYPE, values.get(index + 1));
+		}
+		return true;
+	}
 }

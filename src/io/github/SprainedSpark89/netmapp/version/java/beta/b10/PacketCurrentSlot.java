@@ -12,7 +12,7 @@ public class PacketCurrentSlot extends Packet {
 		// TODO Auto-generated constructor stub
 		this.args.add(Short.TYPE);
 		this.argsDesc.add("Current Slot");
-		this.packetType = PacketType.handSwap;
+		this.packetType = PacketType.selectSlot;
 		this.packetID = 16;
 	}
 

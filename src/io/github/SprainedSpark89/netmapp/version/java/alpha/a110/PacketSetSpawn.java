@@ -17,7 +17,7 @@ public class PacketSetSpawn extends Packet {
 		this.argsDesc.add("Y");
 		this.argsDesc.add("Z");
 		this.packetID = 6;
-		this.packetType = PacketType.setSpawn;
+		this.packetType = PacketType.spawnPoint;
 	}
 
 }

@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketItemSpawn extends Packet {
 
@@ -93,4 +94,17 @@ public class PacketItemSpawn extends Packet {
 		desc.append("Byte: ").append(b).append(", ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		if (((Number) values.get(index - 1)).shortValue() >= 0) {
+			PacketWriter.writeItemStackTail(out, ((Number) values.get(index)).byteValue(), (Number) values.get(index + 1), true, (byte[]) values.get(index + 2));
+		}
+		PacketWriter.writeSimple(out, Integer.TYPE, values.get(index + 3));
+		PacketWriter.writeSimple(out, Integer.TYPE, values.get(index + 4));
+		PacketWriter.writeSimple(out, Integer.TYPE, values.get(index + 5));
+		PacketWriter.writeSimple(out, Byte.TYPE, values.get(index + 6));
+		PacketWriter.writeSimple(out, Byte.TYPE, values.get(index + 7));
+		PacketWriter.writeSimple(out, Byte.TYPE, values.get(index + 8));
+		return true;
+	}
 }

@@ -19,7 +19,7 @@ public class PacketModPluginDataTransfer extends Packet { // not entirely sure w
 		this.argsDesc.add("Data");
 		
 		this.packetID = 250;
-		this.packetType = PacketType.modPluginData;
+		this.packetType = PacketType.customPayload;
 	}
 
 }

@@ -19,7 +19,7 @@ public class PacketClientEncryption extends Packet {
 		 */
 		
 		this.packetID = 252;
-		this.packetType = PacketType.clientEncryption;
+		this.packetType = PacketType.key;
 	}
 
 }

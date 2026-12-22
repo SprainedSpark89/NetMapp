@@ -16,7 +16,7 @@ public class PacketEntityRotation extends Packet {
 		this.argsDesc.add("PlayerID"); // player id
 		this.argsDesc.add("XRot"); // client * this by 360 then divides this by 256
 		this.argsDesc.add("YRot"); // client * this by 360 then divides this by 256
-		this.packetType = PacketType.entityRot;
+		this.packetType = PacketType.entityMoveAngles;
 		this.packetID = 11;
 	}
 

@@ -10,7 +10,7 @@ public class PacketRespawn extends Packet {
 	public PacketRespawn(List<Class<?>> inputs, List<String> descriptions) {
 		super(inputs, descriptions);
 		// TODO Auto-generated constructor stub
-		this.packetType = PacketType.respawn;
+		this.packetType = PacketType.playerRespawn;
 		this.packetID = 9;
 	}
 

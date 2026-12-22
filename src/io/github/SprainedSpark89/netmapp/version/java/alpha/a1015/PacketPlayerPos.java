@@ -20,7 +20,7 @@ public class PacketPlayerPos extends PacketFlying {
 		this.argsDesc.add("Z");
 		super.addExtra();
 		this.packetID = 11;
-		this.packetType = PacketType.playerPos;
+		this.packetType = PacketType.playerMovePosition;
 	}
 
 }

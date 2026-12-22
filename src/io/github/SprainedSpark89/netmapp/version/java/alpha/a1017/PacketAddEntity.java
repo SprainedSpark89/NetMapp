@@ -25,7 +25,7 @@ public class PacketAddEntity extends Packet {
 		this.argsDesc.add("Yaw");
 		this.argsDesc.add("Pitch");
 		this.packetID = 24;
-		this.packetType = PacketType.entityAdd;
+		this.packetType = PacketType.addMob;
 	}
 
 }

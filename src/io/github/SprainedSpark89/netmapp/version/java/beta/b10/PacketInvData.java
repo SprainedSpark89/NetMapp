@@ -17,7 +17,7 @@ public class PacketInvData extends Packet {
 		this.argsDesc.add("DataID");
 		this.argsDesc.add("Value");
 		this.packetID = 105;
-		this.packetType = PacketType.setInvData;
+		this.packetType = PacketType.inventoryMenuData;
 	}
 
 }

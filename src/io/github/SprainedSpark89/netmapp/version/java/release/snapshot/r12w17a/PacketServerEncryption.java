@@ -19,7 +19,7 @@ public class PacketServerEncryption extends Packet {
 		this.argsDesc.add("Encoded Public Key");
 		
 		this.packetID = 253;
-		this.packetType = PacketType.serverEncryption;
+		this.packetType = PacketType.hello;
 	}
 
 }

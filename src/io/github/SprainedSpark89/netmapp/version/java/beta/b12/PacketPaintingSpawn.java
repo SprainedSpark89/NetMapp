@@ -23,7 +23,7 @@ public class PacketPaintingSpawn extends Packet {
 		this.argsDesc.add("Z");
 		this.argsDesc.add("Facing");
 		this.packetID = 25;
-		this.packetType = PacketType.spawnPainting;
+		this.packetType = PacketType.addPainting;
 	}
 
 }

@@ -22,7 +22,7 @@ public class PacketEffectAdd extends Packet {
 		
 		this.packetID = 41;
 		
-		this.packetType = PacketType.effectAdd;
+		this.packetType = PacketType.entityStatusEffect;
 	}
 
 }

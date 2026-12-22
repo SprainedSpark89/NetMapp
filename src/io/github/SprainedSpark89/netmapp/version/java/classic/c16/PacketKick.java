@@ -13,7 +13,7 @@ public class PacketKick extends Packet {
 		this.args.add(String.class);
 		this.argsDesc.add("Kick Message");
 		this.packetID = 14;
-		this.packetType = PacketType.kick;
+		this.packetType = PacketType.disconnect;
 	}
 
 }

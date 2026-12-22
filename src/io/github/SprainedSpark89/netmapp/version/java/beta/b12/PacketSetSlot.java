@@ -19,7 +19,7 @@ public class PacketSetSlot extends Packet {
 		this.argsDesc.add("ItemID");
 		this.argsDesc.add("Damage");
 		this.packetID = 5;
-		this.packetType = PacketType.setInventory;
+		this.packetType = PacketType.entityEquipment;
 	}
 
 }

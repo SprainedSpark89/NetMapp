@@ -27,7 +27,7 @@ public class PacketMapChunk extends Packet {
 		this.argsDesc.add("Unused Int");
 		this.argsDesc.add("Chunk Data");
 		this.packetID = 51;
-		this.packetType = PacketType.worldData;
+		this.packetType = PacketType.worldChunk;
 	}
 
 }

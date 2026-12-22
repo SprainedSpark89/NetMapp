@@ -17,7 +17,7 @@ public class PacketMenuClick extends Packet {
 		this.argsDesc.add("Button ID");
 		
 		this.packetID = 108;
-		this.packetType = PacketType.menuClick;
+		this.packetType = PacketType.menuClickButton;
 	}
 
 }

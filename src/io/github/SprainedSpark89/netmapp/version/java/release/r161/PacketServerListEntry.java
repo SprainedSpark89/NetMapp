@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketServerListEntry extends Packet {
 
@@ -31,7 +32,7 @@ public class PacketServerListEntry extends Packet {
 		
 		// TODO Auto-generated constructor stub
 		this.packetID = 254;
-		this.packetType = PacketType.serverListEntry;
+		this.packetType = PacketType.serverStatus;
 		this.read = new SpecialRead(true, 5);
 	}
 	
@@ -50,4 +51,12 @@ public class PacketServerListEntry extends Packet {
 		desc.append("Integer: ").append(port).append(", ");
 	}
 
+	@Override
+	public boolean write(ByteBuffer out, List<Object> values, int index) {
+		if (((Number) values.get(index - 1)).byteValue() >= 73) {
+			PacketWriter.writeSimple(out, String.class, values.get(index));
+			PacketWriter.writeSimple(out, Integer.TYPE, values.get(index + 1));
+		}
+		return true;
+	}
 }

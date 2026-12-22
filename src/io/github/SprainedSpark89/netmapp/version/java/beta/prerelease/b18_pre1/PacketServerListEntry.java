@@ -11,7 +11,7 @@ public class PacketServerListEntry extends Packet {
 		super(inputs, descriptions);
 		// TODO Auto-generated constructor stub
 		this.packetID = 254;
-		this.packetType = PacketType.serverListEntry;
+		this.packetType = PacketType.serverStatus;
 	}
 
 }

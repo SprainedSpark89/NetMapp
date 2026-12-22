@@ -17,7 +17,7 @@ public class v1_3_0494_0 extends LCEVersion {
 		
 		// 0(KeepAlivePacket), KeepAlivePacket
 		p = new PacketKeepAlive(new ArrayList<Class<?>>(), new ArrayList<String>());
-		this.packetList.put(p, p.packetType);
+		this.register(p);
 		// 1(LoginPacket), LoginPacket
 		
 		// 2(PreLoginPacket), PreLoginPacket

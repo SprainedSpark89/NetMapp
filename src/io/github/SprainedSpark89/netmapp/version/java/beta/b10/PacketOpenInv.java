@@ -19,7 +19,7 @@ public class PacketOpenInv extends Packet {
 		this.argsDesc.add("Displayed Name");
 		this.argsDesc.add("Size");
 		this.packetID = 100;
-		this.packetType = PacketType.openInv;
+		this.packetType = PacketType.openInventoryMenu;
 	}
 
 }

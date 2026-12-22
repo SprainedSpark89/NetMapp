@@ -23,6 +23,6 @@ public class PacketPlayerMoveLook extends PacketFlying {
 		
 		super.addExtra();
 		this.packetID = 13;
-		this.packetType = PacketType.entityMoveRot;
+		this.packetType = PacketType.playerMovePositionAndAngles;
 	}
 }

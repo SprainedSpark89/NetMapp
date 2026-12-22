@@ -13,7 +13,7 @@ public class PacketRespawnRequest extends Packet {
 		this.argsDesc.add("Client Play State");
 		
 		this.packetID = 205;
-		this.packetType = PacketType.requestRespawn;
+		this.packetType = PacketType.clientStatus;
 	}
 
 }

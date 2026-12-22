@@ -14,7 +14,7 @@ public class PacketRespawn extends Packet {
 		
 		this.argsDesc.add("Dimension");
 		
-		this.packetType = PacketType.respawn;
+		this.packetType = PacketType.playerRespawn;
 		this.packetID = 9;
 	}
 

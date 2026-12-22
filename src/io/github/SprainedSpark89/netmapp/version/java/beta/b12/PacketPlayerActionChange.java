@@ -15,7 +15,7 @@ public class PacketPlayerActionChange extends Packet {
 		this.argsDesc.add("EntityId");
 		this.argsDesc.add("Action");
 		this.packetID = 19;
-		this.packetType = PacketType.actionChange;
+		this.packetType = PacketType.playerMovementAction;
 	}
 
 }

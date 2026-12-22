@@ -23,7 +23,7 @@ public class PacketPlayerMoveLook extends Packet {
 		this.argsDesc.add("Pitch");
 		this.argsDesc.add("Mode");
 		this.packetID = 1;
-		this.packetType = PacketType.entityMoveRot;
+		this.packetType = PacketType.playerMovePositionAndAngles;
 	}
 
 }

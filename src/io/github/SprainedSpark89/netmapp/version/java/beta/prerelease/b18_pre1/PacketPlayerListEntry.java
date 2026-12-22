@@ -19,7 +19,7 @@ public class PacketPlayerListEntry extends Packet {
 		this.argsDesc.add("Ping");
 		
 		this.packetID = 201;
-		this.packetType = PacketType.playerListEntry;
+		this.packetType = PacketType.playerInfo;
 	}
 
 }
