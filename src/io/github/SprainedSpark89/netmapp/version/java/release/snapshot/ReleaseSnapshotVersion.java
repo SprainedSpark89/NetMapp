@@ -59,6 +59,12 @@ import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r13w39b.r
 
 public class ReleaseSnapshotVersion extends ReleaseVersion {
 
+	/** Registers a snapshot table and adds alternative snapshot/release labels that share it. */
+	private void reg(Versions version, String... aliases) {
+		for (String alias : aliases) version.aliases.add(alias);
+		instance.registerVersion(version);
+	}
+
 	public ReleaseSnapshotVersion(Versions ver) {
 		super(ver);
 		this.networkType = "release snapshot";
@@ -66,60 +72,60 @@ public class ReleaseSnapshotVersion extends ReleaseVersion {
 	
 	@Override
 	public void registerVersions() { // please note that some of these are basically copies of each other, but are added due to other incompatibilities, like new items or blocks
-		instance.registerVersion(new r11w49a(instance)); // 11w49a-11w50a
-		instance.registerVersion(new r12w01a(instance)); // 12w01a
-		instance.registerVersion(new r12w03a(instance)); // 12w03a
-		instance.registerVersion(new r12w04a(instance)); // 12w04a-12w05b
-		instance.registerVersion(new r12w06a(instance)); // 12w06a
-		instance.registerVersion(new r12w07a(instance)); // 12w07a-b
-		instance.registerVersion(new r12w08a(instance)); // 12w08a-1.2.3
-		instance.registerVersion(new r12w16a(instance)); // 12w16a
-		instance.registerVersion(new r12w17a(instance)); // 12w17a
-		instance.registerVersion(new r12w18a(instance)); // 12w18a
-		instance.registerVersion(new r12w19a(instance)); // 12w19a
-		instance.registerVersion(new r12w21a(instance)); // 12w21a-b
-		instance.registerVersion(new r12w22a(instance)); // 12w22a
-		instance.registerVersion(new r12w23a(instance)); // 12w23a-b
-		instance.registerVersion(new r12w24a(instance)); // 12w24a
-		instance.registerVersion(new r12w25a(instance)); // 12w25a-12w26a
-		instance.registerVersion(new r12w27a(instance)); // 12w27a
-		instance.registerVersion(new r12w30a(instance)); // 12w30a-b
-		instance.registerVersion(new r12w30c(instance)); // 12w30c-1.3.2
-		instance.registerVersion(new r12w32a(instance)); // 12w32a
-		instance.registerVersion(new r12w34a(instance)); // 12w34a
-		instance.registerVersion(new r12w34b(instance)); // 12w34b
-		instance.registerVersion(new r12w36a(instance)); // 12w36a
-		instance.registerVersion(new r12w37a(instance)); // 12w37a
-		instance.registerVersion(new r12w38a(instance)); // 12w38a-12w39a
-		instance.registerVersion(new r12w39b(instance)); // 12w39b
-		instance.registerVersion(new r12w40a(instance)); // 12w40a
-		instance.registerVersion(new r12w40b(instance)); // 12w40b
-		instance.registerVersion(new r12w41a(instance)); // 12w41a-12w42a
-		instance.registerVersion(new r12w42b(instance)); // 12w42b-1.4.2
-		instance.registerVersion(new r12w49a(instance)); // 12w49a
-		instance.registerVersion(new r12w50a(instance)); // 12w50a-1.4.7
-		instance.registerVersion(new r13w01a(instance)); // 13w01a-b
-		instance.registerVersion(new r13w02a(instance)); // 13w02a-b
-		instance.registerVersion(new r13w05a(instance)); // 13w05a-b
-		instance.registerVersion(new r13w06a(instance)); // 13w06a-13w07a
-		instance.registerVersion(new r13w09a(instance)); // 13w09a-b
-		instance.registerVersion(new r13w09c(instance)); // 13w09c-1.5.1
-		instance.registerVersion(new r13w16a(instance)); // 13w16a
-		instance.registerVersion(new r13w16b(instance)); // 13w16b
-		instance.registerVersion(new r13w17a(instance)); // 13w17a
-		instance.registerVersion(new r13w18a(instance)); // 13w18a-c
-		instance.registerVersion(new r13w19a(instance)); // 13w19a
-		instance.registerVersion(new r13w21a(instance)); // 13w21a-13w23a
-		instance.registerVersion(new r13w23b(instance)); // 13w23b
-		instance.registerVersion(new r13w24a(instance)); // 13w24a
-		instance.registerVersion(new r13w24b(instance)); // 13w24b
-		instance.registerVersion(new r13w25a(instance)); // 13w25a-c
-		instance.registerVersion(new r13w26a(instance)); // 13w26a-1.6
-		instance.registerVersion(new r13w36a(instance)); // 13w36a-b
-		instance.registerVersion(new r13w37a(instance)); // 13w37a-b
-		instance.registerVersion(new r13w38a(instance)); // 13w38a-c
-		instance.registerVersion(new r13w39a(instance)); // 13w39a
-		instance.registerVersion(new r13w39b(instance)); // 13w39b
+		reg(new r11w49a(instance)); // 11w49a-11w50a
+		reg(new r12w01a(instance)); // 12w01a
+		reg(new r12w03a(instance)); // 12w03a
+		reg(new r12w04a(instance), "12w05a", "12w05b"); // 12w04a-12w05b
+		reg(new r12w06a(instance)); // 12w06a
+		reg(new r12w07a(instance), "12w07b"); // 12w07a-b
+		reg(new r12w08a(instance), "1.2", "1.2.1", "1.2.2", "1.2.3"); // 12w08a-1.2.3
+		reg(new r12w16a(instance)); // 12w16a
+		reg(new r12w17a(instance)); // 12w17a
+		reg(new r12w18a(instance), "12w18c"); // 12w18a
+		reg(new r12w19a(instance)); // 12w19a
+		reg(new r12w21a(instance), "12w21b"); // 12w21a-b
+		reg(new r12w22a(instance)); // 12w22a
+		reg(new r12w23a(instance), "12w23b"); // 12w23a-b
+		reg(new r12w24a(instance)); // 12w24a
+		reg(new r12w25a(instance), "12w26a"); // 12w25a-12w26a
+		reg(new r12w27a(instance)); // 12w27a
+		reg(new r12w30a(instance), "12w30b"); // 12w30a-b
+		reg(new r12w30c(instance), "1.3", "1.3.1", "1.3.2"); // 12w30c-1.3.2
+		reg(new r12w32a(instance)); // 12w32a
+		reg(new r12w34a(instance)); // 12w34a
+		reg(new r12w34b(instance)); // 12w34b
+		reg(new r12w36a(instance)); // 12w36a
+		reg(new r12w37a(instance)); // 12w37a
+		reg(new r12w38a(instance), "12w38b", "12w39a"); // 12w38a-12w39a
+		reg(new r12w39b(instance)); // 12w39b
+		reg(new r12w40a(instance)); // 12w40a
+		reg(new r12w40b(instance)); // 12w40b
+		reg(new r12w41a(instance), "12w41b", "12w42a"); // 12w41a-12w42a
+		reg(new r12w42b(instance), "1.4", "1.4.1", "1.4.2"); // 12w42b-1.4.2
+		reg(new r12w49a(instance)); // 12w49a
+		reg(new r12w50a(instance), "1.4.6", "1.4.7"); // 12w50a-1.4.7
+		reg(new r13w01a(instance), "13w01b"); // 13w01a-b
+		reg(new r13w02a(instance), "13w02b"); // 13w02a-b
+		reg(new r13w05a(instance), "13w05b"); // 13w05a-b
+		reg(new r13w06a(instance), "13w07a"); // 13w06a-13w07a
+		reg(new r13w09a(instance), "13w09b"); // 13w09a-b
+		reg(new r13w09c(instance), "1.5", "1.5.1"); // 13w09c-1.5.1
+		reg(new r13w16a(instance)); // 13w16a
+		reg(new r13w16b(instance)); // 13w16b
+		reg(new r13w17a(instance)); // 13w17a
+		reg(new r13w18a(instance), "13w18b", "13w18c"); // 13w18a-c
+		reg(new r13w19a(instance)); // 13w19a
+		reg(new r13w21a(instance), "13w21b", "13w22a", "13w23a"); // 13w21a-13w23a
+		reg(new r13w23b(instance)); // 13w23b
+		reg(new r13w24a(instance)); // 13w24a
+		reg(new r13w24b(instance)); // 13w24b
+		reg(new r13w25a(instance), "13w25b", "13w25c"); // 13w25a-c
+		reg(new r13w26a(instance), "1.6"); // 13w26a-1.6
+		reg(new r13w36a(instance), "13w36b"); // 13w36a-b
+		reg(new r13w37a(instance), "13w37b"); // 13w37a-b
+		reg(new r13w38a(instance), "13w38b", "13w38c"); // 13w38a-c
+		reg(new r13w39a(instance)); // 13w39a
+		reg(new r13w39b(instance)); // 13w39b
 	}
 
 }

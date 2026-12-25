@@ -17,6 +17,7 @@ public class ModernVersion extends ReleaseVersion {
 
 	public ModernVersion(Versions ver) {
 		super(ver);
+		this.networkType = "modern";
 	}
 
 	/** Registers every generated modern version, in chronological order. */

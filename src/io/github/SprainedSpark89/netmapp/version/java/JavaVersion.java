@@ -4,6 +4,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Versions;
 import io.github.SprainedSpark89.netmapp.version.java.alpha.AlphaVersion;
 import io.github.SprainedSpark89.netmapp.version.java.beta.BetaVersion;
 import io.github.SprainedSpark89.netmapp.version.java.classic.ClassicVersion;
+import io.github.SprainedSpark89.netmapp.version.java.modern.ModernVersion;
 import io.github.SprainedSpark89.netmapp.version.java.release.ReleaseVersion;
 
 public class JavaVersion extends Versions {
@@ -11,7 +12,6 @@ public class JavaVersion extends Versions {
 	public JavaVersion(Versions ver) {
 		super(ver);
 		this.protocol = "tcp";
-		this.defaultPort = 25565;
 	}
 	
 	public void registerVersions() {
@@ -28,6 +28,6 @@ public class JavaVersion extends Versions {
 		releaseVersion.registerVersions();
 
 		// 1.7+ (Netty) versions generated from Feather sources
-		io.github.SprainedSpark89.netmapp.version.java.modern.ModernVersion.registerAll(instance);
+		ModernVersion.registerAll(instance);
 	}
 }

@@ -85,15 +85,15 @@ public class PacketTeaming extends Packet {
 	public boolean write(ByteBuffer out, List<Object> values, int index) {
 		byte action = ((Number) values.get(index)).byteValue();
 		if (action == 0 || action == 2) {
-			PacketWriter.writeSimple(out, String.class, values.get(index + 1));
-			PacketWriter.writeSimple(out, String.class, values.get(index + 2));
-			PacketWriter.writeSimple(out, String.class, values.get(index + 3));
+			PacketWriter.writeSimple(out, String.class, values.get(index + 1), this);
+			PacketWriter.writeSimple(out, String.class, values.get(index + 2), this);
+			PacketWriter.writeSimple(out, String.class, values.get(index + 3), this);
 			PacketWriter.writeSimple(out, Boolean.TYPE, values.get(index + 4));
 		}
 		if (action == 0 || action == 3 || action == 4) {
 			PacketWriter.writeSimple(out, Short.TYPE, values.get(index + 5));
 			String[] members = (String[]) values.get(index + 6);
-			for (int i = 0; i < members.length; i++) PacketWriter.writeSimple(out, String.class, members[i]);
+			for (int i = 0; i < members.length; i++) PacketWriter.writeSimple(out, String.class, members[i], this);
 		}
 		return true;
 	}

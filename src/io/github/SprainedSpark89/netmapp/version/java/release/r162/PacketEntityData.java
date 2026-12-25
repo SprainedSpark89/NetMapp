@@ -95,7 +95,7 @@ public class PacketEntityData extends Packet {
 		double[][] modifier = (double[][]) values.get(index + 5);
 		byte[][] operation = (byte[][]) values.get(index + 6);
 		for (int i = 0; i < size; i++) {
-			PacketWriter.writeSimple(out, String.class, keys[i]);
+			PacketWriter.writeSimple(out, String.class, keys[i], this);
 			PacketWriter.writeSimple(out, Double.TYPE, vals[i]);
 			PacketWriter.writeSimple(out, Short.TYPE, mods[i]);
 			for (int j = 0; j < mods[i]; j++) {

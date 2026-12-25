@@ -47,7 +47,7 @@ public class PacketScoreboardScore extends Packet {
 	@Override
 	public boolean write(ByteBuffer out, List<Object> values, int index) {
 		if (((Number) values.get(index - 1)).byteValue() != 1) {
-			PacketWriter.writeSimple(out, String.class, values.get(index));
+			PacketWriter.writeSimple(out, String.class, values.get(index), this);
 			PacketWriter.writeSimple(out, Integer.TYPE, values.get(index + 1));
 		}
 		return true;

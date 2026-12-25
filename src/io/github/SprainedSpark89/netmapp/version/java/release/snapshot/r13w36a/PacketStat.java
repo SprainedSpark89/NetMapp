@@ -50,7 +50,7 @@ public class PacketStat extends Packet {
 		String[] stats = (String[]) values.get(index);
 		int[] vals = (int[]) values.get(index + 1);
 		for (int i = 0; i < stats.length; i++) {
-			PacketWriter.writeSimple(out, String.class, stats[i]);
+			PacketWriter.writeSimple(out, String.class, stats[i], this);
 			PacketWriter.writeSimple(out, Integer.TYPE, vals[i]);
 		}
 		return true;

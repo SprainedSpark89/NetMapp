@@ -49,7 +49,7 @@ import io.github.SprainedSpark89.netmapp.version.java.release.r144.PacketMapData
 import io.github.SprainedSpark89.netmapp.version.java.release.r161.PacketServerListEntry;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r11w49a.PacketModPluginDataTransfer;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w03a.PacketHeadAngles;
-import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w08a.PacketMultiBlockChange;
+import io.github.SprainedSpark89.netmapp.version.java.release.r152.PacketMultiBlockChange;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w08a.PacketRespawn;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w16a.PacketCommandSuggestion;
 import io.github.SprainedSpark89.netmapp.version.java.release.snapshot.r12w25a.PacketServerEncryption;

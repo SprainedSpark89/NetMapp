@@ -14,10 +14,12 @@ import java.util.List;
  *   <li>String: VarInt length + UTF-8 for modern packets, short length + UTF-8 for legacy.</li>
  *   <li>byte[]: VarInt length + bytes for modern packets; legacy follows NetMapp's read
  *       rules (short length prefix, unless the packet also has a short[] arg or is
- *       tileEntityData, in which case the bytes are raw).</li>
+ *       tileEntityData, in which case the bytes are raw; worldChunk payloads are raw bytes
+ *       sized by their compressedSize field).</li>
  *   <li>{@link DefinedPacket.Bytes}: raw bytes, no length prefix (rest of the buffer).</li>
  *   <li>int[]: VarInt count + VarInt elements. long[]: VarInt count + longs.</li>
- *   <li>{@link DefinedPacket.NBT}: {@link Nbt#writeNamed(ByteBuffer, Nbt)}.</li>
+ *   <li>{@link DefinedPacket.NBT}: {@link Nbt#writeWire(ByteBuffer, Nbt, int)} (1.7.x uses
+ *       short length + gzip, 14w28b+ uses a raw named tag / single TAG_End).</li>
  *   <li>{@link DefinedPacket.ItemStack}: {@link ItemStackData#write(ByteBuffer, ItemStackData, int)}
  *       using the packet's owning version protocol number.</li>
  * </ul>
@@ -30,14 +32,22 @@ public final class PacketWriter {
 	private PacketWriter() {
 	}
 
-	/** Writes id + args into a fresh buffer (64 KiB, grown via {@link #writePacket(ByteBuffer, Packet, List)} if needed). */
+	/** Writes id + args into a fresh buffer, growing it on overflow for large packets (e.g. 1.8+ chunk bulk). */
 	public static byte[] writePacket(Packet packet, List<?> values) {
-		ByteBuffer out = ByteBuffer.allocate(65536);
-		writePacket(out, packet, values);
-		byte[] arr = new byte[out.position()];
-		out.flip();
-		out.get(arr);
-		return arr;
+		int capacity = 65536;
+		while (true) {
+			ByteBuffer out = ByteBuffer.allocate(capacity);
+			try {
+				writePacket(out, packet, values);
+				byte[] arr = new byte[out.position()];
+				out.flip();
+				out.get(arr);
+				return arr;
+			} catch (java.nio.BufferOverflowException e) {
+				if (capacity >= 256 * 1024 * 1024) throw e;
+				capacity *= 2;
+			}
+		}
 	}
 
 	/** Convenience: writes id + args from a parsed packet (the values a previous read produced). */
@@ -92,8 +102,20 @@ public final class PacketWriter {
 
 	// ------------------------------------------------------- special-read helpers
 
-	/** Writes one legacy-encoded value: primitives, boolean, String (short length + UTF-8) or byte[] (short length + bytes). */
+	/**
+	 * Writes one legacy-encoded value: primitives, boolean, String (short length + UTF-8, or
+	 * UTF-16BE chars for Beta 1.5+) or byte[] (short length + bytes).
+	 */
 	public static void writeSimple(ByteBuffer out, Class<?> type, Object value) {
+		writeSimple(out, type, value, false);
+	}
+
+	/** Version-aware {@link #writeSimple(ByteBuffer, Class, Object)} using the packet's string encoding. */
+	public static void writeSimple(ByteBuffer out, Class<?> type, Object value, Packet packet) {
+		writeSimple(out, type, value, PacketCodec.usesLegacyUtf16Strings(packet));
+	}
+
+	private static void writeSimple(ByteBuffer out, Class<?> type, Object value, boolean utf16Strings) {
 		if (value == null) throw new IllegalArgumentException("null value for field type " + type);
 		if (type == Byte.TYPE) {
 			out.put(((Number) value).byteValue());
@@ -113,9 +135,16 @@ public final class PacketWriter {
 		} else if (type == Character.TYPE) {
 			out.putChar(((Character) value).charValue());
 		} else if (type == String.class) {
-			byte[] bytes = ((String) value).getBytes(StandardCharsets.UTF_8);
-			out.putShort((short) bytes.length);
-			out.put(bytes);
+			String s = (String) value;
+			if (utf16Strings) {
+				// Beta 1.5 - 1.6.x: short character count + UTF-16BE chars
+				out.putShort((short) s.length());
+				for (int i = 0; i < s.length(); i++) out.putChar(s.charAt(i));
+			} else {
+				byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
+				out.putShort((short) bytes.length);
+				out.put(bytes);
+			}
 		} else if (type == byte[].class) {
 			byte[] bytes = (byte[]) value;
 			out.putShort((short) bytes.length);
@@ -127,6 +156,15 @@ public final class PacketWriter {
 
 	/** Metadata entries (header byte = type<<5 | id, 0x7F terminator) used by AddEntity / EntityDataSync / spawn packets. */
 	public static void writeMetadataEntries(ByteBuffer out, Object[] entries) {
+		writeMetadataEntries(out, entries, null, false);
+	}
+
+	/** Version-aware {@link #writeMetadataEntries(ByteBuffer, Object[])} using the packet's string encoding. */
+	public static void writeMetadataEntries(ByteBuffer out, Object[] entries, Packet packet) {
+		writeMetadataEntries(out, entries, packet, PacketCodec.usesLegacyUtf16Strings(packet));
+	}
+
+	private static void writeMetadataEntries(ByteBuffer out, Object[] entries, Packet packet, boolean utf16Strings) {
 		if (entries != null) {
 			for (Object o : entries) {
 				Object[] entry = (Object[]) o;
@@ -139,7 +177,7 @@ public final class PacketWriter {
 				case 1: out.putShort(((Number) v).shortValue()); break;
 				case 2: out.putInt(((Number) v).intValue()); break;
 				case 3: out.putFloat(((Number) v).floatValue()); break;
-				case 4: writeSimple(out, String.class, v); break;
+				case 4: writeSimple(out, String.class, v, utf16Strings); break;
 				case 5: {
 					Object[] item = (Object[]) v;
 					short itemId = ((Number) item[0]).shortValue();
@@ -147,6 +185,12 @@ public final class PacketWriter {
 					if (itemId >= 0) {
 						out.put(((Number) item[1]).byteValue());
 						out.putShort(((Number) item[2]).shortValue());
+						// 1.0+ (protocol 19+) metadata slot items carry the short NBT length
+						// (-1 when absent); beta 1.8 metadata items end after damage.
+						if (packet != null && packet.ownerVersion != null
+								&& packet.ownerVersion.protocolNumber >= 19) {
+							writeLegacyItemNbt(out, packet, itemId, null);
+						}
 					}
 					break;
 				}
@@ -185,8 +229,11 @@ public final class PacketWriter {
 				out.put(amount[i]);
 				out.putShort(damage[i]);
 				if (nbt != null && nbt[i] != null) {
-					out.putShort(nbtSize[i]);
+					out.putShort((short) nbt[i].length);
 					out.put(nbt[i]);
+				} else {
+					// Unconditional NBT item stacks (protocol 30+) use short -1 for "no tag".
+					out.putShort((short) -1);
 				}
 			}
 		}
@@ -203,15 +250,41 @@ public final class PacketWriter {
 		}
 	}
 
+	/** Writes an item stack's optional NBT tail (short length + bytes, -1 for null) when the version/item includes it. */
+	public static void writeLegacyItemNbt(ByteBuffer out, Packet packet, int itemId, byte[] nbt) {
+		if (!PacketCodec.legacyItemHasNbt(packet, itemId)) return;
+		if (nbt == null) {
+			out.putShort((short) -1);
+			return;
+		}
+		out.putShort((short) nbt.length);
+		out.put(nbt);
+	}
+
+	/**
+	 * Writes amount + damage + NBT tail. Uses {@link #writeLegacyItemNbt(ByteBuffer, Packet, int, byte[])}
+	 * so conditional-NBT versions only write NBT for damageable items, while protocol 30+ writes
+	 * the short length for every item (short -1 for null).
+	 */
+	public static void writeLegacyItemStackTail(ByteBuffer out, Packet packet, int itemId, byte amount, Number damage,
+			boolean shortDamage, byte[] nbt) {
+		out.put(amount);
+		if (shortDamage) out.putShort(damage.shortValue());
+		else out.put(damage.byteValue());
+		writeLegacyItemNbt(out, packet, itemId, nbt);
+	}
+
 	/** Writes a single field value using the conventions of the given packet's protocol family. */
 	public static void writeValue(ByteBuffer out, Packet packet, Class<?> type, Object value, boolean modern) {
 		if (value == null) {
 			if (type == DefinedPacket.NBT.class) {
-				Nbt.writeNamed(out, null); // absent tag = single TAG_End byte
+				int protocol = packet.ownerVersion == null ? 0 : packet.ownerVersion.protocolNumber;
+				Nbt.writeWire(out, null, protocol); // 1.7: short -1; 1.8+: single TAG_End byte
 				return;
 			}
 			throw new IllegalArgumentException("null value for field type " + type);
 		}
+		boolean classic = packet.ownerVersion != null && "classic".equals(packet.ownerVersion.networkType);
 		if (type == Byte.TYPE) {
 			out.put(((Number) value).byteValue());
 		} else if (type == Boolean.TYPE) {
@@ -234,18 +307,46 @@ public final class PacketWriter {
 		} else if (type == DefinedPacket.VarLong.class) {
 			Utils.writeVarLong(out, ((Number) value).longValue());
 		} else if (type == String.class) {
-			byte[] bytes = ((String) value).getBytes(StandardCharsets.UTF_8);
-			if (modern) Utils.writeVarInt(out, bytes.length);
-			else out.putShort((short) bytes.length);
-			out.put(bytes);
-		} else if (type == byte[].class) {
-			byte[] bytes = (byte[]) value;
-			if (modern) {
+			String s = (String) value;
+			if (classic) {
+				// classic strings are fixed 64-byte, NUL padded fields
+				byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
+				byte[] fixed = new byte[PacketCodec.CLASSIC_STRING_LENGTH];
+				System.arraycopy(bytes, 0, fixed, 0, Math.min(bytes.length, fixed.length));
+				out.put(fixed);
+			} else if (modern) {
+				byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
 				Utils.writeVarInt(out, bytes.length);
-			} else if (!packet.args.contains(short[].class) && packet.packetType != PacketType.blockEntityUpdate) {
+				out.put(bytes);
+			} else if (PacketCodec.usesLegacyUtf16Strings(packet)) {
+				// Beta 1.5 - 1.6.x: short character count + UTF-16BE chars
+				out.putShort((short) s.length());
+				for (int i = 0; i < s.length(); i++) out.putChar(s.charAt(i));
+			} else {
+				// pre-1.5 legacy: short byte length + UTF-8
+				byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
 				out.putShort((short) bytes.length);
+				out.put(bytes);
 			}
-			out.put(bytes);
+		} else if (type == byte[].class) {
+			byte[] bytes = value == null ? new byte[0] : (byte[]) value;
+			if (classic) {
+				// classic arrays are fixed 1024-byte fields
+				byte[] fixed = new byte[PacketCodec.CLASSIC_ARRAY_LENGTH];
+				System.arraycopy(bytes, 0, fixed, 0, Math.min(bytes.length, fixed.length));
+				out.put(fixed);
+			} else if (modern) {
+				Utils.writeVarInt(out, bytes.length);
+				out.put(bytes);
+			} else if (packet.packetType == PacketType.worldChunk) {
+				// Raw compressed chunk payload: its length is the compressedSize field written just before.
+				out.put(bytes);
+			} else {
+				if (!packet.args.contains(short[].class) && packet.packetType != PacketType.blockEntityUpdate) {
+					out.putShort((short) bytes.length);
+				}
+				out.put(bytes);
+			}
 		} else if (type == DefinedPacket.Bytes.class) {
 			out.put((byte[]) value);
 		} else if (type == short[].class) {
@@ -259,7 +360,8 @@ public final class PacketWriter {
 			Utils.writeVarInt(out, arr.length);
 			for (long v : arr) out.putLong(v);
 		} else if (type == DefinedPacket.NBT.class) {
-			Nbt.writeNamed(out, (Nbt) value);
+			int protocol = packet.ownerVersion == null ? 0 : packet.ownerVersion.protocolNumber;
+			Nbt.writeWire(out, (Nbt) value, protocol);
 		} else if (type == DefinedPacket.ItemStack.class) {
 			int protocol = packet.ownerVersion == null ? 0 : packet.ownerVersion.protocolNumber;
 			ItemStackData.write(out, (ItemStackData) value, protocol);

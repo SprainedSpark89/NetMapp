@@ -79,6 +79,8 @@ public class r1_2_4 extends ReleaseVersion {
 		super(ver);
 		this.version = "1.2.4";
 		this.protocolNumber = 29;
+		this.aliases.add("1.2.5");
+		this.aliases.add("12w15a");
 		
 		Packet p;
 		

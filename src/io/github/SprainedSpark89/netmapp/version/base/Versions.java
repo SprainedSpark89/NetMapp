@@ -24,7 +24,19 @@ public class Versions {
 
 	/** True when this version is labelled {@code name} or covers it through {@link #aliases}. */
 	public boolean matches(String name) {
-		return name != null && (name.equalsIgnoreCase(version) || aliases.contains(name));
+		if (name == null) return false;
+		if (name.equalsIgnoreCase(version) || aliases.contains(name)) return true;
+		// Tolerate hyphen/space/case differences in prerelease labels (e.g. "b1.8-pre1" vs "b1.8 pre1").
+		final String normalized = normalizeLabel(name);
+		if (normalized.equals(normalizeLabel(version))) return true;
+		for (String alias : aliases) {
+			if (normalized.equals(normalizeLabel(alias))) return true;
+		}
+		return false;
+	}
+
+	private static String normalizeLabel(String label) {
+		return label.trim().toLowerCase(Locale.ROOT).replace("-", "").replace(" ", "");
 	}
 
 	/** Lookups kept in sync by {@link #register(Packet)}: every packet per semantic type. */
@@ -55,6 +67,10 @@ public class Versions {
 	 */
 	public void register(Packet p) {
 		p.ownerVersion = this;
+		// Canonicalize hand-written legacy field descriptions (DefinedPacket specs are already canonical).
+		if (!(p instanceof DefinedPacket) && p.packetType != null) {
+			PacketFieldNames.canonicalizeArgs(p.packetType, p.args, p.argsDesc);
+		}
 		// Replace the packet that holds the same semantic type and direction slot (for modern packets
 		// the opposite direction may share the PacketType, e.g. chat C2S and S2C).
 		if (p.packetType != null) {
@@ -181,7 +197,8 @@ public class Versions {
 		if (list == null) return null;
 		for (Packet q : list) {
 			if (isLegacy(q)) {
-				if (state != null && !"*".equals(state)) continue;
+				// Legacy single-id-space packets all live in state "*"; the protocol state is
+				// ignored, so a modern source session's PLAY/LOGIN state must not hide them.
 				if (flow == null || "*".equals(flow)) return q;
 				if (Packet.CLIENTBOUND.equals(flow) && q.isClientbound()) return q;
 				if (Packet.SERVERBOUND.equals(flow) && q.isServerbound()) return q;

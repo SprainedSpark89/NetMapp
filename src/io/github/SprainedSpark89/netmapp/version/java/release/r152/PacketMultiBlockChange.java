@@ -1,0 +1,27 @@
+package io.github.SprainedSpark89.netmapp.version.java.release.r152;
+
+import java.util.List;
+
+import io.github.SprainedSpark89.netmapp.version.base.DefinedPacket;
+import io.github.SprainedSpark89.netmapp.version.base.Packet;
+import io.github.SprainedSpark89.netmapp.version.base.PacketType;
+
+/** 1.5.2 multi-block change (id 52): chunk coords, count, then a raw packed updates blob. */
+public class PacketMultiBlockChange extends Packet {
+
+	public PacketMultiBlockChange(List<Class<?>> inputs, List<String> descriptions) {
+		super(inputs, descriptions);
+		this.args.add(Integer.TYPE);
+		this.args.add(Integer.TYPE);
+		this.args.add(Short.TYPE);
+		this.args.add(Integer.TYPE);
+		this.args.add(DefinedPacket.Bytes.class);
+		this.argsDesc.add("chunkX");
+		this.argsDesc.add("chunkZ");
+		this.argsDesc.add("blockChangeCount");
+		this.argsDesc.add("updatesLength");
+		this.argsDesc.add("updates");
+		this.packetID = 52;
+		this.packetType = PacketType.blocksUpdate;
+	}
+}

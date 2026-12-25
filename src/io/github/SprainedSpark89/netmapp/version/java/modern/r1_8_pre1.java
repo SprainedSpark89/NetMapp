@@ -22,9 +22,12 @@ public class r1_8_pre1 extends r14w34d {
 
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.login, 1, "int gameVersion, byte i, byte dimension, byte, byte maxPlayerCount, String, byte reducedDebugInfo");
-		reg("PLAY", "CLIENTBOUND", PacketType.worldChunks, 38, "byte light, VarInt i").needsReview("NOTE(for(j < i) -> [Integer chunkX[j], Integer chunkZ[j], Short]); NOTE(for(j < i) -> [Bytes])");
+		reg("PLAY", "CLIENTBOUND", PacketType.addPlayer, 12, "VarInt id, long uuidMost, long uuidLeast, int x, int y, int z, byte yaw, byte pitch, short itemInHand, Bytes metadata").needsReview("NOTE(trailing SyncedData metadata preserved as raw Bytes)");
+		reg("PLAY", "CLIENTBOUND", PacketType.addMob, 15, "VarInt id, byte type, int x, int y, int z, byte yaw, byte pitch, byte headYaw, short velocityX, short velocityY, short velocityZ, Bytes metadata").needsReview("NOTE(trailing SyncedData metadata preserved as raw Bytes)");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 28, "VarInt id, Bytes metadata").needsReview("NOTE(SyncedData metadata preserved as raw Bytes)");
+		reg("PLAY", "CLIENTBOUND", PacketType.worldChunks, 38, "byte light, VarInt count, count * [int chunkX, int chunkZ, short sections], Bytes data").needsReview("NOTE(raw combined chunk data preserved as Bytes)");
 		reg("PLAY", "CLIENTBOUND", PacketType.explosion, 39, "float x, float y, float z, float power, int count, count * [byte n, byte o, byte p], float playerVelocityX, float playerVelocityY, float playerVelocityZ");
-		reg("PLAY", "CLIENTBOUND", PacketType.particle, 42, "int, byte ignoreDistance, float x, float y, float z, float velocityX, float velocityY, float velocityZ, float velocityScale, int count").needsReview("NOTE(for(j < i) -> [VarInt parameters[j]])");
+		reg("PLAY", "CLIENTBOUND", PacketType.particle, 42, "int type, byte ignoreDistance, float x, float y, float z, float velocityX, float velocityY, float velocityZ, float velocityScale, int count, Bytes parameters").needsReview("NOTE(registry-dependent VarInt parameters preserved as raw Bytes)");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 52, "VarInt id, byte scale, VarInt decorationsCount, decorationsCount * [byte j, byte b, byte b2], byte dirtyWidth, if (dirtyWidth > 0) [byte dirtyHeight, byte dirtyMinX, byte dirtyMinY, byte[] colors]");
 		reg("PLAY", "CLIENTBOUND", PacketType.stats, 55, "VarInt count, count * [String stat, VarInt k]");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerInfo, 56, "VarInt action, VarInt count, count * [switch action { 0: [long uuidMost, long uuidLeast, String string, VarInt l, l * [String string2, String string22, byte flag, if (flag) != 0 [String string3]], VarInt gameMode, VarInt k, byte b, if (!b) [] else [String object9]], 1: [long uuidMost2, long uuidLeast2, VarInt gameMode2], 2: [long uuidMost3, long uuidLeast3, VarInt k2], 3: [long uuidMost4, long uuidLeast4, byte b2, if (!b2) [] else [String text]], 4: [long uuidMost5, long uuidLeast5] }]");

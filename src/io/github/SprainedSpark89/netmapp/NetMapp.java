@@ -10,970 +10,849 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import io.github.SprainedSpark89.netmapp.version.base.DefinedPacket;
-import io.github.SprainedSpark89.netmapp.version.base.ItemStackData;
-import io.github.SprainedSpark89.netmapp.version.base.Nbt;
+import javax.crypto.SecretKey;
+
+import io.github.SprainedSpark89.netmapp.version.base.LegacyEncryption;
 import io.github.SprainedSpark89.netmapp.version.base.Packet;
+import io.github.SprainedSpark89.netmapp.version.base.PacketCodec;
+import io.github.SprainedSpark89.netmapp.version.base.PacketHandler;
+import io.github.SprainedSpark89.netmapp.version.base.PacketListener;
+import io.github.SprainedSpark89.netmapp.version.base.PacketSession;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.ServerSimulator;
 import io.github.SprainedSpark89.netmapp.version.base.Utils;
+import io.github.SprainedSpark89.netmapp.version.base.VersionDetector;
 import io.github.SprainedSpark89.netmapp.version.base.VersionRegisterHook;
 import io.github.SprainedSpark89.netmapp.version.base.Versions;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.AlphaVersion;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a105_01.PacketMultiBlockChange;
-import io.github.SprainedSpark89.netmapp.version.java.beta.BetaVersion;
-import io.github.SprainedSpark89.netmapp.version.java.classic.ClassicVersion;
-import io.github.SprainedSpark89.netmapp.version.java.classic.c15.c0_0_15a;
+import io.github.SprainedSpark89.netmapp.version.translation.Proxy;
 
 /**
- * 
+ * NetMapp's packet-handling server. One unified connection loop handles classic, alpha, beta and
+ * 1.7+ clients: it detects the version from the first login/handshake packet, then reads packets
+ * through {@link PacketSession} / {@link PacketCodec} and forwards them to a {@link PacketHandler}.
+ * Listeners (ports, bind addresses, protocols and allowed network types) come from
+ * {@link NetMappConfig}.
  */
 public class NetMapp {
 
-	public ServerSocketChannel sSC;
-
-	public boolean isRunning;
+	public final NetMappConfig config;
+	public final List<ServerSocketChannel> serverChannels = new ArrayList<ServerSocketChannel>();
+	public volatile boolean isRunning;
 	public Logger log;
 	public static List<Thread> networkingThreads = new ArrayList<Thread>();
-
-	public static Versions connectedVersion;
-	
-	public static boolean skipPacket = false;
-	
-	public static int skipRead = 0;
+	private final AtomicInteger clientIds = new AtomicInteger();
+	private final AtomicInteger threadIds = new AtomicInteger();
 
 	/**
-	 * @param args
+	 * @param args optional config overrides: --config &lt;file&gt; --port &lt;port&gt; --bind &lt;address&gt; --protocol &lt;tcp&gt;
 	 * @throws IOException
 	 */
 	public static void main(String[] args) throws IOException {
-		// TODO Auto-generated method stub
 		System.out.println("Creating New Instance...");
-		// allow overriding target via args: host port
-		new NetMapp();
+		new NetMapp(NetMappConfig.load(args));
 	}
 
+	/** Loads the default config file ({@code netmapp.properties}) when present, otherwise defaults. */
 	public NetMapp() throws IOException {
-		(new VersionRegisterHook()).registerVersions();
-		log = Logger.getLogger("NetMapp");
-		// makeClassicNetworkThread("C0.0.15a Thread", 5565, "TCP");
-		// makeClassicNetworkThread("Minecraft Java Edition Classic Thread", 25565,
-		// "TCP");
-		makeNetworkThread("Minecraft Java Edition Thread", 25565, "TCP");
-
+		this(NetMappConfig.load(new String[0]));
 	}
 
-	public void makeNetworkThread(String name, int port, String connectionType) throws IOException {
-		if (connectionType.contentEquals("TCP")) {
-			System.out.println("Opening TCP Networking Socket...");
-			sSC = ServerSocketChannel.open();
-			sSC.socket().bind(new InetSocketAddress(port));
-			System.out.println("Done!");
+	public NetMapp(NetMappConfig config) throws IOException {
+		this.config = config;
+		log = Logger.getLogger("NetMapp");
+		synchronized (Utils.versionList) {
+			if (Utils.versionList.isEmpty()) {
+				(new VersionRegisterHook()).registerVersions();
+			}
+		}
+		for (NetMappConfig.Listener listener : config.listeners) {
+			startListener(listener);
+		}
+	}
 
-			System.out.println("Making Thread");
-			int currentThreadID = networkingThreads.size();
-			networkingThreads.add(new Thread(() -> {
-				System.out.println("Started Thread!");
-				this.isRunning = true;
+	/** Opens one TCP listener from the config and starts its accept thread. */
+	public void startListener(NetMappConfig.Listener listener) throws IOException {
+		if (listener.protocol == null || !"tcp".equalsIgnoreCase(listener.protocol)) {
+			throw new IOException("Unsupported protocol '" + listener.protocol + "' for listener " + listener.name + " (only tcp is supported)");
+		}
+		ServerSocketChannel server = ServerSocketChannel.open();
+		server.socket().bind(new InetSocketAddress(listener.bindAddress, listener.port));
+		serverChannels.add(server);
+		log.info("Listener " + listener.name + ": " + listener.bindAddress + ":" + listener.port + " ("
+				+ listener.protocol + ", types=" + (listener.networkTypes.isEmpty() ? "all" : listener.networkTypes)
+				+ (listener.directTranslation
+						? ", directProxy -> " + listener.proxyHost + ":" + listener.proxyPort + " as " + listener.proxyVersion
+						: "")
+				+ ")");
+
+		isRunning = true;
+		Thread acceptThread = new Thread(() -> {
+			while (isRunning && server.isOpen()) {
 				try {
-					while (this.isRunning) {
-						System.out.println("Waiting for Connection...");
-						final SocketChannel accept = sSC.accept();
-						if (accept == null) {
-							// non-blocking accept; yield briefly
-							try {
-								Thread.sleep(50);
-							} catch (InterruptedException e) {
-								Thread.currentThread().interrupt();
+					SocketChannel channel = server.accept();
+					if (channel == null) {
+						Thread.sleep(50);
+						continue;
+					}
+					int id = clientIds.incrementAndGet();
+					log.info("Got Connection! " + channel.getRemoteAddress() + " on " + listener.name);
+					Thread clientThread = new Thread(() -> handleClient(channel, listener), "NetMapp-Client-" + listener.name + "-" + id);
+					synchronized (networkingThreads) {
+						networkingThreads.add(clientThread);
+					}
+					clientThread.start();
+				} catch (IOException e) {
+					if (isRunning) {
+						log.log(Level.SEVERE, "Listener " + listener.name + " accept failed", e);
+					}
+					break;
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+					break;
+				}
+			}
+		}, "NetMapp-" + listener.name + "-accept-" + threadIds.incrementAndGet());
+		networkingThreads.add(acceptThread);
+		acceptThread.start();
+	}
+
+	/** Stops all listeners. Open client connections will close when they notice the flag / socket. */
+	public void stop() {
+		isRunning = false;
+		for (ServerSocketChannel server : serverChannels) {
+			try {
+				server.close();
+			} catch (IOException ignored) {
+			}
+		}
+		serverChannels.clear();
+	}
+
+	/** Creates the handler used for packets on a new connection. Override to plug in a custom handler. */
+	protected PacketHandler createPacketHandler() {
+		return new ServerSimulator(config.protocolFeatures);
+	}
+
+	/** Creates the proxy used for a connection; {@code directTranslation} enables structural-only mode. */
+	protected Proxy createProxy() {
+		return createProxy(true);
+	}
+
+	/** Creates the proxy with an explicit direct/full-translation mode. */
+	protected Proxy createProxy(boolean directTranslation) {
+		return new Proxy(config.protocolFeatures, directTranslation);
+	}
+
+	/** Handles one client connection from version detection through dispatch. */
+	protected void handleClient(final SocketChannel channel, final NetMappConfig.Listener listener) {
+		if (listener.directTranslation) {
+			handleProxyClient(channel, listener);
+			return;
+		}
+		final PacketHandler packetHandler = createPacketHandler();
+		ByteBuffer stream = ByteBuffer.allocate(65536).order(ByteOrder.BIG_ENDIAN);
+		ByteBuffer readBuffer = ByteBuffer.allocate(8192).order(ByteOrder.BIG_ENDIAN);
+		PacketSession session = null;
+		try {
+			log.info("Handling client " + channel.getRemoteAddress() + " on " + listener.name);
+			while (channel.isOpen()) {
+				int read = channel.read(readBuffer);
+				if (read > 0) {
+					readBuffer.flip();
+					if (stream.remaining() < readBuffer.remaining()) {
+						stream = grow(stream, readBuffer.remaining());
+					}
+					stream.put(readBuffer);
+					readBuffer.clear();
+					stream.flip();
+					try {
+						boolean progressed = true;
+						while (progressed && stream.hasRemaining()) {
+							progressed = false;
+							if (session == null) {
+								VersionDetector.Detection detection = VersionDetector.detect(stream, listener.networkTypes, listener.protocolVersions);
+								if (detection == null) {
+									// Legacy pre-version handshake (id 2, username): answer it and wait for login.
+									VersionDetector.LegacyHandshake handshake = VersionDetector.detectLegacyHandshake(stream, listener.networkTypes);
+									if (handshake != null) {
+										packetHandler.handleHandshake(stream.duplicate(), channel);
+										stream.position(stream.position() + handshake.length);
+										progressed = true;
+										continue;
+									}
+									break; // incomplete or not enough bytes yet
+								}
+								session = new PacketSession(detection.version, createListener(packetHandler, channel));
+								if (detection.modern) session.state = detection.state;
+								log.info("Detected version " + detection.version.version + " (" + detection.version.networkType
+										+ ") on listener " + listener.name);
 							}
-						}
-						System.out.println("Got Connection! " + accept.getRemoteAddress());
-
-						// Handle the connection in its own thread
-						final SocketChannel clientChannel = accept;
-						new Thread(() -> {
-							ServerSimulator packetProcessor = new ServerSimulator();
+							int handled;
 							try {
-								ByteBuffer stream = ByteBuffer.allocate(65536);
-								stream.order(ByteOrder.BIG_ENDIAN);
-								SocketChannel ch = clientChannel;
-								System.out.println("Handling client " + ch.getRemoteAddress());
-								ByteBuffer buf = ByteBuffer.allocate(8192);
-								while (ch.isOpen()) {
-									int read = ch.read(buf);
-									if (read > 0) {
-										//dump("buf BEFORE flip", buf);
-										buf.flip();
-										//dump("buf AFTER flip", buf);
+								handled = session.handle(stream, Packet.SERVERBOUND);
+							} catch (IllegalArgumentException e) {
+								log.log(Level.WARNING, "Bad packet from " + channel.getRemoteAddress() + " on " + listener.name + ": " + e.getMessage());
+								return;
+							}
+							if (handled > 0) progressed = true;
+						}
+					} finally {
+						stream.compact();
+					}
+				} else if (read == -1) {
+					log.info("Client closed connection: " + channel.getRemoteAddress());
+					break;
+				} else {
+					// no data available; avoid busy spin
+					try {
+						Thread.sleep(20);
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+						break;
+					}
+				}
+			}
+		} catch (IOException e) {
+			log.log(Level.WARNING, "Connection handler IO error: " + e, e);
+		} catch (RuntimeException e) {
+			log.log(Level.WARNING, "Connection handler error: " + e, e);
+		} finally {
+			try {
+				channel.close();
+			} catch (IOException ignored) {
+			}
+		}
+	}
 
-										//dump("stream BEFORE put", stream);
-										stream.put(buf);
-										//dump("stream AFTER put", stream);
+	private PacketListener createListener(final PacketHandler handler, final SocketChannel channel) {
+		return new PacketListener() {
+			@Override
+			public void onPacket(PacketSession session, ParsedPacket parsed) {
+				if (parsed.packet == null) return;
+				log.info("[" + session.version.version + "/" + session.state + "] " + parsed.packet.packetType
+						+ " (" + parsed.packet.getClass().getSimpleName() + ") -> " + parsed.textDescriptor);
+				try {
+					handler.parsePackets(parsed, channel, session.version, 0);
+				} catch (IOException e) {
+					log.log(Level.WARNING, "Handler failed on packet " + parsed.packet.packetType, e);
+				}
+			}
+		};
+	}
 
-										buf.clear();
+	// ------------------------------------------------------------------ direct value-only proxy
 
-										stream.flip(); // ONLY flip
-										//dump("stream AFTER flip (READ MODE)", stream);
+	/**
+	 * Proxies one client connection to the listener's {@code proxyHost:proxyPort} target server,
+	 * remapping packet values by canonical field names in both directions (dangerous; no semantic
+	 * translation or filtering).
+	 */
+	protected void handleProxyClient(final SocketChannel client, final NetMappConfig.Listener listener) {
+		final Versions targetVersion = Utils.getVersionByName(listener.proxyVersion);
+		if (targetVersion == null) {
+			log.severe("Proxy listener " + listener.name + " has unknown proxyVersion '" + listener.proxyVersion + "'");
+			closeQuietly(client);
+			return;
+		}
+		final SocketChannel server;
+		try {
+			InetSocketAddress target = ProxyTargetResolver.resolve(listener.proxyHost, listener.proxyPort);
+			server = SocketChannel.open(target);
+			client.configureBlocking(false);
+			server.configureBlocking(false);
+		} catch (IOException e) {
+			log.log(Level.SEVERE, "Proxy listener " + listener.name + " could not connect to " + listener.proxyHost + ":" + listener.proxyPort, e);
+			closeQuietly(client);
+			return;
+		} catch (RuntimeException e) {
+			// e.g. UnresolvedAddressException if DNS resolution failed
+			log.log(Level.SEVERE, "Proxy listener " + listener.name + " could not resolve/connect to " + listener.proxyHost + ":" + listener.proxyPort, e);
+			closeQuietly(client);
+			return;
+		}
+		final Proxy proxy = createProxy(listener.directTranslation);
+		final PacketSession serverSession = new PacketSession(targetVersion, null);
+		final AtomicReference<PacketSession> clientSessionRef = new AtomicReference<PacketSession>();
+		// Legacy server-list ping (0xFE) has no version/login info; relay it raw to the target
+		// server (which answers in its own version's format) so the server list works.
+		final AtomicBoolean rawPing = new AtomicBoolean(false);
+		final LinkState link = new LinkState();
+		final String suffix = listener.name + "-" + clientIds.incrementAndGet();
+		log.info("Direct proxy " + listener.name + ": forwarding to " + listener.proxyHost + ":" + listener.proxyPort
+				+ " as " + targetVersion.version + " (value-only remap)");
+		Thread c2s = new Thread(() -> pumpProxy(client, server, listener, true, proxy, clientSessionRef, serverSession,
+				targetVersion, rawPing, link), "NetMapp-Proxy-C2S-" + suffix);
+		Thread s2c = new Thread(() -> pumpProxy(server, client, listener, false, proxy, clientSessionRef, serverSession,
+				targetVersion, rawPing, link), "NetMapp-Proxy-S2C-" + suffix);
+		synchronized (networkingThreads) {
+			networkingThreads.add(c2s);
+			networkingThreads.add(s2c);
+		}
+		c2s.start();
+		s2c.start();
+	}
 
-										while (true) {
-											//dump("parse loop entry", stream);
+	/**
+	 * Per-connection state shared by the two proxy pumps: extended legacy ping mode and, for
+	 * 1.5.x/1.6.x clients, the encrypted legacy login state.
+	 */
+	private static final class LinkState {
+		final Object lock = new Object();
+		volatile boolean extendedPing;
+		volatile boolean encryptionEnabled;
+		volatile LegacyEncryption.Stream cipher;
+		volatile boolean clientStatusReceived;
+		/** Username from a pre-1.3/1.5 legacy handshake answered locally, used to greet legacy targets. */
+		volatile String legacyUsername;
+		/** True once the target legacy server was sent its own handshake for that client. */
+		volatile boolean legacyTargetHandshakeSent;
+	}
 
-											int start = stream.position();
-
-											if (connectedVersion == null) {
-												Versions v = detectAlphaLogin(stream, packetProcessor, clientChannel);
-												if (v == null) {
-													if(skipPacket) {
-														if(stream.limit() >= skipRead) {
-															stream.position(skipRead);
-														}
-														break;
-													}
-													stream.position(start);
-													break;
-												}
-												connectedVersion = v;
-											}
-
-											if (stream.remaining() < 1)
-												break;
-
-											Packet p;
-											try {
-												int pos = stream.position();
-												byte packetId = stream.get(pos);
-												
-												p = Utils.getPacketFromID(stream.get(stream.position()),
-														connectedVersion);
-												if(p == null) {
-													log.log(Level.SEVERE,
-												            "Failed to Parse Packet\n" +
-												            "Position: " + pos + "\n" +
-												            "Packet ID (unsigned): " + (packetId & 0xFF) + "\n" +
-												            "Packet ID (signed): " + packetId + "\n" +
-												            "Buffer Length: " + stream.limit()
-												        );
-													
-													log.severe("Nearby bytes: " + dumpAround(stream, pos, 16));
-													
-													return;
-												}
-											} catch (Exception e) {
-												break;
-											}
-
-											ParsedPacket parsed = tryParseAlphaPacket(p, stream);
-											if (parsed == null) {
-												stream.position(start);
-												break;
-											}
-
-											log.info(parsed.textDescriptor + "\nPacket: " + parsed.packet.getClass().getSimpleName());
-											packetProcessor.parsePackets(parsed, clientChannel, connectedVersion, 0);
+	private void pumpProxy(SocketChannel in, SocketChannel out, NetMappConfig.Listener listener, boolean clientToServer,
+			Proxy proxy, AtomicReference<PacketSession> clientSessionRef, PacketSession serverSession, Versions targetVersion,
+			AtomicBoolean rawPing, LinkState link) {
+		ByteBuffer stream = ByteBuffer.allocate(65536).order(ByteOrder.BIG_ENDIAN);
+		ByteBuffer readBuffer = ByteBuffer.allocate(8192).order(ByteOrder.BIG_ENDIAN);
+		long unrecognizedSince = 0L;
+		String lastPacket = "(none)";
+		try {
+			while (in.isOpen() && out.isOpen()) {
+				if (unrecognizedSince != 0L && System.currentTimeMillis() - unrecognizedSince > 3000L) {
+					log.warning("Proxy: could not detect client protocol (" + stream.position()
+							+ " buffered bytes, no version matched); closing connection");
+					return;
+				}
+				if (!clientToServer && clientSessionRef.get() == null && !rawPing.get()) {
+					Thread.sleep(10);
+					continue;
+				}
+				int read = in.read(readBuffer);
+				if (read > 0) {
+					readBuffer.flip();
+					if (clientToServer && link.encryptionEnabled && link.cipher != null) {
+						byte[] encrypted = new byte[readBuffer.remaining()];
+						readBuffer.get(encrypted);
+						byte[] decrypted = link.cipher.decrypt(encrypted);
+						readBuffer.clear();
+						readBuffer.put(decrypted);
+						readBuffer.flip();
+					}
+					if (stream.remaining() < readBuffer.remaining()) {
+						stream = grow(stream, readBuffer.remaining());
+					}
+					stream.put(readBuffer);
+					readBuffer.clear();
+					stream.flip();
+					try {
+						while (true) {
+							if (rawPing.get()) {
+								// Server-list ping relay: copy remaining bytes straight through (no
+								// version/login to detect, target server owns the ping reply format).
+								if (!clientToServer && link.extendedPing) {
+									// 1.4+/1.5.x extended ping: rewrite the legacy server's old-format
+									// motd§online§max reply into the §1\0... form those clients expect.
+									byte[] reply = Proxy.buildExtendedLegacyPingResponse(stream);
+									if (reply != null) {
+										stream.position(stream.limit());
+										writeAll(out, reply);
+									}
+								} else if (stream.hasRemaining()) {
+									byte[] raw = new byte[stream.remaining()];
+									stream.get(raw);
+									writeAll(out, raw);
+								}
+								break;
+							}
+							PacketSession src;
+							PacketSession dst;
+							if (clientToServer) {
+								if (clientSessionRef.get() == null) {
+									// Legacy server-list ping: 0xFE with no login/handshake. Forward raw to the target
+									// and relay its response back so the server list entry doesn't error.
+									if (stream.hasRemaining() && (stream.get(stream.position()) & 0xFF) == 0xFE) {
+										boolean extended = stream.remaining() >= 2
+												&& (stream.get(stream.position() + 1) & 0xFF) == 0x01;
+										if (extended) link.extendedPing = true;
+										rawPing.set(true);
+										unrecognizedSince = 0L;
+										log.info(extended
+												? "Proxy: forwarding extended legacy server-list ping (0xFE 0x01)"
+												: "Proxy: forwarding legacy server-list ping (0xFE) raw");
+										continue;
+									}
+									VersionDetector.Detection detection = VersionDetector.detect(stream, listener.networkTypes, listener.protocolVersions);
+									if (detection == null) {
+										// Legacy pre-version handshake (alpha/beta id 2, username): it carries no
+										// protocol number, so answer it locally like ServerSimulator does and wait
+										// for the login packet, then detect the version from that.
+										VersionDetector.LegacyHandshake handshake = VersionDetector.detectLegacyHandshake(stream, listener.networkTypes);
+										if (handshake != null) {
+											// Encode "-" with the matched handshake schema: pre-1.5 clients expect
+											// short + UTF-8 bytes, Beta 1.5+ clients expect short char count + UTF-16BE.
+											byte[] reply = PacketCodec.frame(handshake.packet,
+													java.util.Collections.singletonList("-"), -1);
+											writeAll(in, reply);
+											stream.position(stream.position() + handshake.length);
+											link.legacyUsername = handshake.username;
+											unrecognizedSince = 0L;
+											log.info("Proxy: answered legacy handshake (" + handshake.packet.packetType
+													+ ") locally; waiting for login");
+											continue;
 										}
-
-										//dump("stream BEFORE compact", stream);
-										stream.compact();
-										//dump("stream AFTER compact", stream);
-									} else if (read == -1) {
-										System.out.println("Client closed connection: " + ch.getRemoteAddress());
-										try {
-											ch.close();
-										} catch (IOException e) {
-											/* ignore */ }
+										if (stream.hasRemaining()) {
+											if (unrecognizedSince == 0L) unrecognizedSince = System.currentTimeMillis();
+										}
 										break;
-									} else {
-										// no data available; avoid busy spin
-										try {
-											Thread.sleep(50);
-										} catch (InterruptedException e) {
-											Thread.currentThread().interrupt();
-											break;
+									}
+									unrecognizedSince = 0L;
+									PacketSession cs = new PacketSession(detection.version, null);
+									if (detection.modern) cs.state = detection.state;
+									clientSessionRef.set(cs);
+									log.info("Proxy client version " + detection.version.version + " -> target " + targetVersion.version);
+								}
+								src = clientSessionRef.get();
+								dst = serverSession;
+							} else {
+								src = serverSession;
+								dst = clientSessionRef.get();
+								if (dst == null) break;
+							}
+							String flow = clientToServer ? Packet.SERVERBOUND : Packet.CLIENTBOUND;
+							ParsedPacket parsed;
+							synchronized (src) {
+								parsed = src.read(stream, flow);
+							}
+							if (parsed == null) break;
+							// Legacy pre-1.3/1.5 clients got their handshake reply locally (the server's
+							// key is always "-" in offline mode); a legacy target server still expects
+							// its own handshake packet before the login packet, so synthesize it once.
+							if (clientToServer && !PacketCodec.isModernVersion(src.version)
+									&& !PacketCodec.isModernVersion(dst.version)
+									&& parsed.packet.packetType == PacketType.login
+									&& link.legacyUsername != null && !link.legacyTargetHandshakeSent) {
+								java.util.List<ParsedPacket> bridge = proxy.bridgeUsernameToLegacy(link.legacyUsername,
+										dst.version);
+								if (bridge != null && !bridge.isEmpty()
+										&& bridge.get(0).packet.packetType == PacketType.handshake) {
+									try {
+										byte[] bytes;
+										synchronized (dst) {
+											bytes = dst.encode(bridge.get(0).packet, bridge.get(0).values);
 										}
+										writeAll(out, bytes);
+										link.legacyTargetHandshakeSent = true;
+										log.info("Proxy: sent legacy handshake (" + link.legacyUsername + ") to "
+												+ dst.version.version);
+									} catch (RuntimeException e) {
+										log.log(Level.WARNING, "Proxy: could not send legacy handshake to "
+												+ dst.version.version, e);
 									}
 								}
-							} catch (IOException e) {
-								System.err.println("Connection handler IO error: " + e);
-								e.printStackTrace();
-
 							}
-						}, "NetMapp-Client-" + name).start();
+							// 1.5.x-1.6.x clients use the encrypted legacy login sequence: handshake
+							// (id 2, 4 fields) -> server key packet (253) -> client key reply (252) ->
+							// server key reply (252) -> encrypted client status (205) -> login (1).
+							if (clientToServer && Proxy.usesEncryptedLegacyLogin(src.version)) {
+								if (parsed.packet.packetType == PacketType.handshake) {
+									try {
+										handleEncryptedLegacyHandshake(parsed, src, dst, in, out, stream, proxy, link);
+									} catch (RuntimeException e) {
+										log.log(Level.WARNING, "Proxy: encrypted legacy login handshake failed ("
+												+ src.version.version + " -> " + dst.version.version + ")", e);
+										closeQuietly(in);
+										closeQuietly(out);
+										return;
+									}
+									continue;
+								}
+								if (parsed.packet.packetType == PacketType.clientStatus) {
+									link.clientStatusReceived = true;
+									synchronized (link.lock) {
+										link.lock.notifyAll();
+									}
+									log.info("Proxy: completed encrypted legacy login for " + src.version.version
+											+ " client; joining world");
+									continue;
+								}
+							}
+							// A pre-1.7 client logging in to a 1.7+ server needs the modern handshake +
+							// login start instead of its legacy login packet; bridge that here.
+							if (clientToServer && !PacketCodec.isModernVersion(src.version)
+									&& PacketCodec.isModernVersion(dst.version)
+									&& parsed.packet.packetType == PacketType.login) {
+								java.util.List<ParsedPacket> bridge = proxy.bridgeLegacyLoginToModern(parsed, dst.version,
+										listener.proxyHost, listener.proxyPort);
+								if (bridge != null) {
+									try {
+										for (ParsedPacket bp : bridge) {
+											byte[] bytes;
+											synchronized (dst) {
+												bytes = dst.encode(bp.packet, bp.values);
+											}
+											writeAll(out, bytes);
+										}
+										log.info("Proxy: bridged legacy login (" + src.version.version + " -> "
+												+ dst.version.version + " handshake + login start)");
+									} catch (RuntimeException e) {
+										log.log(Level.WARNING, "Proxy: could not bridge legacy login ("
+												+ src.version.version + " -> " + dst.version.version + ")", e);
+									}
+									continue;
+								}
+							}
+							// Reverse bridge: a modern client logging in to a pre-1.7 server sends a
+							// framed handshake + Login Start, while the legacy server expects its
+							// legacy handshake + login packet.
+							if (clientToServer && PacketCodec.isModernVersion(src.version)
+									&& !PacketCodec.isModernVersion(dst.version)) {
+								if (parsed.packet.packetType == PacketType.handshake) {
+									log.info("Proxy: consumed " + src.version.version + " handshake for legacy server");
+									continue;
+								}
+								// Modern STATUS ping: answer the latency probe locally after the legacy
+								// server-list response has been bridged.
+								if (PacketSession.STATUS.equals(src.state) && parsed.packet.packetType == PacketType.ping) {
+									Packet pingReply = src.version.getPacket(PacketType.ping, PacketSession.STATUS, Packet.CLIENTBOUND);
+									if (pingReply != null) {
+										try {
+											byte[] bytes;
+											synchronized (src) {
+												bytes = src.encode(pingReply, new java.util.ArrayList<Object>(parsed.values));
+											}
+											writeAll(in, bytes);
+											log.info("Proxy: answered modern status ping locally");
+										} catch (RuntimeException e) {
+											log.log(Level.WARNING, "Proxy: could not answer status ping", e);
+										}
+									}
+									continue;
+								}
+								if (parsed.packet.packetType == PacketType.hello) {
+									java.util.List<ParsedPacket> bridge = proxy.bridgeModernLoginToLegacy(parsed, dst.version);
+									if (bridge != null) {
+										try {
+											for (ParsedPacket bp : bridge) {
+												byte[] bytes;
+												synchronized (dst) {
+													bytes = dst.encode(bp.packet, bp.values);
+												}
+												writeAll(out, bytes);
+											}
+											log.info("Proxy: bridged modern login (" + src.version.version + " -> "
+													+ dst.version.version + " legacy handshake + login)");
+										} catch (RuntimeException e) {
+											log.log(Level.WARNING, "Proxy: could not bridge modern login ("
+													+ src.version.version + " -> " + dst.version.version + ")", e);
+										}
+										continue;
+									}
+								}
+							}
+							// Reverse bridge: a legacy client was already answered with a local handshake
+							// reply; consume the reply to the handshake we synthesized for the legacy target.
+							if (!clientToServer && !PacketCodec.isModernVersion(src.version)
+									&& !PacketCodec.isModernVersion(dst.version) && link.legacyTargetHandshakeSent
+									&& parsed.packet.packetType == PacketType.handshake) {
+								log.info("Proxy: consumed legacy handshake reply for " + dst.version.version + " client");
+								continue;
+							}
+							// Reverse bridge: a legacy server's handshake reply and login response become
+							// the encrypted legacy login for a 1.5.x/1.6.x client.
+							if (!clientToServer && !PacketCodec.isModernVersion(src.version)
+									&& Proxy.usesEncryptedLegacyLogin(dst.version)) {
+								if (parsed.packet.packetType == PacketType.handshake) {
+									log.info("Proxy: consumed legacy handshake reply for " + dst.version.version + " client");
+									continue;
+								}
+								if (parsed.packet.packetType == PacketType.login) {
+									ParsedPacket legacyLogin = proxy.bridgeLegacyLoginReplyToVersionedLegacy(parsed, dst.version);
+									if (legacyLogin != null) {
+										synchronized (link.lock) {
+											long deadline = System.currentTimeMillis() + 15000L;
+											while (!link.clientStatusReceived && System.currentTimeMillis() < deadline) {
+												try {
+													link.lock.wait(50L);
+												} catch (InterruptedException ie) {
+													Thread.currentThread().interrupt();
+													break;
+												}
+											}
+										}
+										if (!link.clientStatusReceived) {
+											log.warning("Proxy: " + dst.version.version
+													+ " client did not finish the encrypted login handshake");
+											continue;
+										}
+										try {
+											byte[] bytes;
+											synchronized (dst) {
+												bytes = dst.encode(legacyLogin.packet, legacyLogin.values);
+											}
+											writeClient(out, bytes, link);
+											log.info("Proxy: bridged legacy login reply (" + src.version.version + " -> "
+													+ dst.version.version + " encrypted login)");
+										} catch (RuntimeException e) {
+											log.log(Level.WARNING, "Proxy: could not encode " + dst.version.version
+													+ " legacy login reply", e);
+										}
+										continue;
+									}
+								}
+							}
+							// Reverse bridge: legacy server handshake reply and login response become
+							// modern Login Success + Join Game for the modern client.
+							if (!clientToServer && !PacketCodec.isModernVersion(src.version)
+									&& PacketCodec.isModernVersion(dst.version)) {
+								if (parsed.packet.packetType == PacketType.handshake) {
+									log.info("Proxy: consumed legacy handshake reply for modern client");
+									continue;
+								}
+								if (PacketSession.STATUS.equals(dst.state) && parsed.packet.packetType == PacketType.disconnect) {
+									ParsedPacket status = proxy.bridgeLegacyStatusToModern(parsed, src.version, dst.version);
+									if (status != null) {
+										try {
+											byte[] bytes;
+											synchronized (dst) {
+												bytes = dst.encode(status.packet, status.values);
+											}
+											writeAll(out, bytes);
+											log.info("Proxy: bridged legacy server-list response to modern status JSON");
+										} catch (RuntimeException e) {
+											log.log(Level.WARNING, "Proxy: could not encode modern status response", e);
+										}
+										continue;
+									}
+								}
+								if (parsed.packet.packetType == PacketType.login) {
+									java.util.List<ParsedPacket> bridge = proxy.bridgeLegacyLoginReplyToModern(parsed, dst.version);
+									if (bridge != null) {
+										try {
+											for (ParsedPacket bp : bridge) {
+												byte[] bytes;
+												synchronized (dst) {
+													bytes = dst.encode(bp.packet, bp.values);
+												}
+												writeAll(out, bytes);
+											}
+											log.info("Proxy: bridged legacy login reply (" + src.version.version + " -> "
+													+ dst.version.version + " login success + join game)");
+										} catch (RuntimeException e) {
+											log.log(Level.WARNING, "Proxy: could not bridge legacy login reply ("
+													+ src.version.version + " -> " + dst.version.version + ")", e);
+										}
+										continue;
+									}
+								}
+							}
+							// Modern login control packets have no legacy counterpart; consuming them
+							// still updates the server session's compression/state for the following stream.
+							if (!clientToServer && PacketCodec.isModernVersion(src.version)
+									&& !PacketCodec.isModernVersion(dst.version)) {
+								if (parsed.packet.packetType == PacketType.compressionThreshold) {
+									log.info("Proxy: consumed " + src.version.version + " compression threshold ("
+											+ parsed.values.get(0) + ") for legacy client");
+									continue;
+								}
+								if (parsed.packet.packetType == PacketType.loginSuccess) {
+									proxy.recordModernLoginSuccess(parsed);
+									log.info("Proxy: consumed " + src.version.version
+											+ " login success for legacy client; waiting for Join Game");
+									continue;
+								}
+							}
+							String previousPacket = lastPacket;
+							lastPacket = parsed.packet.packetType + "#" + parsed.packet.packetID + " ("
+									+ src.version.version + " -> " + dst.version.version + ", " + flow + ")";
+							ParsedPacket translated;
+							try {
+								translated = proxy.translate(parsed, src.version, dst.version, dst.state, flow);
+							} catch (RuntimeException e) {
+								log.log(Level.WARNING, "Proxy remap failed for " + parsed.packet.packetType + " ("
+										+ src.version.version + " -> " + dst.version.version + "): " + e.getMessage());
+								continue;
+							}
+							if (translated == null || translated.packet == null) {
+								log.warning("Proxy: no target packet for " + parsed.packet.packetType + " in "
+										+ dst.version.version + " (" + dst.state + "/" + flow + ")");
+								continue;
+							}
+							byte[] bytes;
+							try {
+								synchronized (dst) {
+									bytes = dst.encode(translated.packet, translated.values);
+								}
+							} catch (RuntimeException e) {
+								log.log(Level.WARNING, "Proxy encode failed for " + translated.packet.packetType + " ("
+										+ dst.version.version + "); previous packet " + previousPacket, e);
+								continue;
+							}
+							if (clientToServer) writeAll(out, bytes);
+							else writeClient(out, bytes, link);
+						}
+					} finally {
+						stream.compact();
 					}
-				} catch (IOException e) {
-					e.printStackTrace();
+				} else if (read == -1) {
+					break;
+				} else {
+					Thread.sleep(10);
 				}
-			}, name));
-			System.out.println("Done!\nStarting Thread...");
-			networkingThreads.get(currentThreadID).start();
+			}
+		} catch (IOException e) {
+			if (in.isOpen() || out.isOpen()) log.log(Level.FINE, "Proxy connection closed", e);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		} catch (RuntimeException e) {
+			log.log(Level.WARNING, "Proxy pump error after last packet " + lastPacket, e);
+		} finally {
+			// For a modern STATUS query the legacy server closes after its ping reply; keep the
+			// client side open so the c2s thread can answer the client's latency ping locally.
+			boolean keepClientForStatus = !clientToServer && clientSessionRef.get() != null
+					&& PacketSession.STATUS.equals(clientSessionRef.get().state);
+			closeQuietly(in);
+			if (!keepClientForStatus) closeQuietly(out);
 		}
 	}
 
-	public void dump(String tag, ByteBuffer b) {
-		System.out.println(tag + " pos=" + b.position() + " lim=" + b.limit() + " cap=" + b.capacity());
+	/**
+	 * Performs the server side of the 1.5.x/1.6.x encrypted login handshake with the client:
+	 * bridges the username to the legacy target server, sends the RSA key request ("hello" 253),
+	 * reads the client's key reply (252), echoes the server key reply (252) and switches both
+	 * directions of the client leg to AES/CFB8 encryption.
+	 */
+	private void handleEncryptedLegacyHandshake(ParsedPacket handshake, PacketSession src, PacketSession dst,
+			SocketChannel client, SocketChannel server, ByteBuffer stream, Proxy proxy, LinkState link)
+			throws IOException, InterruptedException {
+		String username = handshake.values.size() > 1 && handshake.values.get(1) != null
+				? String.valueOf(handshake.values.get(1)) : "";
+		List<ParsedPacket> bridge = proxy.bridgeUsernameToLegacy(username, dst.version);
+		if (bridge == null) throw new IllegalStateException("No legacy login bridge for " + dst.version.version);
+		for (ParsedPacket bp : bridge) {
+			byte[] bytes;
+			synchronized (dst) {
+				bytes = dst.encode(bp.packet, bp.values);
+			}
+			writeAll(server, bytes);
+		}
+		log.info("Proxy: bridged encrypted legacy login (" + src.version.version + " -> " + dst.version.version
+				+ " legacy handshake + login)");
+		Packet keyRequest = src.version.getPacket(PacketType.hello);
+		Packet keyReply = src.version.getPacket(PacketType.key);
+		if (keyRequest == null || keyReply == null) {
+			throw new IllegalStateException("Version " + src.version.version + " has no legacy encryption packets");
+		}
+		byte[] publicKey = LegacyEncryption.publicKeyEncoded();
+		byte[] nonce = LegacyEncryption.newNonce();
+		List<Object> requestValues = Arrays.<Object>asList("-", publicKey, nonce);
+		writeAll(client, PacketCodec.frame(keyRequest, requestValues, -1));
+		ParsedPacket response = readLegacyBlocking(client, stream, src.version, 15000L);
+		if (response == null || response.packet.packetType != PacketType.key) {
+			throw new IllegalStateException("Expected legacy encryption reply, got "
+					+ (response == null ? "nothing" : response.packet.packetType));
+		}
+		if (response.values.size() < 2 || !(response.values.get(0) instanceof byte[])
+				|| !(response.values.get(1) instanceof byte[])) {
+			throw new IllegalStateException("Malformed legacy encryption reply");
+		}
+		SecretKey secretKey = LegacyEncryption.decryptSecretKey((byte[]) response.values.get(0));
+		byte[] clientNonce = LegacyEncryption.rsaDecrypt((byte[]) response.values.get(1));
+		if (!Arrays.equals(nonce, clientNonce)) {
+			throw new IllegalStateException("Legacy encryption nonce mismatch");
+		}
+		List<Object> replyValues = Arrays.<Object>asList(new byte[0], new byte[0]);
+		writeAll(client, PacketCodec.frame(keyReply, replyValues, -1));
+		link.cipher = new LegacyEncryption.Stream(secretKey);
+		link.encryptionEnabled = true;
 	}
 
-	public Versions detectAlphaLogin(ByteBuffer buf, ServerSimulator packProc, SocketChannel networking) throws IOException {
-		int start = buf.position();
-		buf.mark();
-
-		for (Packet packet : Utils.getLoginPackets(Utils.getTCPVersions())) {
-
-			Versions base = Utils.getVersionFromPacket(packet);
-			if ((base instanceof ClassicVersion))
+	/** Reads one complete unframed legacy packet from {@code channel}, continuing from {@code stream}. */
+	private static ParsedPacket readLegacyBlocking(SocketChannel channel, ByteBuffer stream, Versions version,
+			long timeoutMs) throws IOException, InterruptedException {
+		long deadline = System.currentTimeMillis() + timeoutMs;
+		while (true) {
+			if (stream.hasRemaining()) {
+				int start = stream.position();
+				ParsedPacket parsed = PacketCodec.readLegacy(version, stream);
+				if (parsed != null) return parsed;
+				stream.position(start);
+			}
+			if (System.currentTimeMillis() > deadline) return null;
+			ByteBuffer tmp = ByteBuffer.allocate(4096);
+			int n = channel.read(tmp);
+			if (n < 0) return null;
+			if (n == 0) {
+				Thread.sleep(5L);
 				continue;
-
-			buf.reset();
-			buf.mark();
-
-			try {
-				if (buf.remaining() < 1)
-					continue;
-
-				byte id = buf.get();
-				if ((id & 0xFF) != (packet.packetID & 0xFF))
-					continue;
-
-				Integer protocol = null;
-
-				for (Class<?> arg : packet.args) {
-
-					if (arg == Short.TYPE) {
-						if (buf.remaining() < 2)
-							throw new BufferUnderflowException();
-						short v = buf.getShort();
-						if (protocol == null)
-							protocol = (int) v;
-
-					} else if (arg == Integer.TYPE) {
-						if (buf.remaining() < 4)
-							throw new BufferUnderflowException();
-						int v = buf.getInt();
-						if (protocol == null)
-							protocol = v;
-
-					} else if (arg == String.class) {
-						if (buf.remaining() < 2)
-							throw new BufferUnderflowException();
-						short len = buf.getShort();
-						if (buf.remaining() < len)
-							throw new BufferUnderflowException();
-						buf.position(buf.position() + len);
-
-					} else {
-						buf.position(start);
-						throw new IllegalStateException("Unexpected alpha login arg: " + arg);
-					}
-				}
-
-				if (protocol != null) {
-					buf.position(start);
-					Versions verReturn = Utils.getVersionFromProtocolNumber(new AlphaVersion(Versions.instance), protocol);
-					if(verReturn == null) {
-						verReturn = Utils.getVersionFromProtocolNumber(new BetaVersion(Versions.instance), protocol);
-					}
-					return verReturn;
-				}
-
-			} catch (BufferUnderflowException e) {
-				buf.reset();
 			}
-		}
-		buf.position(start);
-		
-		byte id = buf.get();
-		
-		boolean isHandshakePacket = false;
-		for(Packet packet : Utils.getHandshakePackets(Utils.getTCPVersions())) {
-			if((id & 0xFF) == (packet.packetID & 0xFF)) {
-				System.out.println("Got Handshake instead of Login!");
-				isHandshakePacket = true;
-				break;
+			tmp.flip();
+			if (stream.capacity() - stream.remaining() < n) {
+				throw new IOException("Legacy handshake buffer overflow");
 			}
+			stream.compact();
+			stream.put(tmp);
+			stream.flip();
 		}
-		
-		buf.position(start);
-		
-		if(isHandshakePacket) {
-			packProc.handleHandshake(buf, networking);
+	}
+
+	/** Writes bytes to the client channel, encrypting them once legacy stream encryption is active. */
+	private static void writeClient(SocketChannel client, byte[] bytes, LinkState link)
+			throws IOException, InterruptedException {
+		if (link != null && link.encryptionEnabled && link.cipher != null) {
+			bytes = link.cipher.encrypt(bytes);
 		}
-		
-		buf.position(start);
-		
-		return null;
-	}
-	
-	public static String dumpAround(ByteBuffer stream, int center, int radius) {
-	    StringBuilder sb = new StringBuilder();
-
-	    int start = Math.max(0, center - radius);
-	    int end = Math.min(stream.limit(), center + radius);
-
-	    for (int i = start; i < end; i++) {
-	        sb.append(String.format("%02X ", stream.get(i)));
-	    }
-
-	    return sb.toString();
+		writeAll(client, bytes);
 	}
 
-
-	public Packet packetAlphaParse(final SocketChannel clientChannel, ServerSimulator packetProcessor, ByteBuffer buf)
-			throws IOException {
-		Packet packet = Utils.getPacketFromID(buf.get(buf.position()), connectedVersion);
-
-		ParsedPacket pPacket = tryParseAlphaPacket(packet, buf);
-		log.info("Connected Version is " + connectedVersion.version + "\n" + byteArrayToString(buf.array()) + "\nHex: "
-				+ bytesToHex(buf.array()) + "\n" + packet.getClass().getSimpleName() + "\nData: "
-				+ pPacket.textDescriptor);
-
-		packetProcessor.parsePackets(pPacket, clientChannel, connectedVersion, 0);
-		return packet;
+	private static void writeAll(SocketChannel out, byte[] bytes) throws IOException, InterruptedException {
+		ByteBuffer buf = ByteBuffer.wrap(bytes);
+		while (buf.hasRemaining()) {
+			int n = out.write(buf);
+			if (n == 0) Thread.sleep(1);
+		}
 	}
+
+	private static void closeQuietly(SocketChannel channel) {
+		if (channel == null) return;
+		try {
+			channel.close();
+		} catch (IOException ignored) {
+		}
+	}
+
+	private static ByteBuffer grow(ByteBuffer stream, int extra) {
+		int needed = stream.position() + extra;
+		int newCapacity = stream.capacity();
+		while (newCapacity < needed) newCapacity *= 2;
+		ByteBuffer bigger = ByteBuffer.allocate(newCapacity).order(ByteOrder.BIG_ENDIAN);
+		stream.flip();
+		bigger.put(stream);
+		return bigger;
+	}
+
+	// ---- parsing helpers kept for existing special readers and tests ----
 
 	public static ParsedPacket tryParseAlphaPacket(Packet packet, ByteBuffer buf) {
-		int start = buf.position();
-
-		ParsedPacket out = new ParsedPacket();
-		out.packet = packet;
-
-		try {
-			// Need at least packet id
-			if (buf.remaining() < 1) {
-				buf.reset();
-				return null;
-			}
-
-			byte id = buf.get();
-			if ((id & 0xFF) != (packet.packetID & 0xFF)) {
-				buf.reset();
-				return null;
-			}
-
-			StringBuilder desc = new StringBuilder();
-			desc.append("PacketID: ").append(packet.packetID).append(", Data: ");
-			if (packet.layout != null) {
-				packet.layout.read(packet, buf, out, desc);
-			} else {
-				int i = 0;
-				boolean packetRead = false;
-				int stop = Integer.MAX_VALUE;
-				if(packet.read != null && packet.read.hasSpecialReadSequence) {
-					packetRead = packet.read.hasSpecialReadSequence;
-					stop = packet.read.argTransfer;
-				}
-				for (Class<?> arg : packet.args) {
-					
-					if((i < stop)) {
-						parseArgs(packet, buf, out, desc, arg);
-					} else {
-						if(packetRead) {
-							packet.read(buf, out, desc, arg);
-							break;
-						} else {
-							System.out.println("ERROR: Fucked Up");
-						}
-					}
-					
-					i++;
-				}
-			}
-
-			// trim trailing comma
-			if (desc.length() >= 2) {
-				desc.setLength(desc.length() - 2);
-			}
-
-			out.textDescriptor = desc.toString();
-			int endPos = buf.position();
-
-			buf.position(start);
-			int startPos = buf.position();
-
-			byte[] raw = new byte[endPos - startPos];
-			buf.get(raw);
-
-			out.rawData = raw;
-
-			// IMPORTANT: restore position to end of packet
-			buf.position(endPos);
-
-			return out;
-
-
-		} catch (BufferUnderflowException e) {
-			// Not enough data yet — rewind
-			buf.position(start);
-			return null;
-		}
+		return PacketCodec.read(packet, buf);
 	}
 
 	public static void parseArgs(Packet packet, ByteBuffer buf, ParsedPacket out, StringBuilder desc, Class<?> arg)
 			throws BufferUnderflowException, IllegalStateException {
-		boolean modern = packet.isModern();
-		if (arg == Byte.TYPE || arg == Boolean.TYPE) {
-			if (buf.remaining() < Byte.BYTES)
-				throw new BufferUnderflowException();
-			byte v = buf.get();
-			out.values.add(v);
-			desc.append("Byte: ").append(v).append(", ");
-
-		} else if (arg == Short.TYPE) {
-			if (buf.remaining() < Short.BYTES)
-				throw new BufferUnderflowException();
-			short v = buf.getShort();
-			out.values.add(v);
-			desc.append("Short: ").append(v).append(", ");
-
-		} else if (arg == Integer.TYPE) {
-			if (buf.remaining() < Integer.BYTES)
-				throw new BufferUnderflowException();
-			int v = buf.getInt();
-			out.values.add(v);
-			desc.append("Integer: ").append(v).append(", ");
-
-		} else if (arg == Float.TYPE) {
-			if (buf.remaining() < Float.BYTES)
-				throw new BufferUnderflowException();
-			float v = buf.getFloat();
-			out.values.add(v);
-			desc.append("Float: ").append(v).append(", ");
-
-		} else if (arg == Long.TYPE) {
-			if (buf.remaining() < Long.BYTES)
-				throw new BufferUnderflowException();
-			long v = buf.getLong();
-			out.values.add(v);
-			desc.append("Long: ").append(v).append(", ");
-
-		} else if (arg == Double.TYPE) {
-			if (buf.remaining() < Double.BYTES)
-				throw new BufferUnderflowException();
-			double v = buf.getDouble();
-			out.values.add(v);
-			desc.append("Double: ").append(v).append(", ");
-
-		} else if (arg == DefinedPacket.VarInt.class) {
-			int v = Utils.readVarInt(buf);
-			out.values.add(v);
-			desc.append("VarInt: ").append(v).append(", ");
-
-		} else if (arg == DefinedPacket.VarLong.class) {
-			long v = Utils.readVarLong(buf);
-			out.values.add(v);
-			desc.append("VarLong: ").append(v).append(", ");
-
-		} else if (arg == String.class) {
-			// legacy strings are short length + bytes, 1.7+ strings are VarInt length + bytes
-			int len;
-			if (modern) {
-				len = Utils.readVarInt(buf);
-			} else {
-				if (buf.remaining() < 2)
-					throw new BufferUnderflowException();
-				len = buf.getShort() & 0xFFFF;
-			}
-			if (len < 0 || buf.remaining() < len)
-				throw new BufferUnderflowException();
-
-			byte[] strBytes = new byte[len];
-			buf.get(strBytes);
-
-			String s = new String(strBytes, StandardCharsets.UTF_8);
-			out.values.add(s);
-			desc.append("String: \"").append(s).append("\", ");
-
-		} else if (arg == DefinedPacket.NBT.class) {
-			Nbt nbt = Nbt.readNamed(buf);
-			out.values.add(nbt);
-			desc.append("NBT: ").append(nbt == null ? "null" : nbt.snbt()).append(", ");
-
-		} else if (arg == DefinedPacket.ItemStack.class) {
-			int protocol = packet.ownerVersion == null ? 0 : packet.ownerVersion.protocolNumber;
-			ItemStackData item = ItemStackData.read(buf, protocol);
-			out.values.add(item);
-			desc.append("ItemStack: ").append(item).append(", ");
-
-		} else if (arg == DefinedPacket.Bytes.class) {
-			int len = buf.remaining();
-			byte[] arr = new byte[len];
-			buf.get(arr);
-			out.values.add(arr);
-			desc.append("Bytes[").append(len).append("], ");
-
-		} else if (arg == byte[].class) {
-			if (modern) {
-				// 1.7+ byte arrays are VarInt length + bytes
-				int len = Utils.readVarInt(buf);
-				if (len < 0 || buf.remaining() < len)
-					throw new BufferUnderflowException();
-				byte[] arr = new byte[len];
-				buf.get(arr);
-				out.values.add(arr);
-				desc.append("ByteArray[").append(len).append("], ");
-			} else if (!out.packet.args.contains(short[].class) && packet.packetType != PacketType.blockEntityUpdate) {
-				// legacy arrays are usually short-length prefixed
-				if (buf.remaining() < 2)
-					throw new BufferUnderflowException();
-				short len = buf.getShort();
-				int size = len & 0xFFFF;
-				if (buf.remaining() < size)
-					throw new BufferUnderflowException();
-				byte[] arr = new byte[size];
-				buf.get(arr);
-				out.values.add(arr);
-				desc.append("ByteArray[").append(size).append("], ");
-			} else {
-				int size = 0;
-				if (packet.packetType == PacketType.blocksUpdate) {
-					size = (short) out.values.get(2);
-				} else {
-					Object last = out.values.get(out.values.size() - 1);
-					// the length field may be a Short or an Integer depending on the packet layout
-					size = last instanceof Short ? ((Short) last).shortValue() : ((Number) last).intValue();
-				}
-				if (size < 0 || buf.remaining() < size)
-					throw new BufferUnderflowException();
-				byte[] arr = new byte[size];
-				buf.get(arr);
-				out.values.add(arr);
-				desc.append("ByteArray[").append(size).append("], ");
-			}
-
-		} else if (arg == short[].class) {
-			// assumes size was already parsed and added to out.values
-			int size = (int) (short) out.values.get(out.values.size() - 1);
-			if (size < 0 || buf.remaining() < size * 2)
-				throw new BufferUnderflowException();
-
-			short[] arr = new short[size];
-			for (int i1 = 0; i1 < size; i1++) {
-				arr[i1] = buf.getShort();
-			}
-
-			out.values.add(arr);
-			desc.append("ShortArray[").append(size).append("], ");
-
-		} else if (arg == int[].class) {
-			// 1.7+ int arrays: VarInt length + VarInt elements
-			int len = Utils.readVarInt(buf);
-			if (len < 0)
-				throw new BufferUnderflowException();
-			int[] arr = new int[len];
-			for (int i = 0; i < len; i++) arr[i] = Utils.readVarInt(buf);
-			out.values.add(arr);
-			desc.append("IntArray[").append(len).append("], ");
-
-		} else if (arg == long[].class) {
-			// 1.7+ long arrays: VarInt length + longs
-			int len = Utils.readVarInt(buf);
-			if (len < 0 || buf.remaining() < (long) len * 8L)
-				throw new BufferUnderflowException();
-			long[] arr = new long[len];
-			for (int i = 0; i < len; i++) arr[i] = buf.getLong();
-			out.values.add(arr);
-			desc.append("LongArray[").append(len).append("], ");
-
-		} else {
-			throw new IllegalStateException("Unsupported arg type: " + arg);
-		}
+		PacketCodec.readField(packet, buf, out, desc, arg);
 	}
-	
-		public static Object parseArgs(Packet packet, ByteBuffer buf, Class<?> arg, short length)
+
+	public static Object parseArgs(Packet packet, ByteBuffer buf, Class<?> arg, short length)
 			throws BufferUnderflowException, IllegalStateException {
-		if (arg == Byte.TYPE || arg == Boolean.TYPE) {
-			if (buf.remaining() < Byte.BYTES)
-				throw new BufferUnderflowException();
-			byte v = buf.get();
-			// special readers cast booleans to Boolean, normal args keep storing the raw byte
-			return arg == Boolean.TYPE ? Boolean.valueOf(v != 0) : v;
-
-		} else if (arg == Short.TYPE) {
-			if (buf.remaining() < Short.BYTES)
-				throw new BufferUnderflowException();
-			short v = buf.getShort();
-			return v;
-
-		} else if (arg == Integer.TYPE) {
-			if (buf.remaining() < Integer.BYTES)
-				throw new BufferUnderflowException();
-			int v = buf.getInt();
-			return v;
-
-		} else if (arg == Float.TYPE) {
-			if (buf.remaining() < Float.BYTES)
-				throw new BufferUnderflowException();
-			float v = buf.getFloat();
-			return v;
-
-		} else if (arg == Long.TYPE) {
-			if (buf.remaining() < Long.BYTES)
-				throw new BufferUnderflowException();
-			long v = buf.getLong();
-			return v;
-
-		} else if (arg == Double.TYPE) {
-			if (buf.remaining() < Double.BYTES)
-				throw new BufferUnderflowException();
-			double v = buf.getDouble();
-			return v;
-
-		} else if (arg == String.class) {
-			// Alpha strings are: short length + bytes
-			if (buf.remaining() < 2)
-				throw new BufferUnderflowException();
-			short len = buf.getShort();
-			if (buf.remaining() < len)
-				throw new BufferUnderflowException();
-
-			byte[] strBytes = new byte[len];
-			buf.get(strBytes);
-
-			String s = new String(strBytes, StandardCharsets.UTF_8);
-			return s;
-
-		} else if (arg == byte[].class) {
-			// Alpha arrays are usually short-length prefixed
-			
-			
-			
-			if (buf.remaining() < 2)
-				throw new BufferUnderflowException();
-			short len = buf.getShort();
-			if (buf.remaining() < len)
-				throw new BufferUnderflowException();
-
-			byte[] arr = new byte[len & 0xFFFF];
-			buf.get(arr);
-
-			return arr;
-
-		} else if (arg == short[].class) {
-
-		    // assumes size was already parsed and added to out.values
-		    int size = (int)(short) length;
-
-		    if (buf.remaining() < size * 2)
-		        throw new BufferUnderflowException();
-
-		    short[] arr = new short[size];
-
-		    for (int i1 = 0; i1 < size; i1++) {
-		        arr[i1] = buf.getShort();
-		    }
-
-		    return arr;
-
-		} else {
-			throw new IllegalStateException("Unsupported arg type: " + arg);
-		}
-	}
-
-	/*
-	 * public boolean tryParseAlpha( ByteBuffer stream, SocketChannel ch,
-	 * ServerSimulator processor ) throws IOException {
-	 * 
-	 * stream.mark();
-	 * 
-	 * if (stream.remaining() < 1) { stream.reset(); return false; }
-	 * 
-	 * byte packetId = stream.get();
-	 * 
-	 * if (packetId != 0x00) { log.warning("Unknown Alpha packet id: " + packetId);
-	 * return true; // skip }
-	 * 
-	 * // username length if (stream.remaining() < 2) { stream.reset(); return
-	 * false; }
-	 * 
-	 * short userLen = stream.getShort();
-	 * 
-	 * if (stream.remaining() < userLen) { stream.reset(); return false; }
-	 * 
-	 * byte[] userBytes = new byte[userLen]; stream.get(userBytes); String username
-	 * = new String(userBytes, StandardCharsets.UTF_8);
-	 * 
-	 * // password length if (stream.remaining() < 2) { stream.reset(); return
-	 * false; }
-	 * 
-	 * short passLen = stream.getShort();
-	 * 
-	 * if (stream.remaining() < passLen) { stream.reset(); return false; }
-	 * 
-	 * byte[] passBytes = new byte[passLen]; stream.get(passBytes); String password
-	 * = new String(passBytes, StandardCharsets.UTF_8);
-	 * 
-	 * log.info("Alpha Login: " + username + " / " + password);
-	 * 
-	 * return true; // consumed one full packet }
-	 */
-
-	public void makeClassicNetworkThread(String name, int port, String connectionType) throws IOException {
-		if (connectionType.contentEquals("TCP")) {
-			System.out.println("Opening TCP Networking Socket...");
-			sSC = ServerSocketChannel.open();
-			sSC.socket().bind(new InetSocketAddress(port));
-			System.out.println("Done!");
-
-			System.out.println("Making Thread");
-			int currentThreadID = networkingThreads.size();
-			networkingThreads.add(new Thread(() -> {
-				System.out.println("Started Thread!");
-				this.isRunning = true;
-				try {
-					while (this.isRunning) {
-						System.out.println("Waiting for Connection...");
-						final SocketChannel accept = sSC.accept();
-						if (accept == null) {
-							// non-blocking accept; yield briefly
-							try {
-								Thread.sleep(50);
-							} catch (InterruptedException e) {
-								Thread.currentThread().interrupt();
-							}
-						}
-						System.out.println("Got Connection! " + accept.getRemoteAddress());
-
-						// Handle the connection in its own thread
-						final SocketChannel clientChannel = accept;
-						new Thread(() -> {
-							ServerSimulator packetProcessor = new ServerSimulator();
-							try {
-								SocketChannel ch = clientChannel;
-								System.out.println("Handling client " + ch.getRemoteAddress());
-								ByteBuffer buf = ByteBuffer.allocate(8192);
-								while (ch.isOpen()) {
-									int read = ch.read(buf);
-									if (read > 0) {
-										buf.flip();
-										byte[] data = new byte[buf.remaining()];
-										buf.get(data);
-										getConnectedClassicTCPVersion(data);
-
-										if (connectedVersion == null && data.length == 1) {
-											connectedVersion = new AlphaVersion(Versions.instance);
-										}
-
-										int offset = 0;
-
-										// Keep looping until we’ve consumed the whole buffer
-										if (!(connectedVersion instanceof AlphaVersion)) {
-											while (offset < data.length) {
-												// Parse packet at current offset
-												Packet packet = packetClassicParse(clientChannel, packetProcessor, data,
-														offset);
-
-												if (packet == null) {
-													// Couldn’t parse a valid packet here — maybe incomplete data
-													break;
-												}
-
-												// Get the length of this packet
-												int packetLength = Utils.getPacketLength(packet, connectedVersion);
-
-												// Make sure there’s enough data remaining
-												if (offset + packetLength > data.length) {
-													// Incomplete packet — wait for more data
-													break;
-												}
-
-												// Process the packet
-												// packetProcessor.process(packet, Arrays.copyOfRange(data, offset,
-												// offset + packetLength));
-
-												// Move offset forward
-												offset += packetLength;
-
-												// Optional: skip login packets if you want special handling
-												if (packet.packetType == PacketType.login) {
-													break; // or handle differently
-												}
-											}
-										} else {
-											log.info("Connected Version is an unknown alpha version\n"
-													+ byteArrayToString(data) + "\nHex: " + bytesToHex(data) + "\n"
-													+ "Unknown Packet" + "\nData: " + "No Descriptor");
-										}
-
-										buf.clear();
-									} else if (read == -1) {
-										System.out.println("Client closed connection: " + ch.getRemoteAddress());
-										try {
-											ch.close();
-										} catch (IOException e) {
-											/* ignore */ }
-										break;
-									} else {
-										// no data available; avoid busy spin
-										try {
-											Thread.sleep(50);
-										} catch (InterruptedException e) {
-											Thread.currentThread().interrupt();
-											break;
-										}
-									}
-								}
-							} catch (IOException e) {
-								System.err.println("Connection handler IO error: " + e);
-								e.printStackTrace();
-							}
-						}, "NetMapp-Classic-Client-" + name).start();
-					}
-				} catch (IOException e) {
-					e.printStackTrace();
-				}
-			}, name));
-			System.out.println("Done!\nStarting Thread...");
-			networkingThreads.get(currentThreadID).start();
-		}
-	}
-
-	public Packet packetClassicParse(final SocketChannel clientChannel, ServerSimulator packetProcessor, byte[] data,
-			int offset) throws IOException {
-		Packet packet = Utils.getPacketFromID(data[offset], connectedVersion);
-		ParsedPacket pPacket = parseClassicPacket(packet, data, offset);
-		log.info("Connected Version is " + connectedVersion.version + "\n" + byteArrayToString(data) + "\nHex: "
-				+ bytesToHex(data) + "\n" + packet.getClass().getSimpleName() + "\nData: " + pPacket.textDescriptor);
-
-		packetProcessor.parsePackets(pPacket, clientChannel, connectedVersion, offset);
-		return packet;
-	}
-
-	public ParsedPacket parseClassicPacket(Packet packet, byte[] data, int offset) {
-		ParsedPacket processPacket = new ParsedPacket();
-		processPacket.packet = packet;
-		processPacket.rawData = data;
-		// basic sanity check
-		if (data == null || data.length < 1)
-			return null;
-
-		// packet ID mismatch
-		if ((data[offset] & 0xFF) != (packet.packetID & 0xFF))
-			return null;
-
-		StringBuilder out = new StringBuilder();
-		out.append("PacketID: ").append(packet.packetID).append(", Data: ");
-
-		ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN);
-
-		try {
-			buf.position(1 + (offset)); // skip packet id
-
-			for (Class<?> clazz : packet.args) {
-
-				if (clazz == Long.TYPE) {
-					long v = buf.getLong();
-					out.append("Long: ").append(v).append(", ");
-					processPacket.values.add(v);
-
-				} else if (clazz == Integer.TYPE) {
-					int v = buf.getInt();
-					out.append("Int: ").append(v).append(", ");
-					processPacket.values.add(v);
-
-				} else if (clazz == Short.TYPE) {
-					short v = buf.getShort();
-					out.append("Short: ").append(v).append(", ");
-					processPacket.values.add(v);
-
-				} else if (clazz == Byte.TYPE) {
-					byte v = buf.get();
-					out.append("Byte: ").append(v).append(", ");
-					processPacket.values.add(v);
-
-				} else if (clazz == Float.TYPE) {
-					float v = buf.getFloat();
-					out.append("Float: ").append(v).append(", ");
-					processPacket.values.add(v);
-
-				} else if (clazz == Double.TYPE) {
-					double v = buf.getDouble();
-					out.append("Double: ").append(v).append(", ");
-					processPacket.values.add(v);
-
-				} else if (clazz == byte[].class) {
-					byte[] arr = new byte[1024];
-					buf.get(arr);
-					out.append("ByteArray[1024]: ").append("[" + byteArrayToString(arr) + "]").append(", ");
-					processPacket.values.add(arr);
-
-				} else if (clazz == String.class) {
-					byte[] strBytes = new byte[64];
-					buf.get(strBytes);
-
-					String str = new String(strBytes, StandardCharsets.UTF_8).replaceAll("\0", "").trim();
-
-					out.append("String: \"").append(str).append("\", ");
-					processPacket.values.add(str);
-				} else {
-					out.append("UnknownType, ");
-				}
-			}
-
-		} catch (BufferUnderflowException e) {
-			// packet doesn't match this schema
-			return null;
-		}
-
-		// remove trailing ", "
-		if (out.length() >= 2) {
-			out.setLength(out.length() - 2);
-		}
-		processPacket.textDescriptor = out.toString();
-		return processPacket;
-	}
-
-	public void getConnectedClassicTCPVersion(byte[] packetData) {
-		List<Packet> loginPackets = Utils.getLoginPackets(Utils.getTCPVersions());
-		for (Packet packet : loginPackets) {
-			if (packetData[0] == packet.packetID) { // byte checksum checking to try to find a match
-				// classic strings are always 64 bytes, just with padding
-				int pCS = 0; // first classic check
-				pCS++; // packet id is 1 byte
-				for (Class<?> clazz : packet.args) {
-					if (clazz == Long.TYPE) {
-						pCS += Long.BYTES;
-					} else if (clazz == Short.TYPE) {
-						pCS += Short.BYTES;
-					} else if (clazz == Byte.TYPE) {
-						pCS += Byte.BYTES;
-					} else if (clazz == Double.TYPE) {
-						pCS += Double.BYTES;
-					} else if (clazz == Float.TYPE) {
-						pCS += Float.BYTES;
-					} else if (clazz == byte[].class) {
-						pCS += 1024;
-					} else if (clazz == String.class) {
-						pCS += 64;
-					} else if (clazz == Integer.TYPE) {
-						pCS += Integer.BYTES;
-					} else {
-						System.out.println("Unknown Length of:" + clazz.getSimpleName());
-					}
-				}
-
-				if (packetData.length == pCS) {
-					System.out.println("Found Login Packet that likely matches");
-					connectedVersion = Utils.getVersionFromPacket(packet);
-					if (!(connectedVersion instanceof c0_0_15a)) {
-						ParsedPacket pPacket = parseClassicPacket(packet, packetData, 0);
-						if (connectedVersion instanceof ClassicVersion) {
-							int protocol = (int) (byte) pPacket.values.get(0);
-							connectedVersion = Utils.getVersionFromProtocolNumber(new ClassicVersion(Versions.instance),
-									protocol);
-						} else if (connectedVersion instanceof AlphaVersion) {
-							int protocol = (int) pPacket.values.get(0);
-							connectedVersion = Utils.getVersionFromProtocolNumber(new AlphaVersion(Versions.instance),
-									protocol);
-						}
-					}
-				}
-			}
-		}
+		return PacketCodec.readSpecialField(packet, buf, arg, length);
 	}
 
 	public static String byteArrayToString(byte[] bytes) {
@@ -982,14 +861,5 @@ public class NetMapp {
 			out += b + ",";
 		}
 		return out;
-	}
-
-	// Accept a single client SocketChannel and proxy it to targetHost:targetPort
-
-	private static String bytesToHex(byte[] bytes) {
-		StringBuilder sb = new StringBuilder(bytes.length * 2);
-		for (byte b : bytes)
-			sb.append(String.format("%02x", b & 0xff));
-		return sb.toString();
 	}
 }

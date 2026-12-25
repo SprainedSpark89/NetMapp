@@ -60,6 +60,7 @@ public class b1_3 extends BetaVersion {
 		super(ver);
 		this.version = "b1.3";
 		this.protocolNumber = 9;
+		this.aliases.add("b1.3_01");
 		
 		Packet p;
 		

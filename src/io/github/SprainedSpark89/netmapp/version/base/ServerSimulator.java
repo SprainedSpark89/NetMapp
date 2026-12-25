@@ -8,43 +8,38 @@ import java.nio.ByteOrder;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.zip.Deflater;
 import java.util.zip.GZIPOutputStream;
 
 import io.github.SprainedSpark89.netmapp.NetMapp;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.AlphaVersion;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a1010.a1_0_10;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a1012.a1_0_12;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a1013.a1_0_13;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a1015.a1_0_15;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a1016.PacketHandshake;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a1016.a1_0_16;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a1017.a1_0_17;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a105.a1_0_5;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a105_01.a1_0_5_01;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a106.a1_0_6;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a107.a1_0_7;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a109.a1_0_9;
-import io.github.SprainedSpark89.netmapp.version.java.alpha.a110.a1_1_0;
-import io.github.SprainedSpark89.netmapp.version.java.beta.BetaVersion;
-import io.github.SprainedSpark89.netmapp.version.java.beta.b10.b1_0;
-import io.github.SprainedSpark89.netmapp.version.java.beta.b11_02.b1_1_02;
-import io.github.SprainedSpark89.netmapp.version.java.classic.ClassicVersion;
 
 @Deprecated
-public class ServerSimulator { // basic server simulator which wont really be used at all except for testing
+public class ServerSimulator implements PacketHandler { // basic server simulator which wont really be used at all except for testing
 	@Deprecated
 	public Thread keepAliveThread;
 	@Deprecated
 	public static long lastPacketTimeInNano;
+	private final ProtocolFeatures features;
+
+	public ServerSimulator() {
+		this(ProtocolFeatures.defaults());
+	}
+
+	public ServerSimulator(ProtocolFeatures features) {
+		this.features = features == null ? ProtocolFeatures.defaults() : features;
+	}
+	@Override
 	@Deprecated
 	public void parsePackets(ParsedPacket pPacket, SocketChannel client, Versions ver, int offset) throws IOException {
-		if (ver instanceof ClassicVersion) {
+		if (ver == null || ver.networkType == null) return;
+		if ("classic".equals(ver.networkType)) {
 			handleClassic(pPacket, client, ver);
-		} else if (ver instanceof AlphaVersion) {
+		} else if ("alpha".equals(ver.networkType)) {
 			handleAlpha(pPacket, client, ver);
-		} else if(ver instanceof BetaVersion) {
+		} else if (ver.networkType.startsWith("beta")) {
 			handleBeta(pPacket, client, ver);
 		}
 	}
@@ -55,6 +50,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 	 * @param ver
 	 * @throws IOException
 	 */
+	@Override
 	@Deprecated
 	public void handleBeta(ParsedPacket pPacket, SocketChannel client, Versions ver) throws IOException {
 		if (pPacket.packet.packetType == PacketType.login) {
@@ -209,7 +205,8 @@ public class ServerSimulator { // basic server simulator which wont really be us
 				
 					packetSize = Byte.BYTES + Integer.BYTES + Short.BYTES + Byte.BYTES + Integer.BYTES
 							+ Integer.BYTES + Integer.BYTES + Byte.BYTES + Byte.BYTES + Byte.BYTES;
-					if(!(ver instanceof b1_0 || ver instanceof b1_1_02)) {
+					boolean itemDropDamage = hasField(ver, PacketType.itemDrop, 3, Short.TYPE);
+					if (itemDropDamage) {
 						packetSize += Short.BYTES;
 					}
 					buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
@@ -218,7 +215,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 					buf.putShort((short) 17); // yes, i know i shouldn't do this, but i also don't want to track the
 												// world's resources
 					buf.put((byte) 1);
-					if(!(ver instanceof b1_0 || ver instanceof b1_1_02)) {
+					if (itemDropDamage) {
 						buf.putShort((short) 0);
 					}
 					
@@ -320,23 +317,14 @@ public class ServerSimulator { // basic server simulator which wont really be us
 	 * @param ver
 	 * @throws IOException
 	 */
+	@Override
 	@Deprecated
 	public void handleAlpha(ParsedPacket pPacket, SocketChannel client, Versions ver) throws IOException {
 		if (pPacket.packet.packetType == PacketType.login) {
 			// 1. Login Response
+			boolean loginSeed = loginHasSeed(ver);
 			int packetSize = 1 + 4 + 2 + 0 + 2 + 0;
-			if(!(ver instanceof a1_0_5
-					|| ver instanceof a1_0_5_01
-					|| ver instanceof a1_0_6
-					|| ver instanceof a1_0_7 
-					|| ver instanceof a1_0_9
-					|| ver instanceof a1_0_10
-					|| ver instanceof a1_0_12
-					|| ver instanceof a1_0_13
-					|| ver instanceof a1_0_15
-					|| ver instanceof a1_0_16
-					|| ver instanceof a1_0_17
-					|| ver instanceof a1_1_0)) {
+			if (loginSeed) {
 				packetSize += Long.BYTES + Byte.BYTES;
 			}
 
@@ -349,18 +337,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 			buf.putShort((short) 0); // Password length
 			// (no password bytes)
 			
-			if(!(ver instanceof a1_0_5
-					|| ver instanceof a1_0_5_01
-					|| ver instanceof a1_0_6
-					|| ver instanceof a1_0_7 
-					|| ver instanceof a1_0_9
-					|| ver instanceof a1_0_10
-					|| ver instanceof a1_0_12
-					|| ver instanceof a1_0_13
-					|| ver instanceof a1_0_15
-					|| ver instanceof a1_0_16
-					|| ver instanceof a1_0_17
-					|| ver instanceof a1_1_0)) {
+			if (loginSeed) {
 				buf.putLong(0L);
 				buf.put((byte) 0);
 			}
@@ -397,38 +374,17 @@ public class ServerSimulator { // basic server simulator which wont really be us
 				}
 			}
 
-			// 2. Player Position / Rotation
-			packetSize = 1 + 8 + 8 + 8 + 4 + 4;
-			if (!(ver instanceof a1_0_5)) {
-				packetSize++;
+			// 2. Player Position / Rotation, built from the version's registered packet schema.
+			Packet playerMovePacket = ver.getPacket(PacketType.playerMove);
+			Packet positionPacket = ver.getPacket(PacketType.playerMovePositionAndAngles);
+			ByteBuffer spawnBuf = null;
+			if (playerMovePacket != null) {
+				spawnBuf = ByteBuffer.wrap(PacketWriter.writePacket(playerMovePacket, positionValues(playerMovePacket, -1, 0.0)));
+			} else if (positionPacket != null) {
+				spawnBuf = ByteBuffer.wrap(PacketWriter.writePacket(positionPacket, positionValues(positionPacket, 1, 67.0)));
 			}
-
-			if (ver instanceof a1_0_7) {
-				packetSize = Byte.BYTES + Byte.BYTES;
-			}
-
-			buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-			if (!(ver instanceof a1_0_5 || ver instanceof a1_0_5_01 || ver instanceof a1_0_6)) {
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.playerMove).packetID); // Entity flying
-																									// packet ID
-				buf.put((byte) 0);
-			} else {
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.playerMovePositionAndAngles).packetID); // Entity
-																										// position
-																										// packet ID
-
-				buf.putDouble(0); // X
-				buf.putDouble(67); // Y
-				buf.putDouble(0); // Z
-				buf.putFloat(0); // Yaw
-				buf.putFloat(0); // Pitch
-				if (!(ver instanceof a1_0_5)) {
-					buf.put((byte) 0);
-				}
-			}
-			writeFully(client, buf);
-
-			if (!(ver instanceof a1_0_5 || ver instanceof a1_0_5_01)) {
+			if (spawnBuf != null) writeFully(client, spawnBuf);
+			if (hasPacket(ver, PacketType.keepAlive)) {
 				this.createKeepAliveThread(client, ver, 30);
 			}
 		} else if (pPacket.packet.packetType == PacketType.playerMovePositionAndAngles) {
@@ -482,7 +438,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 			// }
 		} else if (pPacket.packet.packetType == PacketType.playerUse) {
 			int blockID;
-			if (ver instanceof a1_0_7 || ver instanceof a1_0_6) {
+			if (hasField(ver, PacketType.playerUse, 0, Byte.TYPE)) {
 				blockID = (byte) pPacket.values.get(0);
 			} else {
 				blockID = (short) pPacket.values.get(0);
@@ -507,21 +463,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 					x++;
 				}
 
-				int packetSize = Byte.BYTES + Integer.BYTES + Byte.BYTES + Integer.BYTES + Byte.BYTES + Byte.BYTES;
-
-				if (!(ver instanceof a1_0_7 || ver instanceof a1_0_6)) {
-					packetSize -= Byte.BYTES;
-					packetSize += Short.BYTES;
-				}
-
-				ByteBuffer buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-				buf.put((byte) Utils.invertMap(ver.packetList).get(PacketType.blockUpdate).packetID); // id
-				buf.putInt(x);
-				buf.put(y);
-				buf.putInt(z);
-				buf.put((byte) blockID);
-				buf.put((byte) 0);
-				writeFully(client, buf);
+				writeBlockUpdate(client, ver, x, y, z, (byte) blockID, (byte) 0);
 			}
 		} else if (pPacket.packet.packetType == PacketType.playerHandAction) {
 			byte status = (byte) pPacket.values.get(0);
@@ -539,7 +481,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 				buf.put((byte) 0);
 				buf.put((byte) 0);
 				writeFully(client, buf);
-				if (!(ver instanceof a1_0_7 || ver instanceof a1_0_6)) {
+				if (hasPacket(ver, PacketType.itemDrop)) {
 					packetSize = Byte.BYTES + Integer.BYTES + Short.BYTES + Byte.BYTES + Integer.BYTES
 							+ Integer.BYTES + Integer.BYTES + Byte.BYTES + Byte.BYTES + Byte.BYTES;
 					buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
@@ -555,7 +497,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 					buf.put((byte) 0);
 					buf.put((byte) 0);
 					writeFully(client, buf);
-					if (!(ver instanceof a1_0_9)) {
+					if (hasPacket(ver, PacketType.entityPickup) && hasPacket(ver, PacketType.itemInvAdd)) {
 
 						packetSize = Byte.BYTES + Integer.BYTES + Integer.BYTES;
 						buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
@@ -600,7 +542,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 			buf.put((byte) 0);
 			buf.put((byte) 0);
 			writeFully(client, buf);
-			if (!(ver instanceof a1_0_9)) {
+			if (hasPacket(ver, PacketType.entityPickup) && hasPacket(ver, PacketType.itemInvAdd)) {
 
 				packetSize = Byte.BYTES + Integer.BYTES + Integer.BYTES;
 				buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
@@ -642,6 +584,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 	 * @param ver
 	 * @throws IOException
 	 */
+	@Override
 	@Deprecated
 	public void handleClassic(ParsedPacket pPacket, SocketChannel client, Versions ver) throws IOException {
 		if (pPacket.packet.packetType == PacketType.login) {
@@ -704,94 +647,62 @@ public class ServerSimulator { // basic server simulator which wont really be us
 		}
 	}
 
+	@Override
 	@Deprecated
 	public byte[] makeChunk(Versions ver) {
 		int blockCount = 16 * 128 * 16;
-		
-		
-		byte[] blocks = new byte[blockCount]; // not going to bother with adding any other arrays into this
-		// Arrays.fill(chunk, 0, ((16 * 128 * 16)/2)-1, (byte) 0); // Air
-		// Arrays.fill(chunk, ((16 * 128 * 16)/2)-1, 16 * 128 * 16, (byte) 1); // Stone
+
+		byte[] blocks = new byte[blockCount];
 		for (int x = 0; x < 16; x++) {
 			for (int z = 0; z < 16; z++) {
 				for (int y = 0; y < 128; y++) {
 					int index = (x << 11) | (z << 7) | y; // x*2048 + z*128 + y
-					if (y < 64) {
-						blocks[index] = 1; // some block ID (stone)
-					} else {
-						blocks[index] = 0; // air
-					}
+					blocks[index] = (byte) (y < 64 ? 1 : 0); // stone below y=64, air above
 				}
 			}
 		}
-		
-		if(!(ver instanceof a1_0_5
-			|| ver instanceof a1_0_5_01
-			|| ver instanceof a1_0_6
-			|| ver instanceof a1_0_7 
-			|| ver instanceof a1_0_9
-			|| ver instanceof a1_0_10
-			|| ver instanceof a1_0_12
-			|| ver instanceof a1_0_13)) {
-			
-		byte[] finalChunk = new byte[blockCount * 5 / 2];
 
+		// Every alpha/beta/release MapChunk payload starts with blocks + metadata nibbles (3/2 bytes
+		// per block). From a1.0.10 onward the packet also carries block light + sky light arrays
+		// (5/2 bytes per block); earlier versions generate lighting client-side.
+		boolean chunkLight = features.has(ver, ProtocolFeatures.CHUNK_LIGHT);
 		byte[] metadata = new byte[blockCount / 2];
-		
-		byte[] blockLight = new byte[blockCount / 2];
-		
-		byte[] skyLight = new byte[blockCount / 2];
-		
-		//Arrays.fill(skyLight, (byte) 0xFF);
-		
-		for (int x = 0; x < 16; x++) {
-			for (int z = 0; z < 16; z++) {
-				for (int y = 0; y < 128; y++) {
-					int light;
-					int lightI;
-					if (y < 64) {
-						light = 0;
-						lightI = 0;
-					} else {
-						light = 15;
-						lightI = 0;
-					}
-					int nibbleIndex = (x << 11) | (z << 7) | y; // x*2048 + z*128 + y
-					int byteIndex = nibbleIndex >> 1;          // each byte has 2 nibbles
-					boolean highNibble = (nibbleIndex & 1) != 0;
+		byte[] finalChunk = new byte[chunkLight ? blockCount * 5 / 2 : blockCount * 3 / 2];
 
-					if(highNibble) {
-					    skyLight[byteIndex] = (byte)((skyLight[byteIndex] & 0x0F) | (light << 4));
-					    blockLight[byteIndex] = (byte)((blockLight[byteIndex] & 0x0F) | (lightI << 4));
-					} else {
-					    skyLight[byteIndex] = (byte)((skyLight[byteIndex] & 0xF0) | light);
-					    blockLight[byteIndex] = (byte)((blockLight[byteIndex] & 0xF0) | lightI);
-					}
-
-				}
-			}
-		}
-
-
-		
 		int offset = 0;
-
 		System.arraycopy(blocks, 0, finalChunk, offset, blocks.length);
 		offset += blocks.length;
-
 		System.arraycopy(metadata, 0, finalChunk, offset, metadata.length);
 		offset += metadata.length;
 
-		System.arraycopy(blockLight, 0, finalChunk, offset, blockLight.length);
-		offset += blockLight.length;
-
-		System.arraycopy(skyLight, 0, finalChunk, offset, skyLight.length);
-		
-		return finalChunk;
+		if (chunkLight) {
+			byte[] blockLight = new byte[blockCount / 2];
+			byte[] skyLight = new byte[blockCount / 2];
+			for (int x = 0; x < 16; x++) {
+				for (int z = 0; z < 16; z++) {
+					for (int y = 0; y < 128; y++) {
+						int sky = y < 64 ? 0 : 15;
+						int block = 0;
+						int nibbleIndex = (x << 11) | (z << 7) | y;
+						int byteIndex = nibbleIndex >> 1;
+						boolean highNibble = (nibbleIndex & 1) != 0;
+						if (highNibble) {
+							skyLight[byteIndex] = (byte) ((skyLight[byteIndex] & 0x0F) | (sky << 4));
+							blockLight[byteIndex] = (byte) ((blockLight[byteIndex] & 0x0F) | (block << 4));
+						} else {
+							skyLight[byteIndex] = (byte) ((skyLight[byteIndex] & 0xF0) | sky);
+							blockLight[byteIndex] = (byte) ((blockLight[byteIndex] & 0xF0) | block);
+						}
+					}
+				}
+			}
+			System.arraycopy(blockLight, 0, finalChunk, offset, blockLight.length);
+			offset += blockLight.length;
+			System.arraycopy(skyLight, 0, finalChunk, offset, skyLight.length);
 		}
-		
-		return blocks;
+		return finalChunk;
 	}
+
 	@Deprecated
 	public short heldID = 0;
 	
@@ -800,36 +711,21 @@ public class ServerSimulator { // basic server simulator which wont really be us
 	
 	
 	
+	@Override
 	@Deprecated
 	public void handleHandshake(ByteBuffer readBuffer, SocketChannel client) throws IOException {
 		int start = readBuffer.position();
-		int end = readBuffer.position();
-		ParsedPacket p = null;
-		for(Packet hand : Utils.getHandshakePackets(Utils.getTCPVersions())) {
+		// Use the detector so the handshake schema (pre-1.5 UTF-8 vs Beta 1.5+ UTF-16BE) is chosen
+		// by whichever candidate consumes the buffered handshake packet.
+		VersionDetector.LegacyHandshake handshake = VersionDetector.detectLegacyHandshake(readBuffer, null);
+		if (handshake == null || handshake.packet.packetType != PacketType.handshake) {
 			readBuffer.position(start);
-			p = NetMapp.tryParseAlphaPacket(hand, readBuffer);
-			end = readBuffer.position();
-			if(p != null) {
-				break;
-			}
-		}
-		if(p == null) {
 			return;
 		}
-		
-		if(p.packet instanceof PacketHandshake) {
-			int packetSize = Byte.BYTES + Short.BYTES
-					+ "-".length();
-			ByteBuffer buf = ByteBuffer.allocate(packetSize).order(ByteOrder.BIG_ENDIAN);
-			buf.put((byte)p.packet.packetID);
-			buf.putShort((short) "-".length());
-			buf.put("-".getBytes(StandardCharsets.UTF_8));
-			writeFully(client, buf);
-		}
-		
-		NetMapp.skipPacket = true;
+		// Encode "-" with the matched handshake schema (short + UTF-8 bytes, or short + UTF-16BE).
+		byte[] reply = PacketCodec.frame(handshake.packet, java.util.Collections.singletonList("-"), -1);
+		writeFully(client, ByteBuffer.wrap(reply));
 		readBuffer.position(start);
-		NetMapp.skipRead = end;
 	}
 	
 	
@@ -838,6 +734,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 
 	// int prevCX = 0;
 	// int prevCZ = 0;
+	@Override
 	@Deprecated
 	public void createKeepAliveThread(SocketChannel client, Versions ver, long timingInSecconds) {
 		this.keepAliveThread = new Thread(() -> {
@@ -868,10 +765,11 @@ public class ServerSimulator { // basic server simulator which wont really be us
 		});
 		this.keepAliveThread.start();
 	}
+	@Override
 	@Deprecated
 	public void writeAlphaChunk(SocketChannel client, Versions ver, int packetSize, byte[] compressed,
 			int compressedLen, int x, short y, int z) throws IOException {
-		if (!(ver instanceof a1_0_5 || ver instanceof a1_0_5_01)) {
+		if (hasPacket(ver, PacketType.preChunk)) {
 			int loadChunkPacketSize = Byte.BYTES + Integer.BYTES + Integer.BYTES + Byte.BYTES;
 
 			ByteBuffer buf = ByteBuffer.allocate(loadChunkPacketSize).order(ByteOrder.BIG_ENDIAN);
@@ -904,6 +802,7 @@ public class ServerSimulator { // basic server simulator which wont really be us
 		}
 		lastPacketTimeInNano = System.nanoTime();
 	}
+	@Override
 	@Deprecated
 	public byte[] buildCompressedLevel(byte[] rawBlocks) throws IOException {
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -918,6 +817,13 @@ public class ServerSimulator { // basic server simulator which wont really be us
 
 		dos.close(); // closes gzip too
 		return baos.toByteArray();
+	}
+
+	@Deprecated
+	@Override
+	public void establishConnection(SocketChannel server, Versions ver) throws IOException {
+		// TODO Auto-generated method stub
+		
 	}
 
 	// old
@@ -936,4 +842,62 @@ public class ServerSimulator { // basic server simulator which wont really be us
 	 * return bytes; }
 	 */
 
+
+	// ---- packet-schema / config driven capabilities (replaces version class checks) ----
+
+	private static boolean hasPacket(Versions ver, PacketType type) {
+		return ver != null && ver.getPacket(type) != null;
+	}
+
+	private static boolean hasField(Versions ver, PacketType type, int index, Class<?> fieldType) {
+		Packet p = ver == null ? null : ver.getPacket(type);
+		return p != null && p.args.size() > index && p.args.get(index) == fieldType;
+	}
+
+	private static boolean loginHasSeed(Versions ver) {
+		Packet login = ver == null ? null : ver.getPacket(PacketType.login);
+		return login != null && login.args.contains(Long.TYPE);
+	}
+
+	/** Builds zeroed field values matching a packet schema, optionally overriding one double field (e.g. spawn Y). */
+	private static List<Object> positionValues(Packet packet, int doubleIndex, double doubleValue) {
+		List<Object> values = new ArrayList<Object>();
+		int doubles = 0;
+		for (Class<?> arg : packet.args) {
+			if (arg == Byte.TYPE) values.add((byte) 0);
+			else if (arg == Boolean.TYPE) values.add(Boolean.FALSE);
+			else if (arg == Short.TYPE) values.add((short) 0);
+			else if (arg == Integer.TYPE) values.add(0);
+			else if (arg == Long.TYPE) values.add(0L);
+			else if (arg == Float.TYPE) values.add(0.0f);
+			else if (arg == Double.TYPE) {
+				values.add(doubles == doubleIndex ? Double.valueOf(doubleValue) : Double.valueOf(0.0));
+				doubles++;
+			} else if (arg == String.class) values.add("");
+			else throw new IllegalStateException("Unsupported position packet field " + arg);
+		}
+		return values;
+	}
+
+	/** Writes a blockUpdate packet from the version's registered schema (int x, byte y, int z, byte id, byte meta). */
+	private static void writeBlockUpdate(SocketChannel client, Versions ver, int x, byte y, int z, byte blockId, byte meta) throws IOException {
+		Packet blockUpdate = ver.getPacket(PacketType.blockUpdate);
+		if (blockUpdate == null) return;
+		List<Object> values = new ArrayList<Object>();
+		for (Class<?> arg : blockUpdate.args) {
+			if (arg == Byte.TYPE) values.add(Byte.valueOf((byte) 0));
+			else if (arg == Short.TYPE) values.add(Short.valueOf((short) 0));
+			else if (arg == Integer.TYPE) values.add(Integer.valueOf(0));
+			else throw new IllegalStateException("Unsupported blockUpdate field " + arg);
+		}
+		// Standard legacy blockUpdate layout: x, y, z, block id, metadata.
+		if (values.size() >= 5) {
+			values.set(0, Integer.valueOf(x));
+			values.set(1, Byte.valueOf(y));
+			values.set(2, Integer.valueOf(z));
+			values.set(3, Byte.valueOf(blockId));
+			values.set(4, Byte.valueOf(meta));
+		}
+		writeFully(client, ByteBuffer.wrap(PacketWriter.writePacket(blockUpdate, values)));
+	}
 }

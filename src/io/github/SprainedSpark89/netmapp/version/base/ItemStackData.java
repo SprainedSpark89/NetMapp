@@ -14,7 +14,9 @@ import java.nio.ByteBuffer;
  *   if itemId &gt;= 0:
  *     byte amount
  *     short damage
- *     NBT   (named tag, single 0 byte when absent)
+ *     NBT   (protocol &lt;= 27, 1.7.x .. 14w28a: short length + gzip-compressed named
+ *            tag, short -1 when absent; protocol 28+ (14w28b .. 1.13.1): named tag,
+ *            single 0 byte when absent)
  * </pre>
  *
  * <p><b>Protocol &gt;= 402 (1.13.2-pre1 and newer)</b>
@@ -69,7 +71,7 @@ public final class ItemStackData {
 			int id = Utils.readVarInt(buf);
 			need(buf, 1);
 			int amount = buf.get();
-			Nbt nbt = Nbt.readNamed(buf);
+			Nbt nbt = Nbt.readWire(buf, protocol);
 			return new ItemStackData(id, amount, 0, nbt);
 		}
 		need(buf, 2);
@@ -78,7 +80,7 @@ public final class ItemStackData {
 		need(buf, 3);
 		int amount = buf.get();
 		short damage = buf.getShort();
-		Nbt nbt = Nbt.readNamed(buf);
+		Nbt nbt = Nbt.readWire(buf, protocol);
 		return new ItemStackData(id & 0xFFFF, amount, damage & 0xFFFF, nbt);
 	}
 
@@ -93,7 +95,7 @@ public final class ItemStackData {
 			out.put((byte) 1);
 			Utils.writeVarInt(out, item.id);
 			out.put((byte) item.amount);
-			Nbt.writeNamed(out, item.nbt);
+			Nbt.writeWire(out, item.nbt, protocol);
 		} else {
 			if (item.isEmpty()) {
 				out.putShort((short) -1);
@@ -102,7 +104,7 @@ public final class ItemStackData {
 			out.putShort((short) item.id);
 			out.put((byte) item.amount);
 			out.putShort((short) item.damage);
-			Nbt.writeNamed(out, item.nbt);
+			Nbt.writeWire(out, item.nbt, protocol);
 		}
 	}
 

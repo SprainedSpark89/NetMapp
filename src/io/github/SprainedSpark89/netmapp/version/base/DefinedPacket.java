@@ -39,14 +39,15 @@ public class DefinedPacket extends Packet {
 		super(new ArrayList<Class<?>>(), new ArrayList<String>());
 		this.packetType = type;
 		this.packetID = id;
-		this.specText = spec == null ? "" : spec;
+		// Normalize field names (and expression references) to canonical names shared by every version.
+		this.specText = PacketFieldNames.canonicalizeSpec(type, spec == null ? "" : spec);
 		if (isStructuredSpec(specText)) {
 			this.layout = PacketLayout.parse(specText);
 			return;
 		}
 		this.layout = null;
-		if (spec != null && !spec.trim().isEmpty()) {
-			for (String part : spec.split(",")) {
+		if (!specText.trim().isEmpty()) {
+			for (String part : specText.split(",")) {
 				String s = part.trim();
 				if (s.isEmpty()) continue;
 				int sp = s.indexOf(' ');
@@ -60,8 +61,9 @@ public class DefinedPacket extends Packet {
 
 	/** True when the spec uses the structured layout syntax (repeat / if / switch / Bytes(n)) from {@link PacketLayout}. */
 	private static boolean isStructuredSpec(String spec) {
-		return spec.contains("* [") || spec.contains("Bytes(") || spec.startsWith("if ") || spec.contains(", if ")
-				|| spec.startsWith("switch ") || spec.contains(", switch ") || spec.contains(" else [");
+		if (spec == null) return false;
+		if (spec.contains("*") || spec.contains("Bytes(")) return true;
+		return spec.matches("(?s).*\\b(if|else|switch)\\b.*");
 	}
 
 	public static Class<?> resolveType(String t) {

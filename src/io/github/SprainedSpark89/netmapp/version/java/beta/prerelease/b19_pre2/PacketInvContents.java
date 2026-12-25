@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketCodec;
 import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketInvContents extends Packet {
@@ -61,24 +62,8 @@ public class PacketInvContents extends Packet {
 		    if (itemIDs[i] >= 0) {
 		        amount[i] = (byte) NetMapp.parseArgs(this, buf, Byte.TYPE, (short) 0);
 		        damage[i] = (short) NetMapp.parseArgs(this, buf, Short.TYPE, (short) 0);
-
-		        // Try reading NBT safely
-		        if (buf.remaining() >= 2) {
-		            buf.mark();
-
-		            short nbtLength = buf.getShort();
-
-		            if (nbtLength >= 0 && buf.remaining() >= nbtLength) {
-		                byte[] nbtData = new byte[nbtLength];
-		                buf.get(nbtData);
-		                nbt[i] = nbtData;
-		                nbtSize[i] = nbtLength;
-		            } else {
-		                buf.reset();
-		                nbt[i] = null;
-		                nbtSize[i] = -0;
-		            }
-		        }
+		        nbt[i] = PacketCodec.readLegacyItemNbt(out.packet, buf, itemIDs[i]);
+		        nbtSize[i] = nbt[i] == null ? 0 : (short) nbt[i].length;
 		    }
 		}
 		
@@ -96,7 +81,19 @@ public class PacketInvContents extends Packet {
 
 	@Override
 	public boolean write(ByteBuffer out, List<Object> values, int index) {
-		PacketWriter.writeItemNbtArray(out, (short[]) values.get(index), (byte[]) values.get(index + 1), (short[]) values.get(index + 2), (short[]) values.get(index + 3), (byte[][]) values.get(index + 4));
+		short[] ids = (short[]) values.get(index);
+		byte[] amounts = (byte[]) values.get(index + 1);
+		short[] damages = (short[]) values.get(index + 2);
+		byte[][] nbts = values.size() > index + 4 ? (byte[][]) values.get(index + 4) : null;
+		// Inv Length (index 1) was already written as a regular field before this special writer.
+		for (int i = 0; i < ids.length; i++) {
+			out.putShort(ids[i]);
+			if (ids[i] >= 0) {
+				out.put(amounts != null && i < amounts.length ? amounts[i] : 0);
+				out.putShort(damages != null && i < damages.length ? damages[i] : 0);
+				PacketWriter.writeLegacyItemNbt(out, this, ids[i], nbts != null && i < nbts.length ? nbts[i] : null);
+			}
+		}
 		return true;
 	}
 }

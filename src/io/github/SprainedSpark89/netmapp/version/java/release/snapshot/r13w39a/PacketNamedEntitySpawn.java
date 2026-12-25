@@ -88,6 +88,9 @@ public class PacketNamedEntitySpawn extends Packet {
 	                if (itemId >= 0) {
 	                    byte size = (byte) NetMapp.parseArgs(this, buf, Byte.TYPE, (short) 0);
 	                    short meta = (short) NetMapp.parseArgs(this, buf, Short.TYPE, (short) 0);
+	                        if (this.ownerVersion != null && this.ownerVersion.protocolNumber >= 19) {
+	                            io.github.SprainedSpark89.netmapp.version.base.PacketCodec.readLegacyItemNbt(this, buf, itemId);
+	                        }
 	                    value = new Object[]{itemId, size, meta};
 	                } else {
 	                    value = new Object[]{itemId};
@@ -114,7 +117,7 @@ public class PacketNamedEntitySpawn extends Packet {
 
 	@Override
 	public boolean write(ByteBuffer out, List<Object> values, int index) {
-		PacketWriter.writeMetadataEntries(out, (Object[]) values.get(index));
+		PacketWriter.writeMetadataEntries(out, (Object[]) values.get(index), this);
 		return true;
 	}
 }

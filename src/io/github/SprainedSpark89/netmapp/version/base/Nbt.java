@@ -1,10 +1,15 @@
 package io.github.SprainedSpark89.netmapp.version.base;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 /**
  * Minimal NBT tree matching the vanilla binary format (big-endian, named root tag).
@@ -67,6 +72,90 @@ public final class Nbt {
 		root.name = readString(buf);
 		root.value = readPayload(type, buf, root);
 		return root;
+	}
+
+	/**
+	 * Last protocol number whose network NBT uses 1.7's format (short length + gzip-compressed
+	 * named tag, short {@code -1} for null). This covers 13w41a through 14w28a (protocols 0-27),
+	 * including all 1.7.x releases. Starting with 14w28b (protocol 28) the network form is a raw
+	 * named tag, with a single {@code TAG_End} byte for null (the 1.8+ format).
+	 */
+	public static final int LEGACY_GZIP_MAX_PROTOCOL = 27;
+
+	/** True when the protocol's PacketByteBuf NBT wire form is short length + gzip-compressed tag. */
+	public static boolean usesLegacyGzipWire(int protocol) {
+		return protocol <= LEGACY_GZIP_MAX_PROTOCOL;
+	}
+
+	/**
+	 * Reads a network NBT field in the given protocol's wire form: for protocols up to 14w28a
+	 * (see {@link #LEGACY_GZIP_MAX_PROTOCOL}) that is {@code short length} followed by a
+	 * gzip-compressed named tag ({@code -1} for null); newer protocols use {@link #readNamed}.
+	 */
+	public static Nbt readWire(ByteBuffer buf, int protocol) {
+		if (usesLegacyGzipWire(protocol)) {
+			need(buf, 2);
+			short length = buf.getShort();
+			if (length < 0) return null;
+			int len = length & 0xFFFF;
+			need(buf, len);
+			byte[] compressed = new byte[len];
+			buf.get(compressed);
+			return readGzip(compressed);
+		}
+		return readNamed(buf);
+	}
+
+	/** Writes a network NBT field in the given protocol's wire form (see {@link #readWire}). */
+	public static void writeWire(ByteBuffer out, Nbt nbt, int protocol) {
+		if (usesLegacyGzipWire(protocol)) {
+			if (nbt == null) {
+				out.putShort((short) -1);
+				return;
+			}
+			byte[] compressed = writeGzip(nbt);
+			if (compressed.length > 0xFFFF) {
+				throw new IllegalArgumentException("Compressed NBT tag too large for 1.7 wire form: " + compressed.length);
+			}
+			out.putShort((short) compressed.length);
+			out.put(compressed);
+			return;
+		}
+		writeNamed(out, nbt);
+	}
+
+	/** Uncompresses a 1.7-style gzip NBT byte array and parses its named root tag. */
+	public static Nbt readGzip(byte[] compressed) {
+		try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
+			ByteArrayOutputStream raw = new ByteArrayOutputStream();
+			byte[] tmp = new byte[1024];
+			int n;
+			while ((n = gzip.read(tmp)) > 0) raw.write(tmp, 0, n);
+			return readNamed(ByteBuffer.wrap(raw.toByteArray()));
+		} catch (IOException e) {
+			throw new IllegalStateException("Bad compressed NBT: " + e.getMessage(), e);
+		}
+	}
+
+	/** Serializes a non-null named root tag as the gzip-compressed 1.7 NBT byte array. */
+	public static byte[] writeGzip(Nbt nbt) {
+		if (nbt == null) throw new IllegalArgumentException("null NBT has no gzip form");
+		int nameBytes = nbt.name == null ? 0 : nbt.name.getBytes(StandardCharsets.UTF_8).length;
+		int size = 1 + 2 + nameBytes + payloadSize(nbt.type, nbt.value, nbt);
+		ByteBuffer raw = ByteBuffer.allocate(size);
+		writeNamed(raw, nbt);
+		raw.flip();
+		byte[] bytes = new byte[raw.remaining()];
+		raw.get(bytes);
+		try {
+			ByteArrayOutputStream bos = new ByteArrayOutputStream();
+			try (GZIPOutputStream gzip = new GZIPOutputStream(bos)) {
+				gzip.write(bytes);
+			}
+			return bos.toByteArray();
+		} catch (IOException e) {
+			throw new IllegalStateException("Could not compress NBT: " + e.getMessage(), e);
+		}
 	}
 
 	public static Object readPayload(byte type, ByteBuffer buf, Nbt owner) {

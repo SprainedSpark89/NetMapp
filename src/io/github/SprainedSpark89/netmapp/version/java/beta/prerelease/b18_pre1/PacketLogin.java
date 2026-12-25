@@ -22,8 +22,10 @@ public class PacketLogin extends Packet {
 		this.argsDesc.add("Seed");
 		this.argsDesc.add("Gamemode");
 		this.argsDesc.add("Dimension");
-		this.argsDesc.add("Difficulty");
+		// Beta 1.8-pre1 has no difficulty field in the login packet; its last two bytes are
+		// world height and max players (difficulty was added in b1.8-pre2/b1.8.1).
 		this.argsDesc.add("World Height"); // no longer hard coded?
+		this.argsDesc.add("Max Player Count");
 		this.packetID = 1;
 		this.packetType = PacketType.login;
 	}

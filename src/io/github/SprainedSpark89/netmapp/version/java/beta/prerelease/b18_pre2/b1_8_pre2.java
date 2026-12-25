@@ -73,6 +73,7 @@ public class b1_8_pre2 extends BetaPrereleaseVersion {
 		super(ver);
 		this.version = "b1.8 pre2";
 		this.protocolNumber = 16;
+		this.aliases.add("b1.8-pre2");
 		
 		Packet p;
 		

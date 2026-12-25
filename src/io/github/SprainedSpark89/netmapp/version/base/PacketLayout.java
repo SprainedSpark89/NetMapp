@@ -453,6 +453,19 @@ public final class PacketLayout {
 
 	// ------------------------------------------------------------ expressions
 
+	/** Evaluates a layout expression against field values (used by packet remapping/proxies). */
+	public static Object evalExpr(String expr, Map<String, Object> env) {
+		return Expr.eval(expr, env);
+	}
+
+	public static long evalLongExpr(String expr, Map<String, Object> env) {
+		return Expr.evalLong(expr, env);
+	}
+
+	public static boolean evalBoolExpr(String expr, Map<String, Object> env) {
+		return Expr.evalBool(expr, env);
+	}
+
 	/** Tiny expression evaluator for repeat counts / conditions / switch subjects. */
 	static final class Expr {
 
@@ -514,7 +527,8 @@ public final class PacketLayout {
 					if (op.length() == 1 && pos + 1 < s.length()) {
 						char o = op.charAt(0);
 						char next = s.charAt(pos + 1);
-						if (next == '=') return false;
+						boolean operatorChar = o == '<' || o == '>' || o == '!' || o == '=' || o == '&' || o == '|';
+						if (operatorChar && next == '=') return false;
 						if (next == o && (o == '<' || o == '>' || o == '&' || o == '|')) return false;
 					}
 					pos += op.length();

@@ -6,8 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import io.github.SprainedSpark89.netmapp.version.java.classic.ClassicVersion;
+import java.util.Objects;
 
 public class Utils {
 	
@@ -19,7 +18,7 @@ public class Utils {
 	 */
 	
 	public static int getPacketLength(Packet packet, Versions ver) {
-		if(ver instanceof ClassicVersion) {
+		if (ver != null && "classic".equals(ver.networkType)) {
 			int pCS = 1;
 			for(Class<?> clazz : packet.args) {
 				
@@ -70,16 +69,36 @@ public class Utils {
 	
 	
 	/**
-	 * baseVersion is just to limit the search range, you can use Versions if you really need to
+	 * Finds the newest version with the given network type and protocol number.
+	 * networkType is the label carried by {@link Versions#networkType}
+	 * (classic, alpha, beta, beta prerelease, release, release snapshot, modern, ...).
 	 */
-	public static Versions getVersionFromProtocolNumber(Versions baseVersion, int protocol) { // i'm not dealing with same protocol handling, it's a pain
-		//List<Versions> out = new ArrayList<Versions>();
-		for(Versions ver : versionList) {
-			if(ver.networkType.equals(baseVersion.networkType) && ver.protocolNumber == protocol) {
-				return ver;
+	public static Versions getVersionByProtocol(String networkType, int protocol) {
+		Versions newest = null;
+		for (Versions ver : versionList) {
+			if (Objects.equals(networkType, ver.networkType) && ver.protocolNumber == protocol) {
+				newest = ver; // registration order is chronological; keep the newest matching version
 			}
 		}
-		return null;
+		return newest;
+	}
+
+	/** Finds the newest 1.7+ (Netty) version whose protocol number matches. */
+	public static Versions getModernVersionByProtocol(int protocol) {
+		Versions newest = null;
+		for (Versions ver : versionList) {
+			if (PacketCodec.isModernVersion(ver) && ver.protocolNumber == protocol) {
+				newest = ver;
+			}
+		}
+		return newest;
+	}
+
+	/**
+	 * baseVersion is just to limit the search range, you can use getVersionByProtocol directly
+	 */
+	public static Versions getVersionFromProtocolNumber(Versions baseVersion, int protocol) { // i'm not dealing with same protocol handling, it's a pain
+		return baseVersion == null ? null : getVersionByProtocol(baseVersion.networkType, protocol);
 	}
 	
 	public static List<Versions> getTCPVersions() {

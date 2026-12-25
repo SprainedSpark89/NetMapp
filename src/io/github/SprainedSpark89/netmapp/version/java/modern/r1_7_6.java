@@ -21,7 +21,9 @@ public class r1_7_6 extends r1_7_2 {
 		this.protocolNumber = 5;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.addPlayer, 12, "VarInt id, String, String, VarInt i, int x, int y, int z, byte yaw, byte pitch, short itemInHand").needsReview("NOTE(for(j < i) -> [String string, String string2, String string3]); NOTE(helper SyncedData.read() consumes stream data)");
+		reg("PLAY", "CLIENTBOUND", PacketType.addPlayer, 12, "VarInt id, String uuid, String name, VarInt data, int x, int y, int z, byte yaw, byte pitch, short itemInHand, Bytes metadata").needsReview("NOTE(properties repeat and SyncedData metadata handled by Proxy; trailing metadata preserved as raw Bytes)");
+		reg("PLAY", "CLIENTBOUND", PacketType.addMob, 15, "VarInt id, byte type, int x, int y, int z, byte yaw, byte pitch, byte headYaw, short velocityX, short velocityY, short velocityZ, Bytes metadata").needsReview("NOTE(trailing SyncedData metadata preserved as raw Bytes)");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 28, "int id, Bytes metadata").needsReview("NOTE(SyncedData metadata preserved as raw Bytes)");
 
 		// also covers (same protocol and packet table): 1.7.6-pre1, 1.7.6-pre2, 1.7.7, 1.7.8, 1.7.9, 1.7.10, 1.7.10-pre1, 1.7.10-pre2, 1.7.10-pre3, 1.7.10-pre4
 		this.aliases.add("1.7.6-pre1");

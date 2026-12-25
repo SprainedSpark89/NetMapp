@@ -42,6 +42,9 @@ public class a1_1_0 extends AlphaVersion {
 		super(ver);
 		this.version = "a1.1.0";
 		this.protocolNumber = 2;
+		this.aliases.add("a1.1.1");
+		this.aliases.add("a1.1.2");
+		this.aliases.add("a1.1.2_01");
 		
 		Packet p;
 		

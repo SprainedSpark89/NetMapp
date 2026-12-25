@@ -31,10 +31,10 @@ public class r13w41b extends r13w41a {
 		reg("PLAY", "CLIENTBOUND", PacketType.selectSlot, 9, "byte slot");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerSleep, 10, "int id, int x, byte y, int z");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityAnimation, 11, "VarInt id, byte action");
-		reg("PLAY", "CLIENTBOUND", PacketType.addPlayer, 12, "VarInt id, String, String, int x, int y, int z, byte yaw, byte pitch, short itemInHand").needsReview("NOTE(helper SyncedData.read() consumes stream data)");
+		reg("PLAY", "CLIENTBOUND", PacketType.addPlayer, 12, "VarInt id, String uuid, String name, int x, int y, int z, byte yaw, byte pitch, short itemInHand, Bytes metadata").needsReview("NOTE(properties repeat added in 1.7.6; trailing SyncedData metadata preserved as raw Bytes)");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPickup, 13, "int id, int collectorId");
 		reg("PLAY", "CLIENTBOUND", PacketType.addEntity, 14, "VarInt id, byte type, int x, int y, int z, byte pitch, byte yaw, int data, if (data > 0) [short velocityX, short velocityY, short velocityZ]");
-		reg("PLAY", "CLIENTBOUND", PacketType.addMob, 15, "VarInt id, byte, int x, int y, int z, byte yaw, byte pitch, byte headYaw, short velocityX, short velocityY, short velocityZ").needsReview("NOTE(helper SyncedData.read() consumes stream data)");
+		reg("PLAY", "CLIENTBOUND", PacketType.addMob, 15, "VarInt id, byte type, int x, int y, int z, byte yaw, byte pitch, byte headYaw, short velocityX, short velocityY, short velocityZ, Bytes metadata").needsReview("NOTE(trailing SyncedData metadata preserved as raw Bytes)");
 		reg("PLAY", "CLIENTBOUND", PacketType.addPainting, 16, "VarInt id, String motive, int x, int y, int z, int facing");
 		reg("PLAY", "CLIENTBOUND", PacketType.addExperienceOrb, 17, "VarInt id, int x, int y, int z, short xp");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityVelocity, 18, "int id, short velocityX, short velocityY, short velocityZ");
@@ -47,7 +47,7 @@ public class r13w41b extends r13w41a {
 		reg("PLAY", "CLIENTBOUND", PacketType.entityHeadAngles, 25, "int id, byte headYaw");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityEvent, 26, "int id, byte event");
 		reg("PLAY", "CLIENTBOUND", PacketType.attachEntity, 27, "int id, int attachedId, byte type");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 28, "int id").needsReview("NOTE(helper SyncedData.read() consumes stream data)");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 28, "int id, Bytes metadata").needsReview("NOTE(SyncedData metadata preserved as raw Bytes)");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 29, "int id, byte effect, byte amplifier, short duration");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityRemoveStatusEffect, 30, "int id, byte effect");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerXp, 31, "float levelProgress, short level, short xp");

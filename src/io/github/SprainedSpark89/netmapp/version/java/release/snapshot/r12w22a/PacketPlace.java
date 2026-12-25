@@ -8,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.SpecialRead;
+import io.github.SprainedSpark89.netmapp.version.base.PacketCodec;
 import io.github.SprainedSpark89.netmapp.version.base.PacketWriter;
 
 public class PacketPlace extends Packet {
@@ -50,17 +51,7 @@ public class PacketPlace extends Packet {
 		if((short)out.values.get(4) >= 0) {
 			amount = (byte)NetMapp.parseArgs(out.packet, buf, Byte.TYPE, (short) 0);
 			damage = (short)NetMapp.parseArgs(out.packet, buf, Short.TYPE, (short) 0);
-			
-			int itemEnd = buf.position();
-			
-			buf.mark();
-			if (buf.remaining() >= Short.BYTES) {
-				nbt = (byte[])NetMapp.parseArgs(out.packet, buf, byte[].class, (short)0);
-				
-			} else {
-				buf.reset();
-				buf.position(itemEnd);
-			}
+			nbt = PacketCodec.readLegacyItemNbt(out.packet, buf, (short) out.values.get(4));
 		}
 		
 		byte fX = (byte)NetMapp.parseArgs(out.packet, buf, Byte.TYPE, (short) 0), fY = (byte)NetMapp.parseArgs(out.packet, buf, Byte.TYPE, (short) 0), fZ = (byte)NetMapp.parseArgs(out.packet, buf, Byte.TYPE, (short) 0);
@@ -88,7 +79,7 @@ public class PacketPlace extends Packet {
 	@Override
 	public boolean write(ByteBuffer out, List<Object> values, int index) {
 		if (((Number) values.get(index - 1)).shortValue() >= 0) {
-			PacketWriter.writeItemStackTail(out, ((Number) values.get(index)).byteValue(), (Number) values.get(index + 1), true, (byte[]) values.get(index + 2));
+			PacketWriter.writeLegacyItemStackTail(out, this, ((Number) values.get(index - 1)).shortValue(), ((Number) values.get(index)).byteValue(), (Number) values.get(index + 1), true, (byte[]) values.get(index + 2));
 		}
 		out.put(((Number) values.get(index + 3)).byteValue());
 		out.put(((Number) values.get(index + 4)).byteValue());

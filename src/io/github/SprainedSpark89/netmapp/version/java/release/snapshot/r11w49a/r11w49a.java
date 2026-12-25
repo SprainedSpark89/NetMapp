@@ -77,6 +77,14 @@ public class r11w49a extends ReleaseSnapshotVersion {
 		super(ver);
 		this.version = "11w49";
 		this.protocolNumber = 22;
+		// Protocol 22 covers 1.0/1.0.0/1.0.1 and the 11w47-11w50 snapshots; same packet table.
+		this.aliases.add("11w47a");
+		this.aliases.add("11w48a");
+		this.aliases.add("11w49a");
+		this.aliases.add("11w50a");
+		this.aliases.add("1.0");
+		this.aliases.add("1.0.0");
+		this.aliases.add("1.0.1");
 		
 		Packet p;
 		

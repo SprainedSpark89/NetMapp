@@ -54,7 +54,7 @@ public class PacketEntityData extends Packet {
 		String[] keys = (String[]) values.get(index);
 		double[] vals = (double[]) values.get(index + 1);
 		for (int i = 0; i < size; i++) {
-			PacketWriter.writeSimple(out, String.class, keys[i]);
+			PacketWriter.writeSimple(out, String.class, keys[i], this);
 			PacketWriter.writeSimple(out, Double.TYPE, vals[i]);
 		}
 		return true;
