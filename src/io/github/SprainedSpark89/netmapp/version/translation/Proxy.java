@@ -9,9 +9,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
@@ -440,6 +442,26 @@ public class Proxy {
 			return translateWorldChunksBulk(source, sourceVer, targetVer, state, flow);
 		}
 		if (targetPacket == null) return null;
+
+		// Recipe lists are a repeated variable-shaped structure. The target client looks each
+		// serializer id up in its own registry, so keep only entries that exist on both sides
+		// before rebuilding the list (unknown serializers otherwise disconnect the client).
+		if (sourcePacket.packetType == PacketType.recipes && targetPacket.packetType == PacketType.recipes
+				&& sourcePacket.layout != null && targetPacket.layout != null) {
+			List<Object> filtered = translateRecipeValues(source.values, sourcePacket.layout, targetPacket.layout, targetVer);
+			if (filtered != null) {
+				ParsedPacket out = new ParsedPacket();
+				out.packet = targetPacket;
+				out.values = filtered;
+				out.textDescriptor = source.textDescriptor;
+				try {
+					out.rawData = PacketCodec.frame(targetPacket, filtered, -1);
+				} catch (RuntimeException e) {
+					out.rawData = null;
+				}
+				return out;
+			}
+		}
 
 		// Collect source values by canonical field name. Repeats produce multiple entries per name.
 		Map<String, List<Object>> fields = new LinkedHashMap<String, List<Object>>();
@@ -2118,6 +2140,133 @@ public class Proxy {
 				if (c != null) buildItems(c.body, fields, overrides, out, used, env);
 			}
 		}
+	}
+
+	/**
+	 * Rebuilds a repeated recipe list, dropping entries whose serializer does not exist in the
+	 * target version. The common named-field pass cannot filter repeated variable-shaped records
+	 * because each record contributes different field names depending on its serializer.
+	 */
+	private static List<Object> translateRecipeValues(List<Object> sourceValues, PacketLayout sourceLayout,
+			PacketLayout targetLayout, Versions targetVer) {
+		if (sourceValues == null || sourceValues.isEmpty()) return null;
+		List<PacketLayout.Item> srcItems = sourceLayout.getItems();
+		List<PacketLayout.Item> dstItems = targetLayout.getItems();
+		if (srcItems.size() != 2 || dstItems.size() != 2) return null;
+		if (!(srcItems.get(0) instanceof PacketLayout.Field) || !(srcItems.get(1) instanceof PacketLayout.Repeat)) return null;
+		if (!(dstItems.get(0) instanceof PacketLayout.Field) || !(dstItems.get(1) instanceof PacketLayout.Repeat)) return null;
+		PacketLayout.Repeat srcRepeat = (PacketLayout.Repeat) srcItems.get(1);
+		PacketLayout.Repeat dstRepeat = (PacketLayout.Repeat) dstItems.get(1);
+		Object countValue = sourceValues.get(0);
+		if (!(countValue instanceof Number)) return null;
+		int count = ((Number) countValue).intValue();
+		int cursor = 1;
+		List<Map<String, List<Object>>> kept = new ArrayList<Map<String, List<Object>>>();
+		for (int i = 0; i < count; i++) {
+			int start = cursor;
+			cursor = skipLayoutItems(srcRepeat.body, sourceValues, cursor, new HashMap<String, Object>());
+			if (cursor <= start || cursor > sourceValues.size()) return null;
+			Map<String, List<Object>> recordFields = new LinkedHashMap<String, List<Object>>();
+			collectItems(srcRepeat.body, sourceValues.subList(start, cursor), new int[] { 0 },
+					new HashMap<String, Object>(), recordFields);
+			String serializer = firstString(recordFields.get("serializer"));
+			if (recipeSerializerSupported(targetVer, serializer)) kept.add(recordFields);
+		}
+		if (cursor != sourceValues.size()) return null;
+		List<Object> out = new ArrayList<Object>();
+		out.add(Integer.valueOf(kept.size()));
+		for (Map<String, List<Object>> recordFields : kept) {
+			buildItems(dstRepeat.body, recordFields, new LinkedHashMap<String, Object>(), out,
+					new HashMap<String, Integer>(), new HashMap<String, Object>());
+		}
+		return out;
+	}
+
+	private static int skipLayoutItems(List<PacketLayout.Item> items, List<Object> values, int cursor,
+			Map<String, Object> env) {
+		for (PacketLayout.Item item : items) {
+			if (item instanceof PacketLayout.Field) {
+				if (cursor >= values.size()) return -1;
+				PacketLayout.Field f = (PacketLayout.Field) item;
+				Object value = values.get(cursor++);
+				if (f.name != null) env.put(f.name, value);
+			} else if (item instanceof PacketLayout.Repeat) {
+				PacketLayout.Repeat r = (PacketLayout.Repeat) item;
+				long n = PacketLayout.evalLongExpr(r.countExpr, env);
+				if (n < 0 || n > 1000000L) return -1;
+				for (long i = 0; i < n; i++) {
+					cursor = skipLayoutItems(r.body, values, cursor, env);
+					if (cursor < 0) return -1;
+				}
+			} else if (item instanceof PacketLayout.Cond) {
+				PacketLayout.Cond c = (PacketLayout.Cond) item;
+				List<PacketLayout.Item> branch = PacketLayout.evalBoolExpr(c.condition, env) ? c.thenItems : c.elseItems;
+				cursor = skipLayoutItems(branch, values, cursor, env);
+				if (cursor < 0) return -1;
+			} else if (item instanceof PacketLayout.Switch) {
+				PacketLayout.Switch sw = (PacketLayout.Switch) item;
+				PacketLayout.Case c = selectCase(sw, PacketLayout.evalExpr(sw.expr, env));
+				if (c != null) {
+					cursor = skipLayoutItems(c.body, values, cursor, env);
+					if (cursor < 0) return -1;
+				}
+			}
+		}
+		return cursor;
+	}
+
+	private static String firstString(List<Object> values) {
+		if (values == null || values.isEmpty() || values.get(0) == null) return null;
+		return String.valueOf(values.get(0));
+	}
+
+	private static boolean recipeSerializerSupported(Versions target, String serializer) {
+		if (serializer == null) return true;
+		if (target.protocolNumber > 498) return true;
+		if (recipeSerializerSet(target.protocolNumber).contains(serializer)) return true;
+		// Unknown/custom serializer names (e.g. data-pack/mod serializers) are preserved; only
+		// names that existed in another vanilla 1.13/1.14 version are known to be rejected here.
+		return !KNOWN_RECIPE_SERIALIZERS.contains(serializer);
+	}
+
+	private static final Set<String> KNOWN_RECIPE_SERIALIZERS = buildKnownRecipeSerializers();
+
+	private static Set<String> buildKnownRecipeSerializers() {
+		Set<String> all = new HashSet<String>();
+		for (int protocol : new int[] { 404, 440, 448, 451, 453, 456, 490 }) all.addAll(recipeSerializerSet(protocol));
+		return all;
+	}
+
+	private static Set<String> recipeSerializerSet(int protocol) {
+		Set<String> s = new HashSet<String>();
+		s.add("crafting_shaped");
+		s.add("crafting_shapeless");
+		s.add("smelting");
+		s.add("crafting_special_armordye");
+		s.add("crafting_special_bannerduplicate");
+		s.add("crafting_special_bookcloning");
+		s.add("crafting_special_firework_rocket");
+		s.add("crafting_special_firework_star");
+		s.add("crafting_special_firework_star_fade");
+		s.add("crafting_special_mapcloning");
+		s.add("crafting_special_mapextending");
+		s.add("crafting_special_shielddecoration");
+		s.add("crafting_special_shulkerboxcoloring");
+		s.add("crafting_special_tippedarrow");
+		if (protocol < 440) {
+			s.add("crafting_special_banneraddpattern");
+			s.add("crafting_special_repairitem");
+			return s;
+		}
+		s.add("crafting_special_suspiciousstew");
+		if (protocol <= 447 || protocol >= 490) s.add("crafting_special_repairitem");
+		if (protocol >= 451) {
+			s.add("blasting");
+			s.add("smoking");
+		}
+		if (protocol >= 453) s.add("campfire_cooking");
+		if (protocol >= 456) s.add("stonecutting");
+		return s;
 	}
 
 	private static final Object ABSENT = new Object();
