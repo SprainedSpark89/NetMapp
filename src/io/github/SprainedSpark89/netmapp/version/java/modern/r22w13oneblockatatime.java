@@ -1,0 +1,138 @@
+package io.github.SprainedSpark89.netmapp.version.java.modern;
+
+import io.github.SprainedSpark89.netmapp.version.base.Packet;
+import io.github.SprainedSpark89.netmapp.version.base.PacketType;
+import io.github.SprainedSpark89.netmapp.version.base.Versions;
+import io.github.SprainedSpark89.netmapp.version.java.modern.ModernVersion;
+
+/**
+ * Minecraft Java 22w13oneblockatatime (protocol 1073741901).
+ * Diff table: extends {@code r22w13a} and only registers what changed.
+ * Generated from Feather decompiled sources by PacketGen. Do not edit by hand.
+ * Packets ending in .needsReview(...) have an approximate field list: their read method
+ * uses loops, conditionals, NBT/item payloads or helpers the extractor cannot linearise yet.
+ */
+public class r22w13oneblockatatime extends r22w13a {
+
+	public r22w13oneblockatatime(Versions ver) {
+		super(ver);
+		this.aliases.clear(); // drop aliases inherited from the parent table
+		this.version = "22w13oneblockatatime";
+		this.protocolNumber = 1073741901;
+
+		// PLAY / CLIENTBOUND
+		reg("PLAY", "CLIENTBOUND", PacketType.addEntity, 0, "TODO id, TODO uuid, TODO, double x, double y, double z, byte xRot, byte yRot, int data, short xa, short ya, short za").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call l()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.addMob, 2, "TODO id, TODO uuid, TODO type, double x, double y, double z, byte yRot, byte xRot, byte yHeadRot, short xd, short yd, short zd").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call l()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.addPainting, 3, "TODO id, TODO uuid, TODO motive, TODO pos, byte").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call l()); NOTE(unmapped stream call f()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.addVibrationSignal, 5, "").needsReview("NOTE(helper VibrationPath.a() consumes stream data)");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityAnimation, 6, "TODO id, byte action").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.stats, 7, "TODO stats").needsReview("NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC36919255, 8, "TODO, TODO, TODO, byte").needsReview("NOTE(unmapped stream call f()); NOTE(unmapped stream call j()); NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.blockMiningProgress, 9, "TODO id, TODO pos, byte progress").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call f()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.blockEntityUpdate, 10, "TODO pos, TODO, TODO tag").needsReview("NOTE(unmapped stream call f()); NOTE(unmapped stream call j()); NOTE(unmapped stream call m()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.blockEvent, 11, "TODO pos, byte b0, byte b1, TODO").needsReview("NOTE(unmapped stream call f()); NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.blockUpdate, 12, "TODO pos, TODO").needsReview("NOTE(unmapped stream call f()); NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.bossEvent, 13, "TODO id, TODO $$1").needsReview("NOTE(unmapped stream call l()); NOTE(unmapped stream call a()); NOTE(helper apply() consumes stream data); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.difficulty, 14, "byte, byte locked");
+		reg("PLAY", "CLIENTBOUND", PacketType.chatMessage, 15, "TODO message, byte, TODO sender").needsReview("NOTE(unmapped stream call i()); NOTE(unmapped stream call l()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.clearTitles, 16, "byte resetTimes");
+		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 17, "TODO id, TODO $$1, TODO $$2, TODO $$4").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.commands, 18, "TODO $$1, TODO $$2").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.closeInventoryMenu, 19, "byte containerId");
+		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 20, "byte containerId, TODO stateId, TODO items, TODO carriedItem").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call a()); NOTE(unmapped stream call o()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuData, 21, "byte containerId, short id, short value");
+		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 22, "byte containerId, TODO stateId, short slot, TODO itemStack").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call o()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.itemCooldown, 23, "TODO, TODO duration").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.customPayload, 24, "TODO identifier").needsReview("NOTE(unmapped stream call q()); NOTE(if(($$1 >= 0 && $$1 <= 1048576)) -> [Bytes]); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.customSoundEvent, 25, "TODO name, TODO source, int x, int y, int z, float volume, float pitch").needsReview("NOTE(unmapped stream call q()); NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.disconnect, 26, "TODO reason").needsReview("NOTE(unmapped stream call i()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityEvent, 27, "int entityId, byte eventId");
+		reg("PLAY", "CLIENTBOUND", PacketType.explosion, 28, "float x, float y, float z, float power, TODO toBlow, float knockbackX, float knockbackY, float knockbackZ").needsReview("NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.forgetWorldChunk, 29, "int x, int z");
+		reg("PLAY", "CLIENTBOUND", PacketType.gameEvent, 30, "byte, float param");
+		reg("PLAY", "CLIENTBOUND", PacketType.openInventoryMenu, 31, "byte containerId, TODO size, int entityId").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.initializeBorder, 32, "double newCenterX, double newCenterZ, double oldSize, double newSize, TODO lerpTime, TODO newAbsoluteMaxSize, TODO warningBlocks, TODO warningTime").needsReview("NOTE(unmapped stream call k()); NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.keepAlive, 33, "long id");
+		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 34, "int x, int z");
+		reg("PLAY", "CLIENTBOUND", PacketType.worldEvent, 35, "int type, TODO pos, int data, byte globalEvent").needsReview("NOTE(unmapped stream call f()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.particle, 36, "int, byte overrideLimiter, double x, double y, double z, float xDist, float yDist, float zDist, float maxSpeed, int count").needsReview("NOTE(helper readParticle() consumes stream data)");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 37, "TODO x, TODO z").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 38, "int, byte, byte, byte, TODO, TODO, TODO, long, TODO, TODO, TODO, byte, byte, byte, byte").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call q()); NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 39, "TODO mapId, byte scale, byte locked, byte $$1").needsReview("NOTE(unmapped stream call j()); NOTE(if(($$0.readBoolean())) -> [TODO(a) decorations] NOTE(unmapped stream call a())); NOTE(if(($$1 > 0)) -> [Byte $$2, Byte $$3, Byte $$4, TODO(b) $$5] NOTE(unmapped stream call b())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 40, "TODO containerId, TODO villagerLevel, TODO villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(unmapped stream call j()); NOTE(helper MerchantOffers.b() consumes stream data); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 41, "TODO $$1, short $$2, short $$3, short $$4, byte $$5").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 42, "TODO $$1, short $$2, short $$3, short $$4, byte $$5, byte $$6, byte $$7").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 43, "TODO $$1, byte $$2, byte $$3, byte $$4").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.vehicleMove, 44, "double x, double y, double z, float yRot, float xRot");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC95129113, 45, "TODO hand").needsReview("NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC64420968, 46, "TODO containerId, TODO type, TODO title").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call i()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.openSignEditor, 47, "TODO pos").needsReview("NOTE(unmapped stream call f()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.pingRequest, 48, "int id");
+		reg("PLAY", "CLIENTBOUND", PacketType.placeRecipe, 49, "byte containerId, TODO recipe").needsReview("NOTE(unmapped stream call q()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerAbilities, 50, "byte $$1, float flyingSpeed, float walkingSpeed");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatEnd, 51, "TODO duration, int killerId").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatEnter, 52, "");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatKill, 53, "TODO playerId, int killerId, TODO message").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call i()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerInfo, 54, "TODO action, TODO entries").needsReview("NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.lookAt, 55, "TODO fromAnchor, double x, double y, double z, byte atEntity").needsReview("NOTE(unmapped stream call a()); NOTE(if((this.atEntity)) -> [TODO(j) entity, TODO(a) toAnchor] NOTE(unmapped stream call j()) NOTE(unmapped stream call a())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerMove, 56, "double x, double y, double z, float yRot, float xRot, byte, TODO id, byte dismountVehicle").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.recipe, 57, "TODO state, TODO recipes").needsReview("NOTE(unmapped stream call a()); NOTE(helper RecipeBookSettings.a() consumes stream data); NOTE(if((this.state == ClientboundRecipePacket.State.INIT)) -> [TODO(a) toHighlight] NOTE(unmapped stream call a())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.removeEntities, 58, "TODO entityIds").needsReview("NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityRemoveStatusEffect, 59, "TODO entityId, TODO").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.resourcePack, 60, "TODO url, TODO hash, byte required").needsReview("NOTE(unmapped stream call p()); NOTE(unmapped stream call e()); NOTE(if(($$0.readBoolean())) -> [TODO(i) prompt] NOTE(unmapped stream call i())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 61, "TODO dimensionType, TODO, long seed, byte, byte, byte isDebug, byte isFlat, byte keepAllPlayerData").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call q()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityHeadAngles, 62, "TODO entityId, byte yHeadRot").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 63, "long, byte suppressLightUpdates, TODO $$1").needsReview("NOTE(unmapped stream call j()); NOTE(for($$2 < $$1) -> [TODO(k) $$3] NOTE(unmapped stream call k())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.selectAdvancementsTab, 64, "").needsReview("NOTE(if(($$0.readBoolean())) -> [TODO(q) tab] NOTE(unmapped stream call q()))");
+		reg("PLAY", "CLIENTBOUND", PacketType.setActionBarText, 65, "TODO text").needsReview("NOTE(unmapped stream call i()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.setBorderCenter, 66, "double newCenterX, double newCenterZ");
+		reg("PLAY", "CLIENTBOUND", PacketType.setBorderLerpSize, 67, "double oldSize, double newSize, TODO lerpTime").needsReview("NOTE(unmapped stream call k()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.setBorderSize, 68, "double size");
+		reg("PLAY", "CLIENTBOUND", PacketType.setBorderWarningDelay, 69, "TODO warningDelay").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.setBorderWarningDistance, 70, "TODO warningBlocks").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.camera, 71, "TODO cameraId").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.selectSlot, 72, "byte slot");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC20420733, 73, "TODO x, TODO z").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC03940885, 74, "TODO radius").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.spawnPoint, 75, "TODO pos, float angle").needsReview("NOTE(unmapped stream call f()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardDisplay, 76, "byte slot, TODO objectiveName").needsReview("NOTE(unmapped stream call p()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 77, "TODO id").needsReview("NOTE(unmapped stream call j()); NOTE(helper SynchedEntityData.a() consumes stream data); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.attachEntity, 78, "int sourceId, int destId");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityVelocity, 79, "TODO id, short xa, short ya, short za").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 80, "TODO entity").needsReview("NOTE(unmapped stream call j()); NOTE(do-while((($$2 & -128) != 0)) -> [Byte $$2, TODO(o) $$4] NOTE(unmapped stream call o())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerXp, 81, "float experienceProgress, TODO experienceLevel, TODO totalExperience").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerHealth, 82, "float health, TODO food, float saturation").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardObjective, 83, "TODO objectiveName, byte method").needsReview("NOTE(unmapped stream call p()); NOTE(if((this.method != 0 && this.method != 2)) -> else[TODO(i) displayName, TODO(a) renderType] NOTE(unmapped stream call i()) NOTE(unmapped stream call a())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityPassengers, 84, "TODO vehicle, TODO passengers").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call c()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.team, 85, "TODO name, byte method").needsReview("NOTE(unmapped stream call p()); NOTE(if((shouldHavePlayerList(this.method))) -> [TODO(a) players] NOTE(unmapped stream call a())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardScore, 86, "TODO owner, TODO method, TODO $$1").needsReview("NOTE(unmapped stream call p()); NOTE(unmapped stream call a()); NOTE(if((this.method != Method.b)) -> [TODO(j) score] NOTE(unmapped stream call j())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.setSimulationDistance, 87, "TODO").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.setSubtitleText, 88, "TODO text").needsReview("NOTE(unmapped stream call i()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.worldTime, 89, "long gameTime, long dayTime");
+		reg("PLAY", "CLIENTBOUND", PacketType.setTitleText, 90, "TODO text").needsReview("NOTE(unmapped stream call i()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.setTitlesAnimation, 91, "int fadeIn, int stay, int fadeOut");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC58202347, 92, "TODO, TODO source, TODO id, float volume, float pitch").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.soundEvent, 93, "TODO, TODO source, int x, int y, int z, float volume, float pitch").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.stopSound, 94, "byte $$1").needsReview("NOTE(if((($$1 & 1) > 0)) -> [TODO(a) source] NOTE(unmapped stream call a())); NOTE(if((($$1 & 2) > 0)) -> [TODO(q) name] NOTE(unmapped stream call q()))");
+		reg("PLAY", "CLIENTBOUND", PacketType.tabList, 95, "TODO header, TODO footer").needsReview("NOTE(unmapped stream call i()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.nbtQuery, 96, "TODO transactionId, TODO tag").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call m()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityPickup, 97, "TODO itemId, TODO playerId, TODO amount").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 98, "TODO id, double x, double y, double z, byte yRot, byte xRot, byte onGround").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.updateAdvancements, 99, "byte reset, TODO added, TODO removed, TODO progress").needsReview("NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 100, "TODO entityId, TODO attributes").needsReview("NOTE(unmapped stream call j()); NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 101, "TODO entityId, TODO effectId, byte effectAmplifier, TODO effectDurationTicks, byte flags").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.recipes, 102, "TODO recipes").needsReview("NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.tags, 103, "TODO tags").needsReview("NOTE(unmapped stream call a()); unresolved field in args");
+
+		// PLAY / SERVERBOUND
+		reg("PLAY", "SERVERBOUND", PacketType.playerHandAction, 26, "TODO action, TODO pos, byte").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call f()); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.beacon, 36, "TODO primary, TODO secondary").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.unknownServerboundThrowPacket, 45, "double, double, double");
+		reg("PLAY", "SERVERBOUND", PacketType.playerSpectate, 46, "TODO uuid").needsReview("NOTE(unmapped stream call l()); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.playerUseBlock, 47, "TODO hand, TODO blockHit").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call s()); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.playerUseItem, 48, "TODO hand").needsReview("NOTE(unmapped stream call a()); unresolved field in args");
+
+		// present in the parent, gone in this version
+		unreg(PacketType.blockChangedAck, "PLAY", "CLIENTBOUND");
+	}
+}

@@ -16,13 +16,16 @@ import java.util.List;
  * <li>reading or writing {@code compressionThreshold} updates {@link #compressionThreshold} (the
  * packet itself is always encoded with the previous setting, so the first one goes out
  * uncompressed),</li>
- * <li>reading or writing {@code loginSuccess} moves LOGIN to PLAY.</li>
+ * <li>reading or writing {@code loginSuccess} moves LOGIN to PLAY (or to CONFIGURATION for
+ * 1.20.2+ / protocol 764+, where {@code finishConfiguration} then moves CONFIGURATION to PLAY
+ * and {@code startConfiguration}/{@code configurationAcknowledged} moves PLAY back to CONFIGURATION).</li>
  * </ul>
  */
 public class PacketSession {
 	public static final String HANDSHAKE = "HANDSHAKE";
 	public static final String STATUS = "STATUS";
 	public static final String LOGIN = "LOGIN";
+	public static final String CONFIGURATION = "CONFIGURATION";
 	public static final String PLAY = "PLAY";
 
 	public Versions version;
@@ -83,7 +86,13 @@ public class PacketSession {
 		} else if (type == PacketType.compressionThreshold && !values.isEmpty()) {
 			applyCompressionThreshold(values.get(0));
 		} else if (type == PacketType.loginSuccess && LOGIN.equals(state)) {
+			// 1.20.2+ (protocol 764) inserts the CONFIGURATION phase between LOGIN and PLAY.
+			state = (version != null && version.protocolNumber >= 764) ? CONFIGURATION : PLAY;
+		} else if (type == PacketType.finishConfiguration && CONFIGURATION.equals(state)) {
 			state = PLAY;
+		} else if ((type == PacketType.startConfiguration || type == PacketType.configurationAcknowledged)
+				&& PLAY.equals(state)) {
+			state = CONFIGURATION;
 		}
 	}
 
@@ -95,7 +104,12 @@ public class PacketSession {
 		} else if (type == PacketType.compressionThreshold && values != null && !values.isEmpty()) {
 			applyCompressionThreshold(values.get(0));
 		} else if (type == PacketType.loginSuccess && LOGIN.equals(state)) {
+			state = (version != null && version.protocolNumber >= 764) ? CONFIGURATION : PLAY;
+		} else if (type == PacketType.finishConfiguration && CONFIGURATION.equals(state)) {
 			state = PLAY;
+		} else if ((type == PacketType.startConfiguration || type == PacketType.configurationAcknowledged)
+				&& PLAY.equals(state)) {
+			state = CONFIGURATION;
 		}
 	}
 

@@ -30,7 +30,7 @@ public abstract class Packet {
 	public boolean modern;
 
 	/**
-	 * Protocol state for 1.7+ (Netty) versions: HANDSHAKE, STATUS, LOGIN or PLAY.
+	 * Protocol state for 1.7+ (Netty) versions: HANDSHAKE, STATUS, LOGIN, CONFIGURATION (1.20.2+) or PLAY.
 	 * Legacy single-id-space versions leave this as "*".
 	 */
 	public String state = "*";

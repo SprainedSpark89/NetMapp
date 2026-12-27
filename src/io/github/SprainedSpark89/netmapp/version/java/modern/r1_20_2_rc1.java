@@ -1,0 +1,23 @@
+package io.github.SprainedSpark89.netmapp.version.java.modern;
+
+import io.github.SprainedSpark89.netmapp.version.base.Packet;
+import io.github.SprainedSpark89.netmapp.version.base.PacketType;
+import io.github.SprainedSpark89.netmapp.version.base.Versions;
+import io.github.SprainedSpark89.netmapp.version.java.modern.ModernVersion;
+
+/**
+ * Minecraft Java 1.20.2-rc1 (protocol 1073741976).
+ * Diff table: extends {@code r1_20_2_pre4} and only registers what changed.
+ * Generated from Feather decompiled sources by PacketGen. Do not edit by hand.
+ * Packets ending in .needsReview(...) have an approximate field list: their read method
+ * uses loops, conditionals, NBT/item payloads or helpers the extractor cannot linearise yet.
+ */
+public class r1_20_2_rc1 extends r1_20_2_pre4 {
+
+	public r1_20_2_rc1(Versions ver) {
+		super(ver);
+		this.aliases.clear(); // drop aliases inherited from the parent table
+		this.version = "1.20.2-rc1";
+		this.protocolNumber = 1073741976;
+	}
+}

@@ -1,0 +1,26 @@
+package io.github.SprainedSpark89.netmapp.version.java.modern;
+
+import io.github.SprainedSpark89.netmapp.version.base.Packet;
+import io.github.SprainedSpark89.netmapp.version.base.PacketType;
+import io.github.SprainedSpark89.netmapp.version.base.Versions;
+import io.github.SprainedSpark89.netmapp.version.java.modern.ModernVersion;
+
+/**
+ * Minecraft Java 1.16.4-pre2 (protocol 1073741826).
+ * Diff table: extends {@code r1_16_4_pre1} and only registers what changed.
+ * Generated from Feather decompiled sources by PacketGen. Do not edit by hand.
+ * Packets ending in .needsReview(...) have an approximate field list: their read method
+ * uses loops, conditionals, NBT/item payloads or helpers the extractor cannot linearise yet.
+ */
+public class r1_16_4_pre2 extends r1_16_4_pre1 {
+
+	public r1_16_4_pre2(Versions ver) {
+		super(ver);
+		this.aliases.clear(); // drop aliases inherited from the parent table
+		this.version = "1.16.4-pre2";
+		this.protocolNumber = 1073741826;
+
+		// LOGIN / CLIENTBOUND
+		reg("LOGIN", "CLIENTBOUND", PacketType.hello, 1, "TODO serverId, TODO publicKey, TODO nonce").needsReview("NOTE(unmapped stream call e()); NOTE(unmapped stream call a()); unresolved field in args");
+	}
+}

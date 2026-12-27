@@ -8,15 +8,23 @@ import java.nio.ByteBuffer;
  * {@code writeItem()}). The encoding changed once, so the packet's protocol number
  * decides which form is read/written:
  *
- * <p><b>Protocol &lt; 402 (13w41a .. 1.13.1)</b>
+ * <p><b>Protocol 172..345 (1.7.2 .. 17w46a)</b>
  * <pre>
  *   short itemId        (-1 / negative = empty stack)
  *   if itemId &gt;= 0:
  *     byte amount
  *     short damage
  *     NBT   (protocol &lt;= 27, 1.7.x .. 14w28a: short length + gzip-compressed named
- *            tag, short -1 when absent; protocol 28+ (14w28b .. 1.13.1): named tag,
+ *            tag, short -1 when absent; protocol 28+ (14w28b .. 17w46a): named tag,
  *            single 0 byte when absent)
+ * </pre>
+ *
+ * <p><b>Protocol 346..401 (17w47a .. 1.13.1)</b>
+ * <pre>
+ *   short itemId        (-1 / negative = empty stack)
+ *   if itemId &gt;= 0:
+ *     byte amount
+ *     NBT   (named tag, single 0 byte when absent) - the short damage field was removed
  * </pre>
  *
  * <p><b>Protocol &gt;= 402 (1.13.2-pre1 and newer)</b>
@@ -28,12 +36,16 @@ import java.nio.ByteBuffer;
  *     NBT   (named tag, single 0 byte when absent)
  * </pre>
  *
- * The damage field only exists in the old form.
+ * The damage field only exists in the oldest form (protocol &lt; 346); 346..401 still use the
+ * short item id but dropped the damage short, and 402+ replaced the whole layout.
  */
 public final class ItemStackData {
 
 	/** Shared value for an absent stack; use {@link #isEmpty()} rather than identity checks. */
 	public static final ItemStackData EMPTY = new ItemStackData(-1, 0, 0, null);
+
+	/** Protocol 346 = 17w47a, where readItem/writeItem dropped the short damage field. */
+	public static final int NO_DAMAGE_PROTOCOL = 346;
 
 	/** Protocol 402 = 1.13.2-pre1, where readItem/writeItem switched to boolean + VarInt id. */
 	public static final int NEW_FORMAT_PROTOCOL = 402;
@@ -77,8 +89,14 @@ public final class ItemStackData {
 		need(buf, 2);
 		short id = buf.getShort();
 		if (id < 0) return EMPTY;
-		need(buf, 3);
+		need(buf, 1);
 		int amount = buf.get();
+		if (protocol >= NO_DAMAGE_PROTOCOL) {
+			// 17w47a .. 1.13.1: short id + byte amount + NBT, no damage short.
+			Nbt nbt = Nbt.readWire(buf, protocol);
+			return new ItemStackData(id & 0xFFFF, amount, 0, nbt);
+		}
+		need(buf, 2);
 		short damage = buf.getShort();
 		Nbt nbt = Nbt.readWire(buf, protocol);
 		return new ItemStackData(id & 0xFFFF, amount, damage & 0xFFFF, nbt);
@@ -94,6 +112,15 @@ public final class ItemStackData {
 			}
 			out.put((byte) 1);
 			Utils.writeVarInt(out, item.id);
+			out.put((byte) item.amount);
+			Nbt.writeWire(out, item.nbt, protocol);
+		} else if (protocol >= NO_DAMAGE_PROTOCOL) {
+			// 17w47a .. 1.13.1: short id + byte amount + NBT, no damage short.
+			if (item.isEmpty()) {
+				out.putShort((short) -1);
+				return;
+			}
+			out.putShort((short) item.id);
 			out.put((byte) item.amount);
 			Nbt.writeWire(out, item.nbt, protocol);
 		} else {

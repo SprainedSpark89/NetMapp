@@ -698,6 +698,23 @@ public class NetMapp {
 							}
 							if (clientToServer) writeAll(out, bytes);
 							else writeClient(out, bytes, link);
+							if (translated.followUps != null) {
+								for (ParsedPacket extra : translated.followUps) {
+									byte[] extraBytes;
+									try {
+										synchronized (dst) {
+											extraBytes = dst.encode(extra.packet, extra.values);
+										}
+									} catch (RuntimeException e) {
+										log.log(Level.WARNING, "Proxy encode failed for follow-up "
+												+ extra.packet.packetType + " (" + dst.version.version + "); previous packet "
+												+ previousPacket, e);
+										break;
+									}
+									if (clientToServer) writeAll(out, extraBytes);
+									else writeClient(out, extraBytes, link);
+								}
+							}
 						}
 					} finally {
 						stream.compact();

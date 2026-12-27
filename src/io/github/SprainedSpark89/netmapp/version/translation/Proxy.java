@@ -7,12 +7,14 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.DataFormatException;
+import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 import io.github.SprainedSpark89.netmapp.version.base.DefinedPacket;
@@ -25,6 +27,7 @@ import io.github.SprainedSpark89.netmapp.version.base.PacketSession;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.ProtocolFeatures;
+import io.github.SprainedSpark89.netmapp.version.base.Utils;
 import io.github.SprainedSpark89.netmapp.version.base.Versions;
 
 /**
@@ -54,6 +57,12 @@ public class Proxy {
 	private final boolean directTranslation;
 	/** Sky-light flag for chunks sent to a modern client, from the legacy server's current dimension. */
 	private volatile boolean targetHasSkyLight = true;
+	/** Last legacy clientbound teleport target (used to synthesize the legacy ack for 1.9+ acceptTeleport). */
+	private volatile double legacyTeleportX;
+	private volatile double legacyTeleportFeetY;
+	private volatile double legacyTeleportZ;
+	private volatile float legacyTeleportYaw;
+	private volatile float legacyTeleportPitch;
 	/** Legacy entity id -> beta entity type (or -1 for a player), recorded while translating spawns. */
 	private final Map<Integer, Integer> legacyEntityKinds = new ConcurrentHashMap<Integer, Integer>();
 
@@ -404,6 +413,32 @@ public class Proxy {
 		String state = targetState != null ? targetState : sourcePacket.state;
 		String flow = targetFlow != null ? targetFlow : sourcePacket.flow;
 		Packet targetPacket = findTarget(targetVer, sourcePacket, state, flow);
+		// 1.7/1.8 servers send the joined initial chunks in one bulk worldChunks packet.
+		// Cross-era bulk transfers (1.7 <-> 1.8) need the zlib/grouped-section payload and
+		// the raw 16-bit-state payload converted into each other; 1.9+ clients only know the
+		// per-chunk worldChunk packet, so split the bulk packet into follow-up worldChunks.
+		if (sourcePacket.packetType == PacketType.worldChunks && sourceVer != null) {
+			int sp = sourceVer.protocolNumber;
+			int tp = targetVer.protocolNumber;
+			boolean src17 = sp >= 4 && sp <= 17;
+			boolean src18 = sp >= 44 && sp <= 47;
+			if (src17 && tp >= 44 && tp <= 47
+					&& targetVer.getPacket(PacketType.worldChunks, state, flow) != null) {
+				ParsedPacket converted = translate17BulkTo18Bulk(source, targetVer, state, flow);
+				if (converted != null) return converted;
+			} else if (src18 && tp >= 4 && tp <= 17
+					&& targetVer.getPacket(PacketType.worldChunks, state, flow) != null) {
+				ParsedPacket converted = translate18BulkTo17Bulk(source, targetVer, state, flow);
+				if (converted != null) return converted;
+			}
+		}
+		if (targetPacket == null && sourcePacket.packetType == PacketType.worldChunks
+				&& sourceVer != null
+				&& ((sourceVer.protocolNumber >= 44 && sourceVer.protocolNumber <= 47)
+						|| (sourceVer.protocolNumber >= 4 && sourceVer.protocolNumber <= 17))
+				&& targetVer.getPacket(PacketType.worldChunk, state, flow) != null) {
+			return translateWorldChunksBulk(source, sourceVer, targetVer, state, flow);
+		}
 		if (targetPacket == null) return null;
 
 		// Collect source values by canonical field name. Repeats produce multiple entries per name.
@@ -445,7 +480,7 @@ public class Proxy {
 		// are converted by section below instead.
 		boolean legacySectionChunk = fields.containsKey("sectionsWithData") && fields.containsKey("full");
 		if (targetPacket.packetType == PacketType.worldChunk && targetPacket.isModern() && !source.packet.isModern()
-				&& is18ChunkTarget(targetPacket) && !legacySectionChunk) {
+				&& isModernChunkTarget(targetPacket) && !legacySectionChunk) {
 			Object sx = firstValue(fields, "sizeX");
 			Object sy = firstValue(fields, "sizeY");
 			Object sz = firstValue(fields, "sizeZ");
@@ -481,6 +516,828 @@ public class Proxy {
 		return out;
 	}
 
+	/** Wire shape era of ItemStack fields: 0 = short id + count + short damage + NBT,
+	 *  1 = short id + count + NBT (17w47a..1.13.1), 2 = boolean + VarInt id + count + NBT (1.13.2-pre1+). */
+	private static int itemWireFormat(int protocol) {
+		if (protocol < ItemStackData.NO_DAMAGE_PROTOCOL) return 0;
+		if (protocol < ItemStackData.NEW_FORMAT_PROTOCOL) return 1;
+		return 2;
+	}
+
+	/** Canonical DataSerializer role ids shared across 1.9-1.13.2 (new layout = role id + optional shift). */
+	private static int canonicalSerializerRole(int rawSerializer, boolean shifted) {
+		if (shifted) return (rawSerializer >= 0 && rawSerializer <= 15) ? rawSerializer : -1;
+		switch (rawSerializer) {
+		case 0: return 0; // BYTE
+		case 1: return 1; // INTEGER
+		case 2: return 2; // FLOAT
+		case 3: return 3; // STRING
+		case 4: return 4; // TEXT
+		case 5: return 6; // ITEM_STACK
+		case 6: return 7; // BOOLEAN
+		case 7: return 8; // ROTATION
+		case 8: return 9; // BLOCK_POS
+		case 9: return 10; // OPTIONAL_BLOCK_POS
+		case 10: return 11; // DIRECTION
+		case 11: return 12; // UUID
+		case 12: return 13; // OPTIONAL_BLOCK_STATE
+		case 13: return 14; // NBT_COMPOUND
+		default: return -1;
+		}
+	}
+
+	private static int encodeSerializerRole(int role, boolean shifted) {
+		if (shifted) return role;
+		switch (role) {
+		case 0: case 1: case 2: case 3: case 4: return role;
+		case 5: return -1; // OPTIONAL_TEXT has no pre-18w01a serializer id
+		case 6: return 5;
+		case 7: return 6;
+		case 8: return 7;
+		case 9: return 8;
+		case 10: return 9;
+		case 11: return 10;
+		case 12: return 11;
+		case 13: return 12;
+		case 14: return 13;
+		default: return -1; // PARTICLE has no pre-18w01a serializer id
+		}
+	}
+
+	private static void copyRaw(ByteBuffer in, DataOutputStream out, int n) throws IOException {
+		if (n < 0 || in.remaining() < n) throw new IllegalArgumentException("truncated metadata");
+		byte[] b = new byte[n];
+		in.get(b);
+		out.write(b);
+	}
+
+	private static void copyVarInt(ByteBuffer in, DataOutputStream out) throws IOException {
+		writeVarIntOut(out, Utils.readVarInt(in));
+	}
+
+	private static void copyString(ByteBuffer in, DataOutputStream out) throws IOException {
+		int len = Utils.readVarInt(in);
+		if (len < 0 || in.remaining() < len) throw new IllegalArgumentException("truncated metadata string");
+		writeVarIntOut(out, len);
+		copyRaw(in, out, len);
+	}
+
+	private static void writeItemForProtocol(DataOutputStream out, ByteBuffer in, int sourceProtocol,
+			int targetProtocol) throws IOException {
+		ItemStackData item = ItemStackData.read(in, sourceProtocol);
+		ByteBuffer tmp = ByteBuffer.allocate(1 << 20);
+		ItemStackData.write(tmp, item, targetProtocol);
+		out.write(tmp.array(), 0, tmp.position());
+	}
+
+	/**
+	 * Re-encodes 1.9+ SyncedData metadata entries across versions: maps serializer ids when the
+	 * OPTIONAL_TEXT / PARTICLE id shift differs (protocol 352 boundary), and re-encodes embedded
+	 * ItemStacks (DataSerializer ITEM_STACK and item particle options) when the item wire format
+	 * differs. All other serializer payloads are copied verbatim. Returns null if the metadata
+	 * cannot be parsed safely (caller then keeps the original bytes).
+	 */
+	private static byte[] convertModernMetadata(byte[] metadata, int sourceProtocol, int targetProtocol,
+			boolean mapContentIds) {
+		try {
+			ByteBuffer in = ByteBuffer.wrap(metadata);
+			ByteArrayOutputStream bos = new ByteArrayOutputStream(metadata.length + 32);
+			DataOutputStream out = new DataOutputStream(bos);
+			boolean sourceShifted = sourceProtocol >= 352;
+			boolean targetShifted = targetProtocol >= 352;
+			while (in.hasRemaining()) {
+				int id = in.get() & 0xFF;
+				if (id == 255) {
+					out.writeByte(255);
+					return bos.toByteArray();
+				}
+				if (!in.hasRemaining()) return null;
+				int rawSer = Utils.readVarInt(in);
+				int role = canonicalSerializerRole(rawSer, sourceShifted);
+				int outSer = encodeSerializerRole(role, targetShifted);
+				if (role < 0 || outSer < 0) return null;
+				out.writeByte(id);
+				writeVarIntOut(out, outSer);
+				switch (role) {
+				case 0: copyRaw(in, out, 1); break; // BYTE
+				case 1: copyVarInt(in, out); break; // INTEGER
+				case 2: copyRaw(in, out, 4); break; // FLOAT
+				case 3: case 4: copyString(in, out); break; // STRING / TEXT
+				case 5: { // OPTIONAL_TEXT
+					int present = in.get() & 0xFF;
+					out.writeByte(present);
+					if (present != 0) copyString(in, out);
+					break;
+				}
+				case 6: writeItemForProtocol(out, in, sourceProtocol, targetProtocol); break; // ITEM_STACK
+				case 7: copyRaw(in, out, 1); break; // BOOLEAN
+				case 8: copyRaw(in, out, 12); break; // ROTATION (3 floats)
+				case 9: copyRaw(in, out, 8); break; // BLOCK_POS (packed long)
+				case 10: { // OPTIONAL_BLOCK_POS
+					int present = in.get() & 0xFF;
+					out.writeByte(present);
+					if (present != 0) copyRaw(in, out, 8);
+					break;
+				}
+				case 11: copyVarInt(in, out); break; // DIRECTION enum id
+				case 12: { // UUID optional
+					int present = in.get() & 0xFF;
+					out.writeByte(present);
+					if (present != 0) copyRaw(in, out, 16);
+					break;
+				}
+				case 13: copyVarInt(in, out); break; // OPTIONAL_BLOCK_STATE state id
+				case 14: { // NBT_COMPOUND: find end with parser, copy original bytes
+					int start = in.position();
+					Nbt.readWire(in, sourceProtocol);
+					int end = in.position();
+					out.write(metadata, start, end - start);
+					break;
+				}
+				case 15: { // PARTICLE options
+					int particleType = Utils.readVarInt(in);
+					writeVarIntOut(out, mapContentIds
+							? mapMetadataParticleType(sourceProtocol, targetProtocol, particleType) : particleType);
+					if (particleType == 3 || particleType == 20) {
+						copyVarInt(in, out); // block / falling_dust state id
+					} else if (particleType == 11) {
+						copyRaw(in, out, 16); // dust RGBA floats
+					} else if (particleType == 27) {
+						writeItemForProtocol(out, in, sourceProtocol, targetProtocol); // item particle
+					}
+					break;
+				}
+				default: return null;
+				}
+			}
+			return null; // no 0xFF terminator
+		} catch (RuntimeException | IOException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * 1.7/1.8 bulk chunk packet (worldChunks) -> one 1.9+ worldChunk packet per contained chunk.
+	 * The 1.8 bulk payload stores each full chunk's 1.8 section bytes (8192 block states + 2048
+	 * block light + optional 2048 sky light + 256 biome bytes per chunk) back-to-back; each
+	 * slice is handed to the normal single-chunk translation (which converts the payload to the
+	 * 1.9+ paletted format) and the resulting extra packets are attached as followUps.
+	 */
+	private ParsedPacket translateWorldChunksBulk(ParsedPacket source, Versions srcVer, Versions dstVer,
+			String state, String flow) {
+		return translateWorldChunksBulkImpl(source, srcVer, dstVer, state, flow);
+	}
+
+	private ParsedPacket translateWorldChunksBulkImpl(ParsedPacket source, Versions srcVer, Versions dstVer,
+			String state, String flow) {
+		try {
+			if (source.values == null || source.values.size() < 4) return null;
+			Packet targetSingle = dstVer.getPacket(PacketType.worldChunk, state, flow);
+			if (targetSingle == null) return null;
+			if (srcVer.protocolNumber >= 4 && srcVer.protocolNumber <= 17) {
+				return translate17BulkChunks(source, srcVer, dstVer, state, flow, targetSingle);
+			}
+			int idx = 0;
+			int light = ((Number) source.values.get(idx++)).intValue();
+			int count = ((Number) source.values.get(idx++)).intValue();
+			if (count < 0 || count > 65536) return null;
+			int[][] meta = new int[count][3];
+			for (int i = 0; i < count; i++) {
+				if (idx + 2 >= source.values.size()) return null;
+				meta[i][0] = ((Number) source.values.get(idx++)).intValue();
+				meta[i][1] = ((Number) source.values.get(idx++)).intValue();
+				meta[i][2] = ((Number) source.values.get(idx++)).intValue() & 0xFFFF;
+			}
+			if (idx >= source.values.size() || !(source.values.get(idx) instanceof byte[])) return null;
+			byte[] all = (byte[]) source.values.get(idx);
+			Packet singleSrc = srcVer.getPacket(PacketType.worldChunk, state, flow);
+			if (singleSrc == null) return null;
+			boolean sky = light != 0;
+			int off = 0;
+			ParsedPacket first = null;
+			List<ParsedPacket> extras = new ArrayList<ParsedPacket>();
+			for (int i = 0; i < count; i++) {
+				int sections = meta[i][2];
+				int perChunk = Integer.bitCount(sections) * (8192 + 2048 + (sky ? 2048 : 0)) + 256;
+				if (perChunk < 256 || off + perChunk > all.length) return null;
+				byte[] chunkData = Arrays.copyOfRange(all, off, off + perChunk);
+				off += perChunk;
+				ParsedPacket fake = new ParsedPacket();
+				fake.packet = singleSrc;
+				fake.values = new ArrayList<Object>(Arrays.<Object>asList(
+						Integer.valueOf(meta[i][0]), Integer.valueOf(meta[i][1]), Byte.valueOf((byte) 1),
+						Short.valueOf((short) sections), chunkData));
+				ParsedPacket out = translate(fake, srcVer, dstVer, state, flow);
+				if (out == null) continue;
+				if (first == null) first = out;
+				else extras.add(out);
+			}
+			if (first == null) return null;
+			if (!extras.isEmpty()) first.followUps = extras;
+			return first;
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** Inflates a raw zlib stream to exactly {@code expectedLength} bytes. */
+	private static byte[] inflateZlib(byte[] compressed, int expectedLength) {
+		if (compressed == null || expectedLength < 0) return null;
+		byte[] out = new byte[expectedLength];
+		Inflater inflater = new Inflater();
+		int total = 0;
+		try {
+			inflater.setInput(compressed);
+			while (total < expectedLength) {
+				int n = inflater.inflate(out, total, expectedLength - total);
+				if (n == 0) {
+					if (inflater.finished() || inflater.needsInput() || inflater.needsDictionary()) break;
+				}
+				total += n;
+			}
+		} catch (DataFormatException e) {
+			return null;
+		} finally {
+			inflater.end();
+		}
+		if (total < expectedLength) return null;
+		return out;
+	}
+
+	private static int nibbleAt(byte[] data, int offset, int index) {
+		int b = data[offset + (index >> 1)] & 0xFF;
+		return (index & 1) == 0 ? (b & 0xF) : ((b >> 4) & 0xF);
+	}
+
+	/** Inflated byte length of one 1.7 chunk's grouped section payload. */
+	private static int size17Chunk(int lowMask, int upperMask, boolean light, boolean full) {
+		int lc = Integer.bitCount(lowMask);
+		int uc = Integer.bitCount(upperMask);
+		return lc * (4096 + 2048 + 2048) + (light ? lc * 2048 : 0) + uc * 2048 + (full ? 256 : 0);
+	}
+
+	/**
+	 * Converts one 1.7 inflated chunk payload (grouped lower block ids, metadata, block light,
+	 * optional sky light, optional upper id nibbles, biomes) into the 1.8 chunk data layout
+	 * expected by convertModernChunkDataTo19 (grouped 16-bit little-endian block states, block
+	 * light, optional sky light, biomes). Block ids/metadata are combined into (id<<4)|meta.
+	 */
+	private static byte[] convert17ChunkTo18(byte[] inflated, int offset, int lowMask, int upperMask,
+			boolean light, boolean full) {
+		int lc = Integer.bitCount(lowMask);
+		int uc = Integer.bitCount(upperMask);
+		int lowerBase = offset;
+		int metaBase = lowerBase + lc * 4096;
+		int blockLightBase = metaBase + lc * 2048;
+		int skyLightBase = blockLightBase + lc * 2048;
+		int upperBase = skyLightBase + (light ? lc * 2048 : 0);
+		int biomeBase = upperBase + uc * 2048;
+		int end = biomeBase + (full ? 256 : 0);
+		if (inflated == null || end > inflated.length) return null;
+		ByteArrayOutputStream out = new ByteArrayOutputStream(lc * 8192 + lc * 2048 + (light ? lc * 2048 : 0) + (full ? 256 : 0));
+		int sectionIndex = 0;
+		int upperIndex = 0;
+		byte[] states = new byte[8192];
+		for (int section = 0; section < 16; section++) {
+			if ((lowMask & (1 << section)) == 0) continue;
+			int lowOff = lowerBase + sectionIndex * 4096;
+			int metaOff = metaBase + sectionIndex * 2048;
+			boolean hasUpper = (upperMask & (1 << section)) != 0;
+			int upOff = hasUpper ? upperBase + upperIndex * 2048 : -1;
+			if (hasUpper) upperIndex++;
+			for (int i = 0; i < 4096; i++) {
+				int id = inflated[lowOff + i] & 0xFF;
+				if (hasUpper) id |= nibbleAt(inflated, upOff, i) << 8;
+				int meta = nibbleAt(inflated, metaOff, i);
+				int state = (id << 4) | meta;
+				states[i << 1] = (byte) (state & 0xFF);
+				states[(i << 1) + 1] = (byte) ((state >> 8) & 0xFF);
+			}
+			out.write(states, 0, 8192);
+			sectionIndex++;
+		}
+		out.write(inflated, blockLightBase, lc * 2048);
+		if (light) out.write(inflated, skyLightBase, lc * 2048);
+		if (full) out.write(inflated, biomeBase, 256);
+		return out.toByteArray();
+	}
+
+	/** Builds a 1.9+ worldChunk ParsedPacket from converted 1.8-style chunk data. */
+	private ParsedPacket buildModernChunkPacket(Packet targetSingle, int chunkX, int chunkZ, int sections,
+			byte[] data18, boolean includeSkyLight, Versions targetVer) {
+		byte[] converted = convertModernChunkDataTo19(data18, sections, true, includeSkyLight,
+				targetVer.protocolNumber >= 393);
+		if (converted == null) return null;
+		Map<String, List<Object>> fields = new LinkedHashMap<String, List<Object>>();
+		addValue(fields, "chunkX", Integer.valueOf(chunkX));
+		addValue(fields, "chunkZ", Integer.valueOf(chunkZ));
+		addValue(fields, "full", Byte.valueOf((byte) 1));
+		addValue(fields, "sections", Integer.valueOf(sections));
+		addValue(fields, "dataLength", Integer.valueOf(converted.length));
+		addValue(fields, "data", converted);
+		List<Object> values = new ArrayList<Object>();
+		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+		Map<String, Integer> used = new HashMap<String, Integer>();
+		if (targetSingle.layout != null) buildLayout(targetSingle.layout, fields, overrides, values, used);
+		else buildFlat(targetSingle, fields, overrides, values, used);
+		ParsedPacket out = new ParsedPacket();
+		out.packet = targetSingle;
+		out.values = values;
+		return out;
+	}
+
+	/** Splits a 1.7 bulk worldChunks packet (zlib-compressed 1.7 chunk data) into 1.9+ worldChunk packets. */
+	private ParsedPacket translate17BulkChunks(ParsedPacket source, Versions srcVer, Versions dstVer,
+			String state, String flow, Packet targetSingle) {
+		if (source.values.size() < 4) return null;
+		int count = ((Number) source.values.get(0)).intValue();
+		int lightByte = ((Number) source.values.get(2)).intValue();
+		if (!(source.values.get(3) instanceof byte[])) return null;
+		byte[] compressed = (byte[]) source.values.get(3);
+		if (count < 0 || count > 65536 || source.values.size() < 4 + count * 4) return null;
+		boolean light = lightByte != 0;
+		int[] xs = new int[count], zs = new int[count], lows = new int[count], uppers = new int[count];
+		int total = 0;
+		for (int i = 0; i < count; i++) {
+			int base = 4 + i * 4;
+			xs[i] = ((Number) source.values.get(base)).intValue();
+			zs[i] = ((Number) source.values.get(base + 1)).intValue();
+			lows[i] = ((Number) source.values.get(base + 2)).intValue() & 0xFFFF;
+			uppers[i] = ((Number) source.values.get(base + 3)).intValue() & 0xFFFF;
+			int size = size17Chunk(lows[i], uppers[i], light, true);
+			if (size < 0 || total > Integer.MAX_VALUE - size) return null;
+			total += size;
+		}
+		byte[] inflated = inflateZlib(compressed, total);
+		if (inflated == null) return null;
+		int off = 0;
+		ParsedPacket first = null;
+		List<ParsedPacket> extras = new ArrayList<ParsedPacket>();
+		for (int i = 0; i < count; i++) {
+			int size = size17Chunk(lows[i], uppers[i], light, true);
+			byte[] data18 = convert17ChunkTo18(inflated, off, lows[i], uppers[i], light, true);
+			off += size;
+			if (data18 == null) continue;
+			ParsedPacket out = buildModernChunkPacket(targetSingle, xs[i], zs[i], lows[i], data18, light, dstVer);
+			if (out == null) continue;
+			if (first == null) first = out;
+			else extras.add(out);
+		}
+		if (first == null) return null;
+		if (!extras.isEmpty()) first.followUps = extras;
+		return first;
+	}
+
+	/** Builds a translated packet from canonical fields/overrides using the target's layout. */
+	private ParsedPacket buildTranslatedPacket(Packet targetPacket, Map<String, List<Object>> fields,
+			Map<String, Object> overrides) {
+		List<Object> values = new ArrayList<Object>();
+		Map<String, Integer> used = new HashMap<String, Integer>();
+		if (targetPacket.layout != null) buildLayout(targetPacket.layout, fields, overrides, values, used);
+		else buildFlat(targetPacket, fields, overrides, values, used);
+		ParsedPacket out = new ParsedPacket();
+		out.packet = targetPacket;
+		out.values = values;
+		try {
+			out.rawData = PacketCodec.frame(targetPacket, values, -1);
+		} catch (RuntimeException e) {
+			out.rawData = null;
+		}
+		return out;
+	}
+
+	/** Compresses bytes into a standard zlib stream (what 1.7 chunk packets carry on the wire). */
+	private static byte[] deflateZlib(byte[] raw) {
+		Deflater deflater = new Deflater();
+		try {
+			deflater.setInput(raw);
+			deflater.finish();
+			ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, raw.length / 4));
+			byte[] buf = new byte[8192];
+			while (!deflater.finished()) {
+				int n = deflater.deflate(buf);
+				if (n <= 0) break;
+				out.write(buf, 0, n);
+			}
+			return out.toByteArray();
+		} finally {
+			deflater.end();
+		}
+	}
+
+	/**
+	 * Converts a 1.8-layout chunk payload (grouped 16-bit block states, block light, optional sky
+	 * light, optional biomes) into a 1.7 inflated chunk payload (grouped lower block ids, metadata
+	 * nibbles, block light, optional sky light, optional upper-id nibbles, optional biomes).
+	 * {@code outUpperMask[0]} receives the section mask of sections that carry non-zero upper ids.
+	 */
+	private static byte[] convert18ChunkTo17(byte[] data18, int lowMask, boolean full, boolean hasSky,
+			int[] outUpperMask) {
+		int lc = Integer.bitCount(lowMask);
+		int per = 8192 + 2048 + (hasSky ? 2048 : 0);
+		if (data18 == null || data18.length != lc * per + (full ? 256 : 0)) return null;
+		int[] states = new int[lc * 4096];
+		int stateBase = 0;
+		int upperMask = 0;
+		int sectionIndex = 0;
+		for (int section = 0; section < 16; section++) {
+			if ((lowMask & (1 << section)) == 0) continue;
+			boolean upper = false;
+			for (int k = 0; k < 4096; k++) {
+				int state = (data18[stateBase + (k << 1)] & 0xFF)
+						| ((data18[stateBase + (k << 1) + 1] & 0xFF) << 8);
+				states[sectionIndex * 4096 + k] = state;
+				if ((state >> 12) != 0) upper = true;
+			}
+			if (upper) upperMask |= 1 << section;
+			stateBase += 8192;
+			sectionIndex++;
+		}
+		int blockLightBase = lc * 8192;
+		int skyLightBase = blockLightBase + lc * 2048;
+		int upperCount = Integer.bitCount(upperMask);
+		int outLen = lc * (4096 + 2048 + 2048) + (hasSky ? lc * 2048 : 0) + upperCount * 2048
+				+ (full ? 256 : 0);
+		byte[] out = new byte[outLen];
+		int pos = 0;
+		// lower 8 bits of block id (state >> 4)
+		for (int s = 0; s < lc; s++) {
+			for (int k = 0; k < 4096; k++) {
+				out[pos++] = (byte) ((states[s * 4096 + k] >> 4) & 0xFF);
+			}
+		}
+		// metadata nibbles
+		for (int s = 0; s < lc; s++) {
+			int off = pos;
+			for (int k = 0; k < 4096; k++) putNibble(out, off, k, states[s * 4096 + k] & 0xF);
+			pos += 2048;
+		}
+		// block light
+		System.arraycopy(data18, blockLightBase, out, pos, lc * 2048);
+		pos += lc * 2048;
+		if (hasSky) {
+			System.arraycopy(data18, skyLightBase, out, pos, lc * 2048);
+			pos += lc * 2048;
+		}
+		// upper id nibbles for sections flagged in upperMask
+		int sIndex = 0;
+		for (int section = 0; section < 16; section++) {
+			if ((lowMask & (1 << section)) == 0) continue;
+			if ((upperMask & (1 << section)) != 0) {
+				int off = pos;
+				for (int k = 0; k < 4096; k++) {
+					putNibble(out, off, k, (states[sIndex * 4096 + k] >> 12) & 0xF);
+				}
+				pos += 2048;
+			}
+			sIndex++;
+		}
+		if (full) {
+			System.arraycopy(data18, lc * per, out, pos, 256);
+			pos += 256;
+		}
+		if (outUpperMask != null) outUpperMask[0] = upperMask;
+		return pos == outLen ? out : null;
+	}
+
+	/** 1.7 bulk worldChunks (zlib-compressed 1.7 chunks) -> 1.8 bulk worldChunks (raw 1.8 chunks). */
+	private ParsedPacket translate17BulkTo18Bulk(ParsedPacket source, Versions dstVer, String state,
+			String flow) {
+		Packet targetBulk = dstVer.getPacket(PacketType.worldChunks, state, flow);
+		if (targetBulk == null || source.values.size() < 4) return null;
+		int count = ((Number) source.values.get(0)).intValue();
+		int lightByte = ((Number) source.values.get(2)).intValue();
+		if (!(source.values.get(3) instanceof byte[])) return null;
+		byte[] compressed = (byte[]) source.values.get(3);
+		if (count < 0 || count > 65536 || source.values.size() < 4 + count * 4) return null;
+		boolean light = lightByte != 0;
+		int[] xs = new int[count], zs = new int[count], lows = new int[count], uppers = new int[count];
+		int total = 0;
+		for (int i = 0; i < count; i++) {
+			int base = 4 + i * 4;
+			xs[i] = ((Number) source.values.get(base)).intValue();
+			zs[i] = ((Number) source.values.get(base + 1)).intValue();
+			lows[i] = ((Number) source.values.get(base + 2)).intValue() & 0xFFFF;
+			uppers[i] = ((Number) source.values.get(base + 3)).intValue() & 0xFFFF;
+			int size = size17Chunk(lows[i], uppers[i], light, true);
+			if (size < 0 || total > Integer.MAX_VALUE - size) return null;
+			total += size;
+		}
+		byte[] inflated = inflateZlib(compressed, total);
+		if (inflated == null) return null;
+		ByteArrayOutputStream data = new ByteArrayOutputStream(total);
+		int off = 0;
+		for (int i = 0; i < count; i++) {
+			int size = size17Chunk(lows[i], uppers[i], light, true);
+			byte[] data18 = convert17ChunkTo18(inflated, off, lows[i], uppers[i], light, true);
+			off += size;
+			if (data18 == null) return null;
+			data.write(data18, 0, data18.length);
+		}
+		Map<String, List<Object>> fields = new LinkedHashMap<String, List<Object>>();
+		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+		addValue(fields, "light", Byte.valueOf((byte) (light ? 1 : 0)));
+		addValue(fields, "count", Integer.valueOf(count));
+		for (int i = 0; i < count; i++) {
+			addValue(fields, "chunkX", Integer.valueOf(xs[i]));
+			addValue(fields, "chunkZ", Integer.valueOf(zs[i]));
+			addValue(fields, "sections", Short.valueOf((short) lows[i]));
+		}
+		addValue(fields, "data", data.toByteArray());
+		return buildTranslatedPacket(targetBulk, fields, overrides);
+	}
+
+	/** 1.8 bulk worldChunks (raw chunks) -> 1.7 bulk worldChunks (zlib-compressed 1.7 chunks). */
+	private ParsedPacket translate18BulkTo17Bulk(ParsedPacket source, Versions dstVer, String state,
+			String flow) {
+		Packet targetBulk = dstVer.getPacket(PacketType.worldChunks, state, flow);
+		if (targetBulk == null || source.values.size() < 4) return null;
+		int idx = 0;
+		Object lightVal = source.values.get(idx++);
+		boolean light = lightVal instanceof Boolean ? ((Boolean) lightVal).booleanValue()
+				: lightVal instanceof Number && ((Number) lightVal).intValue() != 0;
+		int count = ((Number) source.values.get(idx++)).intValue();
+		if (count < 0 || count > 65536 || source.values.size() < idx + count * 3) return null;
+		int[] xs = new int[count], zs = new int[count], masks = new int[count];
+		for (int i = 0; i < count; i++) {
+			xs[i] = ((Number) source.values.get(idx++)).intValue();
+			zs[i] = ((Number) source.values.get(idx++)).intValue();
+			masks[i] = ((Number) source.values.get(idx++)).intValue() & 0xFFFF;
+		}
+		if (idx >= source.values.size() || !(source.values.get(idx) instanceof byte[])) return null;
+		byte[] all = (byte[]) source.values.get(idx);
+		ByteArrayOutputStream raw = new ByteArrayOutputStream(all.length);
+		int[] uppers = new int[count];
+		int off = 0;
+		for (int i = 0; i < count; i++) {
+			int lc = Integer.bitCount(masks[i]);
+			int perChunk = lc * (8192 + 2048 + (light ? 2048 : 0)) + 256;
+			if (perChunk < 256 || off + perChunk > all.length) return null;
+			byte[] slice = Arrays.copyOfRange(all, off, off + perChunk);
+			off += perChunk;
+			int[] um = new int[1];
+			byte[] payload = convert18ChunkTo17(slice, masks[i], true, light, um);
+			if (payload == null) return null;
+			uppers[i] = um[0];
+			raw.write(payload, 0, payload.length);
+		}
+		byte[] compressed = deflateZlib(raw.toByteArray());
+		Map<String, List<Object>> fields = new LinkedHashMap<String, List<Object>>();
+		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+		addValue(fields, "count", Short.valueOf((short) count));
+		addValue(fields, "size", Integer.valueOf(compressed.length));
+		addValue(fields, "light", Byte.valueOf((byte) (light ? 1 : 0)));
+		addValue(fields, "data", compressed);
+		for (int i = 0; i < count; i++) {
+			addValue(fields, "chunkX", Integer.valueOf(xs[i]));
+			addValue(fields, "chunkZ", Integer.valueOf(zs[i]));
+			addValue(fields, "sectionsWithData", Short.valueOf((short) masks[i]));
+			addValue(fields, "sectionsWithBlockIdsUpper", Short.valueOf((short) uppers[i]));
+		}
+		return buildTranslatedPacket(targetBulk, fields, overrides);
+	}
+
+	/**
+	 * Decodes a 1.9-1.13.2 paletted chunk payload into the 1.8 layout (grouped 16-bit block
+	 * states, block light, optional sky light, optional biomes) so legacy 1.7/1.8 clients can
+	 * consume chunks from modern servers. Block state ids are kept numeric (direct mode does
+	 * not remap content ids).
+	 */
+	private static byte[] convertModernChunk19To18(byte[] data, int sectionsMask, boolean full,
+			boolean hasSky, boolean intBiomes) {
+		if (data == null) return null;
+		try {
+			ByteBuffer in = ByteBuffer.wrap(data);
+			int lc = Integer.bitCount(sectionsMask & 0xFFFF);
+			int per = 8192 + 2048 + (hasSky ? 2048 : 0);
+			byte[] out = new byte[lc * per + (full ? 256 : 0)];
+			int lightBase = lc * 8192;
+			int skyBase = lightBase + lc * 2048;
+			int sectionIndex = 0;
+			for (int section = 0; section < 16; section++) {
+				if ((sectionsMask & (1 << section)) == 0) continue;
+				int bits = in.get() & 0xFF;
+				int[] palette = null;
+				int paletteSize = 0;
+				if (bits <= 8) {
+					paletteSize = Utils.readVarInt(in);
+					if (paletteSize < 0 || paletteSize > 4096) return null;
+					palette = new int[paletteSize];
+					for (int k = 0; k < paletteSize; k++) palette[k] = Utils.readVarInt(in);
+				}
+				int longCount = Utils.readVarInt(in);
+				int expected = bits <= 8 ? (bits == 0 ? 0 : 64 * bits) : 64 * bits;
+				if (longCount < 0 || longCount != expected || in.remaining() < longCount * 8) return null;
+				long[] storage = new long[longCount];
+				for (int k = 0; k < longCount; k++) storage[k] = in.getLong();
+				int stateBase = sectionIndex * 8192;
+				if (bits == 0) {
+					int state = paletteSize > 0 ? palette[0] : 0;
+					for (int k = 0; k < 4096; k++) {
+						out[stateBase + (k << 1)] = (byte) (state & 0xFF);
+						out[stateBase + (k << 1) + 1] = (byte) ((state >> 8) & 0xFF);
+					}
+				} else {
+					boolean global = bits >= 9;
+					long mask = (1L << bits) - 1L;
+					for (int k = 0; k < 4096; k++) {
+						int val = bitStorageGet(storage, bits, mask, k);
+						int state = global ? val : (val < paletteSize ? palette[val] : 0);
+						// Direct mode leaves content ids untouched; the layout carrier is 16-bit.
+						state &= 0xFFFF;
+						out[stateBase + (k << 1)] = (byte) (state & 0xFF);
+						out[stateBase + (k << 1) + 1] = (byte) ((state >> 8) & 0xFF);
+					}
+				}
+				if (in.remaining() < 2048 + (hasSky ? 2048 : 0)) return null;
+				in.get(out, lightBase + sectionIndex * 2048, 2048);
+				if (hasSky) in.get(out, skyBase + sectionIndex * 2048, 2048);
+				sectionIndex++;
+			}
+			if (full) {
+				int biomeOff = lc * per;
+				if (intBiomes) {
+					if (in.remaining() < 1024) return null;
+					for (int i = 0; i < 256; i++) out[biomeOff + i] = (byte) (in.getInt() & 0xFF);
+				} else {
+					if (in.remaining() < 256) return null;
+					in.get(out, biomeOff, 256);
+				}
+			}
+			return out;
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** Known legacy (pre-1.13) plugin channel -> 1.13+ Identifier equivalents. */
+	private static final String[][] LEGACY_PLUGIN_CHANNELS = {
+			{ "MC|Brand", "minecraft:brand" },
+			{ "MC|TrList", "minecraft:trader_list" },
+			{ "MC|BOpen", "minecraft:book_open" },
+	};
+
+	/**
+	 * Maps the option-bearing particle registry ids across the 1.14 particle additions:
+	 * 1.13 and older: block=3, dust=11, falling_dust=20, item=27;
+	 * 1.14+: block=3, dust=14, falling_dust=23, item=32.
+	 */
+	private static int mapMetadataParticleType(int sourceProtocol, int targetProtocol, int particleType) {
+		boolean sourceOld = sourceProtocol < 477;
+		boolean targetOld = targetProtocol < 477;
+		if (sourceOld == targetOld) return particleType;
+		if (sourceOld) {
+			if (particleType == 11) return 14;
+			if (particleType == 20) return 23;
+			if (particleType == 27) return 32;
+		} else {
+			if (particleType == 14) return 11;
+			if (particleType == 23) return 20;
+			if (particleType == 32) return 27;
+		}
+		return particleType;
+	}
+
+	/**
+	 * Maps a plugin-message channel between the legacy free-form string form and the 1.13+
+	 * Identifier form. Returns the original channel when no conversion is needed.
+	 */
+	private static String mapPluginChannel(String channel, boolean toIdentifier) {
+		if (channel == null) return null;
+		if (toIdentifier) {
+			for (String[] pair : LEGACY_PLUGIN_CHANNELS) {
+				if (pair[0].equalsIgnoreCase(channel)) return pair[1];
+			}
+			if (isValidIdentifier(channel)) return channel;
+			// Unknown legacy plugin channel: sanitize to a valid minecraft: path so the 1.13+
+			// Identifier parser does not reject the packet outright.
+			String base = channel.regionMatches(true, 0, "MC|", 0, 3) ? channel.substring(3) : channel;
+			StringBuilder sb = new StringBuilder(base.length() + 1);
+			for (int i = 0; i < base.length(); i++) {
+				char c = Character.toLowerCase(base.charAt(i));
+				boolean ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+						|| c == '/' || c == '.' || c == '_' || c == '-';
+				sb.append(ok ? c : '_');
+			}
+			if (sb.length() == 0) sb.append("unknown");
+			return "minecraft:" + sb;
+		}
+		for (String[] pair : LEGACY_PLUGIN_CHANNELS) {
+			if (pair[1].equalsIgnoreCase(channel)) return pair[0];
+		}
+		return channel;
+	}
+
+	private static boolean isValidIdentifier(String s) {
+		int colon = s.indexOf(':');
+		if (colon <= 0 || colon == s.length() - 1 || s.indexOf(':', colon + 1) >= 0) return false;
+		for (int i = 0; i < s.length(); i++) {
+			if (i == colon) continue;
+			char c = s.charAt(i);
+			boolean ns = i < colon
+					? ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')
+					: ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '/' || c == '.' || c == '_' || c == '-');
+			if (!ns) return false;
+		}
+		return true;
+	}
+
+	/** 18w01a..1.13-pre3 full chunk data (trailing 256 byte biomes) -> 1.13-pre4+ (trailing 256 int biomes). */
+	private static byte[] convertModernByteBiomesToInts(byte[] data, boolean full) {
+		if (!full || data == null || data.length < 256) return data;
+		int biomeStart = data.length - 256;
+		byte[] out = new byte[data.length + 768];
+		System.arraycopy(data, 0, out, 0, biomeStart);
+		int p = biomeStart;
+		for (int i = 0; i < 256; i++) {
+			int b = data[biomeStart + i] & 0xFF;
+			out[p++] = (byte) (b >>> 24);
+			out[p++] = (byte) (b >>> 16);
+			out[p++] = (byte) (b >>> 8);
+			out[p++] = (byte) b;
+		}
+		return out;
+	}
+
+	/**
+	 * Converts an 18w01a..1.13.2 paletted chunk data blob into the 1.14+ chunk data format:
+	 * each present section becomes [short nonAirBlockCount, paletted container bytes]
+	 * (payload/light arrays removed) and the full-chunk biome tail becomes 256 big-endian ints.
+	 * Parses the paletted container prefix only to locate the light arrays and to count non-air
+	 * blocks for the new section header; block-state ids/content are left untouched.
+	 */
+	private static byte[] convertModernChunkTo114(byte[] data, int sectionsMask, boolean full,
+			boolean includeSkyLight, boolean intBiomes) {
+		try {
+			ByteBuffer in = ByteBuffer.wrap(data);
+			ByteArrayOutputStream out = new ByteArrayOutputStream(data.length + 6144);
+			for (int section = 0; section < 16; section++) {
+				if ((sectionsMask & (1 << section)) == 0) continue;
+				int start = in.position();
+				int bits = in.get() & 0xFF;
+				int[] palette = null;
+				int paletteSize = 0;
+				if (bits <= 8) {
+					paletteSize = Utils.readVarInt(in);
+					if (paletteSize < 0 || paletteSize > 4096) return null;
+					palette = new int[paletteSize];
+					for (int k = 0; k < paletteSize; k++) palette[k] = Utils.readVarInt(in);
+				}
+				int longCount = Utils.readVarInt(in);
+				int expectedLongs = bits == 0 ? 0 : 64 * bits;
+				if (longCount != expectedLongs || in.remaining() < longCount * 8) return null;
+				long[] storage = new long[longCount];
+				for (int k = 0; k < longCount; k++) storage[k] = in.getLong();
+				int end = in.position();
+				int nonAir = 0;
+				if (bits > 0) {
+					boolean global = bits >= 9;
+					long mask = (1L << bits) - 1L;
+					for (int idx = 0; idx < 4096; idx++) {
+						int val = bitStorageGet(storage, bits, mask, idx);
+						int state = global ? val : (val < paletteSize ? palette[val] : 0);
+						if (state != 0) nonAir++;
+					}
+				}
+				out.write((nonAir >>> 8) & 0xFF);
+				out.write(nonAir & 0xFF);
+				out.write(data, start, end - start);
+				in.position(end + 2048); // block light nibble array
+				if (includeSkyLight) in.position(in.position() + 2048); // sky light nibble array
+			}
+			if (full) {
+				byte[] biomes = new byte[1024];
+				if (intBiomes) {
+					if (in.remaining() < 1024) return null;
+					in.get(biomes);
+				} else {
+					if (in.remaining() < 256) return null;
+					for (int i = 0; i < 256; i++) {
+						biomes[i * 4] = 0;
+						biomes[i * 4 + 1] = 0;
+						biomes[i * 4 + 2] = 0;
+						biomes[i * 4 + 3] = in.get();
+					}
+				}
+				out.write(biomes, 0, biomes.length);
+			}
+			return out.toByteArray();
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** Reads entry {@code index} from a {@code BitStorage} packed long array (same layout as BitStorage.get). */
+	private static int bitStorageGet(long[] data, int bits, long mask, int index) {
+		int bitIndex = index * bits;
+		int startLong = bitIndex >> 6;
+		int endLong = (index + 1) * bits - 1 >> 6;
+		int offset = bitIndex & 63;
+		if (startLong == endLong) return (int) (data[startLong] >>> offset & mask);
+		int shift = 64 - offset;
+		return (int) ((data[startLong] >>> offset | data[endLong] << shift) & mask);
+	}
+
 	private static void writeVarIntOut(DataOutputStream out, int value) throws IOException {
 		while ((value & ~0x7F) != 0) {
 			out.writeByte((value & 0x7F) | 0x80);
@@ -505,7 +1362,38 @@ public class Proxy {
 	 * re-encoded into 1.8 SyncedData (the 1.8 client deserializes slots by entity class), so it
 	 * applies in direct mode too; direct mode still leaves block/item/entity content ids alone.
 	 */
+	/**
+	 * True for the 1.9-style SyncedData metadata wire format. 1.9 through 1.13.2 keep the same
+	 * [byte slot, VarInt serializer, value ... 0xFF] layout. 1.12.2 appends NBT_COMPOUND as
+	 * serializer 13; 18w01a (protocol 352) inserts OPTIONAL_TEXT_SERIALIZER at serializer 5,
+	 * shifting serializer ids >= 5 by +1 (ITEM_STACK 6, BOOLEAN 7, ROTATION 8, BLOCK_POS 9,
+	 * OPTIONAL_BLOCK_POS 10, DIRECTION 11, UUID 12, OPTIONAL_BLOCK_STATE 13, NBT_COMPOUND 14).
+	 * 1.14+ changes the format again and is outside this range.
+	 */
+	private static boolean usesModernMetadata19(Versions ver) {
+		if (ver == null) return false;
+		int p = ver.protocolNumber;
+		return p >= 107 && p <= 404;
+	}
+
+	/** True for the paletted chunk section payload (1.9 through 1.13.2 share this format; 1.13 biomes are ints). */
+	private static boolean usesPalettedChunk19(Versions ver) {
+		return usesModernMetadata19(ver);
+	}
+
 	private byte[] encodeModernMetadata(Object[] entries, int entityKind, Versions targetVer) {
+		// 1.9+ replaced the 1.8 SyncedData entry layout (type<<5|id, 0x7F terminator, fixed
+		// short/int fields) with [byte id, serializer id, serializer value] ... 0xFF and a
+		// completely different slot-id layout per entity class. 1.10.2 adds Entity id 5
+		// (NO_GRAVITY), shifting all LivingEntity-and-below attribute ids by +1.
+		if (usesModernMetadata19(targetVer)) {
+			// 1.10+ added Entity id 5 (NO_GRAVITY), shifting LivingEntity-and-below ids by +1.
+			int slotShift = targetVer.protocolNumber >= 210 ? 1 : 0;
+			// 18w01a (protocol 352) inserted OPTIONAL_TEXT_SERIALIZER at serializer id 5,
+			// shifting all later ids; 1.12.2/17w50a still have the unshifted ids.
+			int serializerShift = targetVer.protocolNumber >= 352 ? 1 : 0;
+			return encodeModernMetadata19(entries, entityKind, slotShift, serializerShift);
+		}
 		// DataWatcher slot/id/type layout differs between legacy and 1.8; normalize whenever the
 		// target uses the modern 1.8 metadata schema (without this, e.g. a 12w07b chicken's id 12
 		// Int or mob id 8 Int is read as a Byte by the 1.8 client and crashes its entity tick).
@@ -606,6 +1494,122 @@ public class Proxy {
 		return bytes.toByteArray();
 	}
 
+	/**
+	 * Encodes legacy DataWatcher entries into the 1.9-1.9.4 SyncedData layout:
+	 * [byte id, byte serializer-id, value] ... 0xFF. Serializer ids: 0 Byte, 1 VarInt Int,
+	 * 2 Float, 3 String, 4 Text, 5 Slot, 6 Boolean, 7 Rotation(3 floats), 8 BlockPos long,
+	 * 9 Optional BlockPos, 10 Direction, 11 Optional UUID, 12 Optional BlockState (VarInt).
+	 */
+	private byte[] encodeModernMetadata19(Object[] entries, int entityKind, int slotShift, int serializerShift) {
+		Map<Integer, Object[]> byId = new LinkedHashMap<Integer, Object[]>();
+		if (entries != null) {
+			for (Object o : entries) {
+				if (!(o instanceof Object[]) || ((Object[]) o).length < 3) continue;
+				Object[] e = (Object[]) o;
+				byId.put(Integer.valueOf(((Number) e[1]).intValue()), new Object[] { e[2], Integer.valueOf(((Number) e[0]).intValue()) });
+			}
+		}
+		boolean livingKind = entityKind == -1 || (entityKind >= 48 && entityKind <= 63)
+				|| (entityKind >= 90 && entityKind <= 99) || entityKind == 120;
+		boolean passiveKind = entityKind == 90 || entityKind == 91 || entityKind == 92 || entityKind == 93
+				|| entityKind == 95 || entityKind == 96 || entityKind == 98 || entityKind == 120;
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try {
+			DataOutputStream out = new DataOutputStream(bytes);
+			Object[] e;
+			if ((e = byId.get(Integer.valueOf(0))) != null) {
+				out.writeByte(0); out.writeByte(0); out.writeByte(((Number) e[0]).byteValue());
+			}
+			if ((e = byId.get(Integer.valueOf(1))) != null) {
+				out.writeByte(1); out.writeByte(1); writeVarIntOut(out, ((Number) e[0]).intValue());
+			}
+			if (livingKind && (e = byId.get(Integer.valueOf(8))) != null) {
+				// 12w07b MobEntity id8 status-effect color Int -> Living EFFECT_PARTICLES_COLOR(Integer).
+				out.writeByte(7 + slotShift); out.writeByte(1); writeVarIntOut(out, ((Number) e[0]).intValue());
+			}
+			if (passiveKind && (e = byId.get(Integer.valueOf(12))) != null) {
+				// 12w07b PassiveEntity id12 age Int -> CHILD Boolean.
+				out.writeByte(11 + slotShift); out.writeByte(6 + serializerShift); out.writeByte(((Number) e[0]).intValue() < 0 ? 1 : 0);
+			}
+			switch (entityKind) {
+			case 120: // Villager: profession Int -> VILLAGER_DATA Integer
+				if ((e = byId.get(Integer.valueOf(16))) != null) { out.writeByte(12 + slotShift); out.writeByte(1); writeVarIntOut(out, ((Number) e[0]).intValue()); }
+				break;
+			case 90: // Pig: saddle Byte -> SADDLED Boolean
+				if ((e = byId.get(Integer.valueOf(16))) != null) { out.writeByte(12 + slotShift); out.writeByte(6 + serializerShift); out.writeByte(((Number) e[0]).intValue() != 0 ? 1 : 0); }
+				break;
+			case 91: // Sheep: color/sheared Byte -> COLOR Byte
+				if ((e = byId.get(Integer.valueOf(16))) != null) { out.writeByte(12 + slotShift); out.writeByte(0); out.writeByte(((Number) e[0]).byteValue()); }
+				break;
+			case 58: { // Enderman: id16 block id + id17 metadata -> CARRIED_BLOCK Optional BlockState
+				Object[] bid = byId.get(Integer.valueOf(16));
+				Object[] bmeta = byId.get(Integer.valueOf(17));
+				if (bid != null || bmeta != null) {
+					int id = bid == null ? 0 : ((Number) bid[0]).intValue() & 0xFF;
+					int meta = bmeta == null ? 0 : ((Number) bmeta[0]).intValue() & 0xF;
+					int state = id == 0 ? 0 : ((id << 4) | meta);
+					out.writeByte(11 + slotShift); out.writeByte(12 + serializerShift); writeVarIntOut(out, state);
+				}
+				break;
+			}
+			case 50: // Creeper: fuse Byte -> FUSE_SPEED Integer; powered Byte -> CHARGED Boolean
+				if ((e = byId.get(Integer.valueOf(16))) != null) { out.writeByte(11 + slotShift); out.writeByte(1); writeVarIntOut(out, ((Number) e[0]).intValue()); }
+				if ((e = byId.get(Integer.valueOf(17))) != null) { out.writeByte(12 + slotShift); out.writeByte(6 + serializerShift); out.writeByte(((Number) e[0]).intValue() != 0 ? 1 : 0); }
+				break;
+			case 56: // Ghast: charging Byte -> CHARGING Boolean
+				if ((e = byId.get(Integer.valueOf(16))) != null) { out.writeByte(11 + slotShift); out.writeByte(6 + serializerShift); out.writeByte(((Number) e[0]).intValue() != 0 ? 1 : 0); }
+				break;
+			case 61: // Blaze: flags Byte -> BLAZE_FLAGS Byte
+				if ((e = byId.get(Integer.valueOf(16))) != null) { out.writeByte(11 + slotShift); out.writeByte(0); out.writeByte(((Number) e[0]).byteValue()); }
+				break;
+			case 55: case 62: // Slime / MagmaCube: size Byte -> SIZE Integer
+				if ((e = byId.get(Integer.valueOf(16))) != null) { out.writeByte(11 + slotShift); out.writeByte(1); writeVarIntOut(out, ((Number) e[0]).intValue()); }
+				break;
+			case 52: case 59: // Spider / CaveSpider: flags Byte -> SPIDER_FLAGS Byte
+				if ((e = byId.get(Integer.valueOf(16))) != null) { out.writeByte(11 + slotShift); out.writeByte(0); out.writeByte(((Number) e[0]).byteValue()); }
+				break;
+			case 95: case 98: { // Tameable (wolf/ocelot): flags Byte -> TAMEABLE_FLAGS; owner String -> OWNER_UUID
+				if ((e = byId.get(Integer.valueOf(16))) != null) { out.writeByte(12 + slotShift); out.writeByte(0); out.writeByte(((Number) e[0]).byteValue()); }
+				if ((e = byId.get(Integer.valueOf(17))) != null) {
+					String owner = String.valueOf(e[0]);
+					out.writeByte(13 + slotShift); out.writeByte(11 + serializerShift);
+					if (owner.isEmpty()) {
+						out.writeByte(0);
+					} else {
+						java.util.UUID uuid = java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + owner)
+								.getBytes(StandardCharsets.UTF_8));
+						out.writeByte(1);
+						out.writeLong(uuid.getMostSignificantBits());
+						out.writeLong(uuid.getLeastSignificantBits());
+					}
+				}
+				if (entityKind == 95 && (e = byId.get(Integer.valueOf(18))) != null) {
+					out.writeByte(14 + slotShift); out.writeByte(2); out.writeFloat(((Number) e[0]).floatValue());
+				} else if (entityKind == 98 && (e = byId.get(Integer.valueOf(18))) != null) {
+					out.writeByte(14 + slotShift); out.writeByte(1); writeVarIntOut(out, ((Number) e[0]).intValue());
+				}
+				break;
+			}
+			case 41: // Boat: id17 ticks, id18 side, id19 damage
+			case 40: // Minecart: same ids
+				if ((e = byId.get(Integer.valueOf(17))) != null) { out.writeByte(5 + slotShift); out.writeByte(1); writeVarIntOut(out, ((Number) e[0]).intValue()); }
+				if ((e = byId.get(Integer.valueOf(18))) != null) { out.writeByte(6 + slotShift); out.writeByte(1); writeVarIntOut(out, ((Number) e[0]).intValue()); }
+				if ((e = byId.get(Integer.valueOf(19))) != null) { out.writeByte(7 + slotShift); out.writeByte(2); out.writeFloat(((Number) e[0]).floatValue()); }
+				break;
+			case -1: // Player: id16 skin/model flags Byte -> MODEL_PARTS Byte
+				if ((e = byId.get(Integer.valueOf(16))) != null) { out.writeByte(12 + slotShift); out.writeByte(0); out.writeByte(((Number) e[0]).byteValue()); }
+				break;
+			default:
+				break;
+			}
+			out.writeByte(0xFF);
+			out.flush();
+		} catch (IOException ex) {
+			return new byte[] { (byte) 0xFF };
+		}
+		return bytes.toByteArray();
+	}
+
 	/** Escapes a plain string for embedding in a JSON string literal. */
 	private static String escapeJson(String s) {
 		if (s == null) return "";
@@ -665,13 +1669,32 @@ public class Proxy {
 		return out;
 	}
 
-	/** True for the 1.8 single-chunk packet shape [chunkX, chunkZ, full, short sections, byte[] data]. */
+	/** True for the 1.8-1.8.9 single-chunk packet shape [chunkX, chunkZ, full, short sections, byte[] data]. */
 	private static boolean is18ChunkTarget(Packet packet) {
-		if (packet == null || packet.argsDesc == null) return false;
+		if (packet == null || packet.layout != null || packet.argsDesc == null) return false;
 		int si = packet.argsDesc.indexOf("sections");
 		int di = packet.argsDesc.indexOf("data");
 		if (si < 0 || di < 0 || si >= packet.args.size() || di >= packet.args.size()) return false;
 		return packet.args.get(si) == Short.TYPE && packet.args.get(di) == byte[].class;
+	}
+
+	/** True for packets whose target x/y/z fields are modern world-unit doubles. */
+	private static boolean hasDoubleXYZ(Packet packet) {
+		if (packet == null || packet.layout != null || packet.argsDesc == null) return false;
+		int ix = packet.argsDesc.indexOf("x");
+		int iy = packet.argsDesc.indexOf("y");
+		int iz = packet.argsDesc.indexOf("z");
+		return ix >= 0 && iy >= 0 && iz >= 0 && ix < packet.args.size() && iy < packet.args.size()
+				&& iz < packet.args.size() && packet.args.get(ix) == Double.TYPE
+				&& packet.args.get(iy) == Double.TYPE && packet.args.get(iz) == Double.TYPE;
+	}
+
+	/** True for 1.8-1.8.9 and 1.9+ section chunk packet shapes (1.9 adds dataLength; 1.9.3 adds block entities). */
+	private static boolean isModernChunkTarget(Packet packet) {
+		if (packet == null) return false;
+		if (is18ChunkTarget(packet)) return true;
+		return hasField(packet, "chunkX") && hasField(packet, "chunkZ") && hasField(packet, "full")
+				&& hasField(packet, "sections") && hasField(packet, "dataLength") && hasField(packet, "data");
 	}
 
 	private static int nibble(byte[] data, int offset, int index) {
@@ -868,6 +1891,96 @@ public class Proxy {
 		return outPos == outLen ? out : null;
 	}
 
+	/**
+	 * Re-encodes a 1.8-layout chunk payload (all section block-state arrays, then all blocklight
+	 * arrays, then all skylight arrays, then biomes) into the 1.9+ paletted chunk format:
+	 * per section in mask order: [byte bitsPerBlock, palette (VarInt count + VarInt state ids),
+	 * VarInt longCount + big-endian packed longs], blockLight 2048 bytes, optional skyLight 2048;
+	 * then biomes 256 bytes on full chunks. State ids are the same blockId<<4|meta values the
+	 * legacy chunk carried (1.9's Block.STATE_REGISTRY uses that numbering).
+	 */
+	private static byte[] convertModernChunkDataTo19(byte[] data18, int lowMask, boolean full,
+			boolean includeSkyLight, boolean intBiomes) {
+		if (data18 == null) return null;
+		int lc = Integer.bitCount(lowMask);
+		int perSection = 8192 + 2048 + (includeSkyLight ? 2048 : 0);
+		if (data18.length != lc * perSection + (full ? 256 : 0)) return null;
+		int blockLightBase = lc * 8192;
+		int skyLightBase = blockLightBase + lc * 2048;
+		ByteArrayOutputStream out = new ByteArrayOutputStream(lc * 4096 + (full ? 256 : 0));
+		try {
+			DataOutputStream dos = new DataOutputStream(out);
+			int sectionIndex = 0;
+			for (int section = 0; section < 16; section++) {
+				if ((lowMask & (1 << section)) == 0) continue;
+				int stateBase = sectionIndex * 8192;
+				int[] states = new int[4096];
+				LinkedHashMap<Integer, Integer> paletteMap = new LinkedHashMap<Integer, Integer>();
+				int[] values = new int[4096];
+				for (int k = 0; k < 4096; k++) {
+					int state = (data18[stateBase + (k << 1)] & 0xFF)
+							| ((data18[stateBase + (k << 1) + 1] & 0xFF) << 8);
+					states[k] = state;
+					Integer idx = paletteMap.get(Integer.valueOf(state));
+					if (idx == null) {
+						idx = Integer.valueOf(paletteMap.size());
+						paletteMap.put(Integer.valueOf(state), idx);
+					}
+					values[k] = idx.intValue();
+				}
+				int unique = paletteMap.size();
+				int bits = 4;
+				while (bits < 8 && (1 << bits) < unique) bits++;
+				if ((1 << bits) < unique) {
+					// Vanilla sections never hit >256 distinct states; keep the palette 8-bit
+					// safe form rather than emitting a mismatched global-palette long array.
+					bits = 8;
+				}
+				dos.writeByte(bits);
+				writeVarIntOut(dos, paletteMap.size());
+				for (Integer stateKey : paletteMap.keySet()) {
+					writeVarIntOut(dos, stateKey.intValue());
+				}
+				long mask = (1L << bits) - 1L;
+				long[] raw = new long[(4096 * bits + 63) / 64];
+				for (int index = 0; index < 4096; index++) {
+					int value = values[index] & (int) mask;
+					int bitPos = index * bits;
+					int j = bitPos >>> 6;
+					int k = ((index + 1) * bits - 1) >>> 6;
+					int l = bitPos & 63;
+					raw[j] = (raw[j] & ~(mask << l)) | (((long) value & mask) << l);
+					if (j != k) {
+						int m = 64 - l;
+						int n = bits - m;
+						raw[k] = (raw[k] >>> n << n) | (((long) value & mask) >>> m);
+					}
+				}
+				writeVarIntOut(dos, raw.length);
+				for (long v : raw) dos.writeLong(v);
+				dos.write(data18, blockLightBase + sectionIndex * 2048, 2048);
+				if (includeSkyLight) {
+					dos.write(data18, skyLightBase + sectionIndex * 2048, 2048);
+				}
+				sectionIndex++;
+			}
+			if (full) {
+				int biomeOff = lc * perSection;
+				if (intBiomes) {
+					for (int i = 0; i < 256; i++) {
+						dos.writeInt(data18[biomeOff + i] & 0xFF);
+					}
+				} else {
+					dos.write(data18, biomeOff, 256);
+				}
+			}
+			dos.flush();
+		} catch (IOException e) {
+			return null;
+		}
+		return out.toByteArray();
+	}
+
 	/** Resolves the target packet for a semantic type in a state/direction. */
 	protected Packet findTarget(Versions targetVer, Packet sourcePacket, String state, String flow) {
 		// 1.7+ calls the clientbound position+look packet "playerMove" (it has coordinates),
@@ -882,6 +1995,15 @@ public class Proxy {
 				&& PacketCodec.isModernVersion(targetVer)) {
 			Packet posLook = targetVer.getPacket(PacketType.playerMove, state, flow);
 			if (posLook != null && hasField(posLook, "x")) return posLook;
+		}
+		// 1.9+ clients acknowledge a teleport with a C2S acceptTeleport (VarInt id) instead of
+		// echoing a position packet. Legacy servers require a position+look packet whose x/z and
+		// minY (feet) match the teleport target before they set teleported=true and tick chunks.
+		if (Packet.SERVERBOUND.equals(flow) && sourcePacket.packetType == PacketType.acceptTeleport
+				&& !PacketCodec.isModernVersion(targetVer)) {
+			Packet ack = targetVer.getPacket(PacketType.playerMovePositionAndAngles, state, flow);
+			if (ack == null) ack = targetVer.getPacket(PacketType.playerMovePosition, state, flow);
+			if (ack != null) return ack;
 		}
 		Packet target = targetVer.getPacket(sourcePacket.packetType, state, flow);
 		if (target == null && (flow == null || Packet.BOTH.equals(flow))) {
@@ -1090,6 +2212,213 @@ public class Proxy {
 			}
 		}
 
+		// Plugin-message channels: 1.8-1.12/18w01a use free-form strings such as "MC|Brand",
+		// while 1.13-pre4+ (protocol 386+) reads a validated Identifier (lowercase namespace:path,
+		// only [a-z0-9/._-]). The vanilla brand payload bytes are already a VarInt-length UTF-8
+		// string on both sides, so only the channel name needs mapping. Without this a 1.13.2
+		// client throws "Non [a-z0-9/._-] character in path of location: minecraft.MC|Brand".
+		if (targetPacket.packetType == PacketType.customPayload && hasField(targetPacket, "channel")) {
+			Object ch = firstValue(fields, "channel");
+			if (ch instanceof String) {
+				boolean targetIdentifier = targetVer != null && targetVer.protocolNumber >= 386;
+				boolean sourceIdentifier = sourceVer != null && sourceVer.protocolNumber >= 386;
+				if (targetIdentifier != sourceIdentifier) {
+					String mapped = mapPluginChannel((String) ch, targetIdentifier);
+					if (mapped != null && !mapped.equals(ch)) overrides.put("channel", mapped);
+				}
+			}
+		}
+
+		// Modern paletted chunks from 18w01a..1.13-pre3 store 256 byte biomes at the end of
+		// full chunk data; 1.13-pre4+ (protocol 386+) reads 256 big-endian int biome ids.
+		// The paletted section body + light arrays are unchanged, so only the biome tail grows.
+		if (targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
+				&& targetPacket.isModern() && sourceVer != null && targetVer != null
+				&& sourceVer.protocolNumber >= 352 && sourceVer.protocolNumber < 386
+				&& targetVer.protocolNumber >= 386 && targetVer.protocolNumber < 477) {
+			Object rawChunk = firstValue(fields, "data");
+			Object fullVal = firstValue(fields, "full");
+			boolean full = fullVal instanceof Boolean ? ((Boolean) fullVal).booleanValue()
+					: fullVal instanceof Number && ((Number) fullVal).intValue() != 0;
+			if (rawChunk instanceof byte[]) {
+				byte[] converted = convertModernByteBiomesToInts((byte[]) rawChunk, full);
+				if (converted != (byte[]) rawChunk) {
+					overrides.put("data", converted);
+					if (hasField(targetPacket, "dataLength")) {
+						overrides.put("dataLength", Integer.valueOf(converted.length));
+					}
+				}
+			}
+		}
+
+		// 1.7.x single chunk data: zlib-compressed grouped section payload (lower ids, metadata,
+		// block light, optional sky light, optional upper-id nibbles, biomes). Convert to the
+		// 1.8 layout first, then to the 1.9+ paletted format for modern targets.
+		if (targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
+				&& targetPacket.isModern() && sourceVer != null && targetVer != null
+				&& sourceVer.protocolNumber >= 4 && sourceVer.protocolNumber <= 17) {
+			Object raw17 = firstValue(fields, "data");
+			Object lowVal = firstValue(fields, "sectionsWithData");
+			Object upperVal = firstValue(fields, "sectionsWithBlockIdsUpper");
+			Object fullVal = firstValue(fields, "full");
+			boolean full = fullVal instanceof Boolean ? ((Boolean) fullVal).booleanValue()
+					: fullVal instanceof Number && ((Number) fullVal).intValue() != 0;
+			int lowMask = lowVal instanceof Number ? ((Number) lowVal).intValue() & 0xFFFF : 0;
+			int upperMask = upperVal instanceof Number ? ((Number) upperVal).intValue() & 0xFFFF : 0;
+			if (raw17 instanceof byte[] && ((byte[]) raw17).length > 0) {
+				boolean sky = targetHasSkyLight;
+				int expected = size17Chunk(lowMask, upperMask, sky, full);
+				byte[] inflated = expected >= 0 ? inflateZlib((byte[]) raw17, expected) : null;
+				byte[] data18 = inflated != null
+						? convert17ChunkTo18(inflated, 0, lowMask, upperMask, sky, full) : null;
+				if (data18 != null) {
+					if (usesPalettedChunk19(targetVer)) {
+						byte[] converted = convertModernChunkDataTo19(data18, lowMask, full, sky,
+								targetVer.protocolNumber >= 393);
+						if (converted != null) {
+							overrides.put("data", converted);
+							if (hasField(targetPacket, "sections")) {
+								overrides.put("sections", Integer.valueOf(lowMask));
+							}
+							if (hasField(targetPacket, "dataLength")) {
+								overrides.put("dataLength", Integer.valueOf(converted.length));
+							}
+						}
+					} else {
+						overrides.put("data", data18);
+						if (hasField(targetPacket, "sections")) {
+							overrides.put("sections", Integer.valueOf(lowMask));
+						}
+					}
+				}
+			}
+		}
+
+		// 1.8.x single chunk data (8192 raw 16-bit block states + 2048 block light + optional
+		// 2048 sky light + 256 byte biomes per section) -> 1.9+ paletted chunk data. 1.7/1.8
+		// servers send their initial chunks via the bulk worldChunks packet, which is split into
+		// this single-chunk path by translateWorldChunksBulk; later single worldChunk updates
+		// from a 1.8 server also need the payload conversion.
+		if (targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
+				&& targetPacket.isModern() && sourceVer != null && targetVer != null
+				&& sourceVer.protocolNumber >= 44 && sourceVer.protocolNumber <= 47
+				&& usesPalettedChunk19(targetVer)) {
+			Object raw18 = firstValue(fields, "data");
+			Object sectionsVal = firstValue(fields, "sections");
+			Object fullVal = firstValue(fields, "full");
+			boolean full = fullVal instanceof Boolean ? ((Boolean) fullVal).booleanValue()
+					: fullVal instanceof Number && ((Number) fullVal).intValue() != 0;
+			int mask = sectionsVal instanceof Number ? ((Number) sectionsVal).intValue() & 0xFFFF : 0;
+			if (raw18 instanceof byte[]) {
+				byte[] converted = convertModernChunkDataTo19((byte[]) raw18, mask, full, targetHasSkyLight,
+						targetVer.protocolNumber >= 393);
+				if (converted != null) {
+					overrides.put("data", converted);
+					if (hasField(targetPacket, "dataLength")) {
+						overrides.put("dataLength", Integer.valueOf(converted.length));
+					}
+				}
+			}
+		}
+
+		// 1.8.x single chunk -> 1.7.x target: repack into the grouped 1.7 section payload and
+		// zlib-compress it.
+		if (targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
+				&& targetPacket.isModern() && sourceVer != null && targetVer != null
+				&& sourceVer.protocolNumber >= 44 && sourceVer.protocolNumber <= 47
+				&& targetVer.protocolNumber >= 4 && targetVer.protocolNumber <= 17) {
+			Object raw18 = firstValue(fields, "data");
+			Object sectionsVal = firstValue(fields, "sections");
+			Object fullVal = firstValue(fields, "full");
+			boolean full = fullVal instanceof Boolean ? ((Boolean) fullVal).booleanValue()
+					: fullVal instanceof Number && ((Number) fullVal).intValue() != 0;
+			int mask = sectionsVal instanceof Number ? ((Number) sectionsVal).intValue() & 0xFFFF : 0;
+			if (raw18 instanceof byte[]) {
+				int[] um = new int[1];
+				byte[] raw17 = convert18ChunkTo17((byte[]) raw18, mask, full, targetHasSkyLight, um);
+				if (raw17 != null) {
+					byte[] compressed = deflateZlib(raw17);
+					overrides.put("data", compressed);
+					overrides.put("sectionsWithData", Short.valueOf((short) mask));
+					overrides.put("sectionsWithBlockIdsUpper", Short.valueOf((short) um[0]));
+					overrides.put("compressedSize", Integer.valueOf(compressed.length));
+				}
+			}
+		}
+
+		// 1.9-1.13.2 paletted single chunk -> 1.7/1.8 target: decode the paletted sections back
+		// into the 1.8 raw-state layout (then 1.7 grouped+zlib form for 1.7 targets).
+		if (targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
+				&& targetPacket.isModern() && sourceVer != null && targetVer != null
+				&& sourceVer.protocolNumber >= 107 && sourceVer.protocolNumber <= 440
+				&& targetVer.protocolNumber >= 4 && targetVer.protocolNumber <= 47) {
+			Object raw19 = firstValue(fields, "data");
+			Object sectionsVal = firstValue(fields, "sections");
+			Object fullVal = firstValue(fields, "full");
+			boolean full = fullVal instanceof Boolean ? ((Boolean) fullVal).booleanValue()
+					: fullVal instanceof Number && ((Number) fullVal).intValue() != 0;
+			int mask = sectionsVal instanceof Number ? ((Number) sectionsVal).intValue() & 0xFFFF : 0;
+			if (raw19 instanceof byte[]) {
+				byte[] data18 = convertModernChunk19To18((byte[]) raw19, mask, full, targetHasSkyLight,
+						sourceVer.protocolNumber >= 393);
+				if (data18 != null) {
+					if (targetVer.protocolNumber >= 44) {
+						overrides.put("data", data18);
+						if (hasField(targetPacket, "sections")) overrides.put("sections", Short.valueOf((short) mask));
+					} else {
+						int[] um = new int[1];
+						byte[] raw17 = convert18ChunkTo17(data18, mask, full, targetHasSkyLight, um);
+						if (raw17 != null) {
+							byte[] compressed = deflateZlib(raw17);
+							overrides.put("data", compressed);
+							overrides.put("sectionsWithData", Short.valueOf((short) mask));
+							overrides.put("sectionsWithBlockIdsUpper", Short.valueOf((short) um[0]));
+							overrides.put("compressedSize", Integer.valueOf(compressed.length));
+						}
+					}
+				}
+			}
+		}
+
+		// 1.14+ chunk packet layout: 18w43a reshaped the chunk data (short non-air block count
+		// before each paletted section, block/sky light arrays removed from chunk data) and
+		// 18w44a added a heightmaps NBT compound to the packet before dataLength. This is a
+		// chunk payload format reshape (analogous to legacy 12w06a -> 12w07a/anvil format
+		// changes), so it is full-translation only: direct mode leaves chunk data untouched.
+		if (!directTranslation && targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
+				&& targetPacket.isModern() && sourceVer != null && targetVer != null
+				&& sourceVer.protocolNumber >= 352 && sourceVer.protocolNumber < 441
+				&& targetVer.protocolNumber >= 441) {
+			Object rawChunk = firstValue(fields, "data");
+			Object sectionsVal = firstValue(fields, "sections");
+			Object fullVal = firstValue(fields, "full");
+			boolean full = fullVal instanceof Boolean ? ((Boolean) fullVal).booleanValue()
+					: fullVal instanceof Number && ((Number) fullVal).intValue() != 0;
+			int sectionsMask = sectionsVal instanceof Number ? ((Number) sectionsVal).intValue() : 0;
+			if (rawChunk instanceof byte[]) {
+				byte[] converted = convertModernChunkTo114((byte[]) rawChunk, sectionsMask, full,
+						targetHasSkyLight, sourceVer.protocolNumber >= 393);
+				if (converted != null) {
+					overrides.put("data", converted);
+					if (hasField(targetPacket, "dataLength")) {
+						overrides.put("dataLength", Integer.valueOf(converted.length));
+					}
+				}
+			}
+			if (hasField(targetPacket, "heightmaps") && firstValue(fields, "heightmaps") == null) {
+				// Client 1.14 WorldChunk.update reads heightmaps unconditionally; an empty
+				// compound is valid and makes it skip all height map types.
+				overrides.put("heightmaps", new Nbt(Nbt.TAG_COMPOUND, "", new ArrayList<Object>()));
+			}
+		}
+
+		// 1.14 Join Game replaced difficulty with a server view distance; older sources lack
+		// the field, so use a sensible non-zero default instead of 0.
+		if (targetPacket.packetType == PacketType.login && targetPacket.isModern()
+				&& hasField(targetPacket, "viewDistance") && firstValue(fields, "viewDistance") == null) {
+			overrides.put("viewDistance", Integer.valueOf(10));
+		}
+
 		// Legacy plain-text chat / disconnect reasons must become 1.8 JSON text components, or
 		// the modern client disconnects with a Gson MalformedJsonException.
 		if (targetPacket.isModern() && !source.packet.isModern()) {
@@ -1104,6 +2433,26 @@ public class Proxy {
 			}
 		}
 
+		// Modern SyncedData metadata can embed ItemStacks too (dropped item entities, equipment,
+		// etc.). When the two versions use different item wire formats or DataSerializer id
+		// layouts, re-encode the metadata entries (serializer ids + embedded item stacks) while
+		// keeping every other serializer payload byte-for-byte untouched. Without this, dropping
+		// an item from a 1.13.2 client to an 18w01a server makes the client parse the 18w01a
+		// short-id item inside entity metadata as the 1.13.2 boolean+VarInt item form and throw
+		// "fieldSize is too long! Length is 2, but maximum is 0".
+		if (source.packet.isModern() && targetPacket.isModern() && hasField(targetPacket, "metadata")
+				&& sourceVer != null && targetVer != null
+				&& sourceVer.protocolNumber >= 107 && targetVer.protocolNumber >= 107
+				&& (itemWireFormat(sourceVer.protocolNumber) != itemWireFormat(targetVer.protocolNumber)
+						|| (sourceVer.protocolNumber >= 352) != (targetVer.protocolNumber >= 352))) {
+			Object rawMeta = firstValue(fields, "metadata");
+			if (rawMeta instanceof byte[]) {
+				byte[] conv = convertModernMetadata((byte[]) rawMeta, sourceVer.protocolNumber,
+						targetVer.protocolNumber, !directTranslation);
+				if (conv != null) overrides.put("metadata", conv);
+			}
+		}
+
 		// Legacy metadata-bearing entity packets -> modern raw SyncedData metadata blob.
 		if (targetPacket.isModern() && !source.packet.isModern() && hasField(targetPacket, "metadata")
 				&& (targetPacket.packetType == PacketType.addMob || targetPacket.packetType == PacketType.addPlayer
@@ -1113,7 +2462,14 @@ public class Proxy {
 			int entId = rawId instanceof Number ? ((Number) rawId).intValue() : Integer.MIN_VALUE;
 			int entityKind = 0;
 			if (targetPacket.packetType == PacketType.addMob && firstValue(fields, "type") instanceof Number) {
-				entityKind = ((Number) firstValue(fields, "type")).intValue();
+				int rawKind = ((Number) firstValue(fields, "type")).intValue();
+				entityKind = rawKind;
+				// 1.11+ changed the addMob type from byte to VarInt; legacy type ids are unsigned bytes.
+				int typeIdx = targetPacket.argsDesc.indexOf("type");
+				if (typeIdx >= 0 && typeIdx < targetPacket.args.size()
+						&& targetPacket.args.get(typeIdx) == DefinedPacket.VarInt.class) {
+					overrides.put("type", Integer.valueOf(rawKind & 0xFF));
+				}
 				if (entId != Integer.MIN_VALUE) legacyEntityKinds.put(Integer.valueOf(entId), Integer.valueOf(entityKind));
 			} else if (targetPacket.packetType == PacketType.addPlayer) {
 				entityKind = -1; // player DataWatcher layout
@@ -1122,9 +2478,10 @@ public class Proxy {
 				Integer known = legacyEntityKinds.get(Integer.valueOf(entId));
 				if (known != null) entityKind = known.intValue();
 			}
+			byte[] emptyMeta = usesModernMetadata19(targetVer) ? new byte[] { (byte) 0xFF } : new byte[] { 0x7F };
 			overrides.put("metadata", rawData instanceof Object[]
 					? encodeModernMetadata((Object[]) rawData, entityKind, targetVer)
-					: new byte[] { 0x7F });
+					: emptyMeta);
 			if (targetPacket.packetType == PacketType.addPlayer) {
 				String name = fieldString(source, "name", "username");
 				if (name == null) name = "";
@@ -1145,7 +2502,7 @@ public class Proxy {
 		//    holding per-section block IDs/metadata/light/upper arrays (+ biomes on full chunks).
 		// Both are converted to 1.8's 16-bit per-section block states + block/sky light + biomes.
 		if (targetPacket.packetType == PacketType.worldChunk && targetPacket.isModern() && !source.packet.isModern()
-				&& is18ChunkTarget(targetPacket)) {
+				&& isModernChunkTarget(targetPacket)) {
 			Object raw = firstValue(fields, "data");
 			if (raw instanceof byte[] && fields.containsKey("sectionsWithData") && fields.containsKey("full")) {
 				Object fullVal = firstValue(fields, "full");
@@ -1157,18 +2514,41 @@ public class Proxy {
 				int highMask = highVal instanceof Number ? ((Number) highVal).intValue() & 0xFFFF : 0;
 				byte[] converted = convertLegacySectionChunkToModern((byte[]) raw, lowMask, highMask, full,
 						targetHasSkyLight);
+				if (converted != null && usesPalettedChunk19(targetVer)) {
+					converted = convertModernChunkDataTo19(converted, lowMask, full, targetHasSkyLight,
+							targetVer.protocolNumber >= 393);
+				}
 				if (converted != null) {
-					overrides.put("full", Byte.valueOf((byte) (full ? 1 : 0)));
-					overrides.put("sections", Short.valueOf((short) lowMask));
+					overrides.put("full", Integer.valueOf(full ? 1 : 0));
+					overrides.put("sections", Integer.valueOf(lowMask));
 					overrides.put("data", converted);
+					if (hasField(targetPacket, "dataLength")) {
+						overrides.put("dataLength", Integer.valueOf(converted.length));
+					}
+					if (hasField(targetPacket, "count")) overrides.put("count", Integer.valueOf(0));
 				}
 			} else if (raw instanceof byte[]) {
 				byte[] converted = convertLegacyFullChunkToModern((byte[]) raw, targetHasSkyLight);
-				if (converted != null) {
-					overrides.put("full", Byte.valueOf((byte) 1));
-					overrides.put("sections", Short.valueOf((short) 0x00FF));
-					overrides.put("data", converted);
+				if (converted != null && usesPalettedChunk19(targetVer)) {
+					converted = convertModernChunkDataTo19(converted, 0x00FF, true, targetHasSkyLight,
+							targetVer.protocolNumber >= 393);
 				}
+				if (converted != null) {
+					overrides.put("full", Integer.valueOf(1));
+					overrides.put("sections", Integer.valueOf(0x00FF));
+					overrides.put("data", converted);
+					if (hasField(targetPacket, "dataLength")) {
+						overrides.put("dataLength", Integer.valueOf(converted.length));
+					}
+					if (hasField(targetPacket, "count")) overrides.put("count", Integer.valueOf(0));
+				}
+			}
+		}
+		if (targetPacket.packetType == PacketType.login && targetPacket.isModern() && source.packet.isModern()) {
+			Object dim = firstValue(fields, "dimension");
+			if (dim instanceof Number) {
+				int d = ((Number) dim).intValue();
+				targetHasSkyLight = d != -1 && d != 1;
 			}
 		}
 		if (targetPacket.packetType == PacketType.playerRespawn) {
@@ -1216,6 +2596,32 @@ public class Proxy {
 			overrides.put("z", (int) ((packed << 38) >> 38));
 		}
 
+		// Legacy spawn/teleport packets use fixed-point coordinates (1/32 block); 1.9+ targets
+		// switched those packets to world-unit doubles. Scale when the target fields are doubles.
+		if (!source.packet.isModern() && targetPacket.isModern() && hasDoubleXYZ(targetPacket)
+				&& (targetPacket.packetType == PacketType.addMob || targetPacket.packetType == PacketType.addPlayer
+						|| targetPacket.packetType == PacketType.addEntity
+						|| targetPacket.packetType == PacketType.entityTeleport
+						|| targetPacket.packetType == PacketType.addExperienceOrb
+						|| targetPacket.packetType == PacketType.addGlobalEntity)) {
+			if (x instanceof Number) overrides.put("x", Double.valueOf(((Number) x).doubleValue() / 32.0D));
+			if (y instanceof Number) overrides.put("y", Double.valueOf(((Number) y).doubleValue() / 32.0D));
+			if (z instanceof Number) overrides.put("z", Double.valueOf(((Number) z).doubleValue() / 32.0D));
+		}
+
+		// Modern spawn packets require a UUID; legacy spawns have none. Use the player-name UUID
+		// for addPlayer (filled in the metadata block below) and a deterministic UUID otherwise.
+		if (!source.packet.isModern() && targetPacket.isModern()
+				&& hasField(targetPacket, "uuidMost") && hasField(targetPacket, "uuidLeast")
+				&& firstValue(fields, "uuidMost") == null && targetPacket.packetType != PacketType.addPlayer) {
+			Object sid = firstValue(fields, "id");
+			Object stype = firstValue(fields, "type");
+			String seed = "NetMapp:" + targetPacket.packetType + ":" + sid + ":" + stype;
+			java.util.UUID uuid = java.util.UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8));
+			overrides.put("uuidMost", Long.valueOf(uuid.getMostSignificantBits()));
+			overrides.put("uuidLeast", Long.valueOf(uuid.getLeastSignificantBits()));
+		}
+
 		// playerUse / place: alpha versions send the held id first as "blockId"
 		// ([blockId, x, y, z, face]); beta+ versions send coordinates first and the held id as
 		// "itemId" ([x, y, z, face, itemId, count, damage]). Map the held id across the name change
@@ -1258,6 +2664,33 @@ public class Proxy {
 			if (!Double.isNaN(feet) && hasField(targetPacket, "y")) {
 				overrides.put("y", Double.valueOf(feet));
 			}
+			Object sx = firstValue(fields, "x");
+			Object sz = firstValue(fields, "z");
+			if (!Double.isNaN(feet) && sx instanceof Number && sz instanceof Number) {
+				legacyTeleportX = ((Number) sx).doubleValue();
+				legacyTeleportFeetY = feet;
+				legacyTeleportZ = ((Number) sz).doubleValue();
+				Object syaw = firstValue(fields, "yaw");
+				Object spitch = firstValue(fields, "pitch");
+				legacyTeleportYaw = syaw instanceof Number ? ((Number) syaw).floatValue() : 0.0f;
+				legacyTeleportPitch = spitch instanceof Number ? ((Number) spitch).floatValue() : 0.0f;
+			}
+		}
+
+		// 1.9+ clients confirm a legacy server teleport with acceptTeleport(id) only. Synthesize
+		// the legacy client's PositionAndLook reply at the stored teleport target so the legacy
+		// server marks the client as teleported and starts ticking pending chunks.
+		if (source.packet.packetType == PacketType.acceptTeleport && !targetPacket.isModern()
+				&& (targetPacket.packetType == PacketType.playerMovePosition
+						|| targetPacket.packetType == PacketType.playerMovePositionAndAngles)) {
+			double feet = legacyTeleportFeetY;
+			if (hasField(targetPacket, "x")) overrides.put("x", Double.valueOf(legacyTeleportX));
+			if (hasField(targetPacket, "minY")) overrides.put("minY", Double.valueOf(feet));
+			if (hasField(targetPacket, "y")) overrides.put("y", Double.valueOf(feet + 1.62D));
+			if (hasField(targetPacket, "z")) overrides.put("z", Double.valueOf(legacyTeleportZ));
+			if (hasField(targetPacket, "yaw")) overrides.put("yaw", Float.valueOf(legacyTeleportYaw));
+			if (hasField(targetPacket, "pitch")) overrides.put("pitch", Float.valueOf(legacyTeleportPitch));
+			if (hasField(targetPacket, "onGround")) overrides.put("onGround", Byte.valueOf((byte) 0));
 		}
 
 		// Modern serverbound position packets carry feet Y as minY; legacy tables also send a

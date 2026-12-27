@@ -82,6 +82,30 @@ public class ProtocolFeatures {
 		modern18Metadata.versions.add("1.7.2");
 		modern18Metadata.versions.add("1.7.6");
 		modern18Metadata.versions.add("1.7.10");
+		// 1.9.x keeps the same entity DataWatcher slot/type layout as 1.8 for the adapted
+		// legacy slots (id 7/8/12/16/17/18/19); 1.9.4 is 1.9.3 protocol 110.
+		modern18Metadata.versions.add("1.9-pre1");
+		modern18Metadata.versions.add("1.9-pre2");
+		modern18Metadata.versions.add("1.9-pre3");
+		modern18Metadata.versions.add("1.9-pre4");
+		modern18Metadata.versions.add("1.9");
+		modern18Metadata.versions.add("1.9.1");
+		modern18Metadata.versions.add("1.9.2");
+		modern18Metadata.versions.add("1.9.3");
+		// 1.10.2 (1.10, protocol 210) added Entity id 5 NO_GRAVITY so LivingEntity-and-below
+		// slots shift +1; 1.11.x and 1.12.x keep the same layout. See encodeModernMetadata19.
+		modern18Metadata.versions.add("1.10");
+		modern18Metadata.versions.add("1.11");
+		modern18Metadata.versions.add("1.11.1"); // 1.11.2 alias, protocol 316
+		modern18Metadata.versions.add("1.12");
+		modern18Metadata.versions.add("1.12.1");
+		modern18Metadata.versions.add("1.12.2");
+		// 1.13.x keeps the 1.9 SyncedData/chunk wire shapes for login/join (same slots +1,
+		// metadata serializer ids >= 5 shifted +1, paletted chunk with int[256] biomes);
+		// block state ids are flattened so direct mode will render wrong content, but login works.
+		modern18Metadata.versions.add("1.13");
+		modern18Metadata.versions.add("1.13.1");
+		modern18Metadata.versions.add("1.13.2");
 		return features;
 	}
 
