@@ -245,6 +245,7 @@ public class ModernVersion extends ReleaseVersion {
 		instance.registerVersion(new r1_13_2_pre2(instance));
 		instance.registerVersion(new r1_13_2(instance));
 		instance.registerVersion(new r18w43a(instance));
+		instance.registerVersion(new r18w43b(instance));
 		instance.registerVersion(new r18w43c(instance));
 		instance.registerVersion(new r18w44a(instance));
 		instance.registerVersion(new r18w45a(instance));

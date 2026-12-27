@@ -6,7 +6,7 @@ import io.github.SprainedSpark89.netmapp.version.base.Versions;
 import io.github.SprainedSpark89.netmapp.version.java.modern.ModernVersion;
 
 /**
- * Minecraft Java 18w43a (protocol 441).
+ * Minecraft Java 18w43a (protocol 440).
  * Diff table: extends {@code r1_13_2} and only registers what changed.
  * Generated from Feather decompiled sources by PacketGen. Do not edit by hand.
  * Packets ending in .needsReview(...) have an approximate field list: their read method
@@ -18,7 +18,7 @@ public class r18w43a extends r1_13_2 {
 		super(ver);
 		this.aliases.clear(); // drop aliases inherited from the parent table
 		this.version = "18w43a";
-		this.protocolNumber = 441;
+		this.protocolNumber = 440;
 
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 16, "VarInt id, VarInt i, VarInt j, VarInt count, count * [String string, byte flag, if (flag) != 0 [String c_95231345]]");
@@ -35,8 +35,5 @@ public class r18w43a extends r1_13_2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.recipes, 85, "VarInt i").needsReview("NOTE(for(j < i) ->  NOTE(helper RecipeSerializerType.deserialize() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.tags, 86, "").needsReview("NOTE(helper TagManager.deserialize() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 87, "VarInt f_96034083, VarInt f_15802942, VarInt f_96146383, VarInt f_35274636").needsReview("NOTE(for(i < 18) -> [byte[]] NOTE(if(((this.f_96146383 & 1 << i) == 0)) -> jump)); NOTE(for(j < 18) -> [byte[]] NOTE(if(((this.f_35274636 & 1 << j) == 0)) -> jump))");
-
-		// also covers (same protocol and packet table): 18w43b
-		this.aliases.add("18w43b");
 	}
 }

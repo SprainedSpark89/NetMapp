@@ -7,12 +7,12 @@ import io.github.SprainedSpark89.netmapp.version.java.modern.ModernVersion;
 
 /**
  * Minecraft Java 18w43c (protocol 442).
- * Diff table: extends {@code r18w43a} and only registers what changed.
+ * Diff table: extends {@code r18w43b} and only registers what changed.
  * Generated from Feather decompiled sources by PacketGen. Do not edit by hand.
  * Packets ending in .needsReview(...) have an approximate field list: their read method
  * uses loops, conditionals, NBT/item payloads or helpers the extractor cannot linearise yet.
  */
-public class r18w43c extends r18w43a {
+public class r18w43c extends r18w43b {
 
 	public r18w43c(Versions ver) {
 		super(ver);
