@@ -2207,7 +2207,16 @@ public class Proxy {
 			collectItems(srcRepeat.body, sourceValues.subList(start, cursor), new int[] { 0 },
 					new HashMap<String, Object>(), recordFields);
 			String serializer = firstString(recordFields.get("serializer"));
-			if (recipeSerializerSupported(targetVer, serializer)) kept.add(recordFields);
+			String bareSerializer = bareRecipeSerializer(serializer);
+			if (recipeSerializerSupported(targetVer, bareSerializer)) {
+				if (serializer != null) {
+					List<Object> serializerValues = recordFields.get("serializer");
+					if (serializerValues != null && !serializerValues.isEmpty()) {
+						serializerValues.set(0, formatRecipeSerializer(serializer, targetVer == null ? 0 : targetVer.protocolNumber));
+					}
+				}
+				kept.add(recordFields);
+			}
 		}
 		if (cursor != sourceValues.size()) return null;
 		List<Object> out = new ArrayList<Object>();
@@ -2255,6 +2264,21 @@ public class Proxy {
 	private static String firstString(List<Object> values) {
 		if (values == null || values.isEmpty() || values.get(0) == null) return null;
 		return String.valueOf(values.get(0));
+	}
+
+	private static String bareRecipeSerializer(String serializer) {
+		if (serializer == null) return null;
+		return serializer.startsWith("minecraft:") ? serializer.substring(10) : serializer;
+	}
+
+	/** 19w03a+ (protocol 453+) writes namespaced registry ids; earlier versions use bare names. */
+	private static String formatRecipeSerializer(String serializer, int targetProtocol) {
+		if (serializer == null) return null;
+		String bare = bareRecipeSerializer(serializer);
+		if (targetProtocol >= 453) {
+			return bare.indexOf(':') >= 0 ? bare : "minecraft:" + bare;
+		}
+		return bare;
 	}
 
 	private static boolean recipeSerializerSupported(Versions target, String serializer) {
@@ -2329,7 +2353,7 @@ public class Proxy {
 					if (Long.parseLong(c.label.trim()) == ((Number) value).longValue()) return c;
 				} catch (NumberFormatException ignored) {
 				}
-			} else if (value != null && c.label.equals(String.valueOf(value))) {
+			} else if (PacketLayout.matchesLabel(c.label, value)) {
 				return c;
 			}
 		}

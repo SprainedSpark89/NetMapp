@@ -303,7 +303,10 @@ public final class PacketFieldNames {
 		alias(PacketType.gameEvent, "id", "event");
 		alias(PacketType.handshake);
 		alias(PacketType.handshake, "address", "address");
+		alias(PacketType.handshake, "hostname", "address");
 		alias(PacketType.handshake, "port", "port");
+		alias(PacketType.handshake, "protocol", "version");
+		alias(PacketType.handshake, "protocolversion", "version");
 		alias(PacketType.handshake, "username", "username");
 		alias(PacketType.handshake, "varint", "nextState");
 		alias(PacketType.handshake, "version", "version");

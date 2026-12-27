@@ -384,6 +384,16 @@ public final class PacketLayout {
 		}
 	}
 
+	/** Matches a switch label, tolerating bare vs {@code minecraft:} namespaced identifiers. */
+	public static boolean matchesLabel(String label, Object value) {
+		if (label == null || value == null) return false;
+		String text = String.valueOf(value);
+		if (label.equals(text)) return true;
+		if (label.startsWith("minecraft:")) return label.substring(10).equals(text);
+		if (text.startsWith("minecraft:")) return label.equals(text.substring(10));
+		return false;
+	}
+
 	private static Case selectCase(Switch sw, Object value) {
 		Case def = null;
 		for (Case c : sw.cases) {
@@ -394,7 +404,7 @@ public final class PacketLayout {
 					if (Long.parseLong(c.label.trim()) == ((Number) value).longValue()) return c;
 				} catch (NumberFormatException ignored) {
 				}
-			} else if (value != null && c.label.equals(String.valueOf(value))) {
+			} else if (matchesLabel(c.label, value)) {
 				return c;
 			}
 		}
