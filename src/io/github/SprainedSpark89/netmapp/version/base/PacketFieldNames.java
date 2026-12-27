@@ -507,8 +507,8 @@ public final class PacketFieldNames {
 		alias(PacketType.playerInfo, "b", "hasDisplayName");
 		alias(PacketType.playerInfo, "b2", "hasDisplayName");
 		alias(PacketType.playerInfo, "byte", "online");
-		alias(PacketType.playerInfo, "c36868821", "ping");
-		alias(PacketType.playerInfo, "c368688212", "ping");
+		alias(PacketType.playerInfo, "c36868821", "gameMode");
+		alias(PacketType.playerInfo, "c368688212", "gameMode");
 		alias(PacketType.playerInfo, "c95231345", "displayName");
 		alias(PacketType.playerInfo, "c952313452", "displayName");
 		alias(PacketType.playerInfo, "count2", "propertyCount");

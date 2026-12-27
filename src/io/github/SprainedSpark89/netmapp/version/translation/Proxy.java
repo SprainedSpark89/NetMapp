@@ -67,6 +67,8 @@ public class Proxy {
 	private volatile float legacyTeleportPitch;
 	/** Legacy entity id -> beta entity type (or -1 for a player), recorded while translating spawns. */
 	private final Map<Integer, Integer> legacyEntityKinds = new ConcurrentHashMap<Integer, Integer>();
+	/** Modern entity id -> whether the spawned entity is living (mobs/players; metadata slot shifts differ). */
+	private final Map<Integer, Boolean> modernEntityLiving = new ConcurrentHashMap<Integer, Boolean>();
 
 	public Proxy() {
 		this(ProtocolFeatures.defaults(), true);
@@ -548,7 +550,7 @@ public class Proxy {
 
 	/** Canonical DataSerializer role ids shared across 1.9-1.13.2 (new layout = role id + optional shift). */
 	private static int canonicalSerializerRole(int rawSerializer, boolean shifted) {
-		if (shifted) return (rawSerializer >= 0 && rawSerializer <= 15) ? rawSerializer : -1;
+		if (shifted) return (rawSerializer >= 0 && rawSerializer <= 18) ? rawSerializer : -1;
 		switch (rawSerializer) {
 		case 0: return 0; // BYTE
 		case 1: return 1; // INTEGER
@@ -620,13 +622,15 @@ public class Proxy {
 	 * cannot be parsed safely (caller then keeps the original bytes).
 	 */
 	private static byte[] convertModernMetadata(byte[] metadata, int sourceProtocol, int targetProtocol,
-			boolean mapContentIds) {
+			boolean mapContentIds, boolean living) {
 		try {
 			ByteBuffer in = ByteBuffer.wrap(metadata);
 			ByteArrayOutputStream bos = new ByteArrayOutputStream(metadata.length + 32);
 			DataOutputStream out = new DataOutputStream(bos);
 			boolean sourceShifted = sourceProtocol >= 352;
 			boolean targetShifted = targetProtocol >= 352;
+			boolean sourceNewSlots = sourceProtocol >= 461;
+			boolean targetNewSlots = targetProtocol >= 461;
 			while (in.hasRemaining()) {
 				int id = in.get() & 0xFF;
 				if (id == 255) {
@@ -636,66 +640,99 @@ public class Proxy {
 				if (!in.hasRemaining()) return null;
 				int rawSer = Utils.readVarInt(in);
 				int role = canonicalSerializerRole(rawSer, sourceShifted);
+				if (role < 0) return null;
 				int outSer = encodeSerializerRole(role, targetShifted);
-				if (role < 0 || outSer < 0) return null;
-				out.writeByte(id);
-				writeVarIntOut(out, outSer);
+				int outId = remapMetadataSlot(id, sourceNewSlots, targetNewSlots, living);
+				// Always parse the value (even for a dropped entry) so the following entries stay aligned.
+				ByteArrayOutputStream valBos = new ByteArrayOutputStream(16);
+				DataOutputStream valOut = new DataOutputStream(valBos);
 				switch (role) {
-				case 0: copyRaw(in, out, 1); break; // BYTE
-				case 1: copyVarInt(in, out); break; // INTEGER
-				case 2: copyRaw(in, out, 4); break; // FLOAT
-				case 3: case 4: copyString(in, out); break; // STRING / TEXT
+				case 0: copyRaw(in, valOut, 1); break; // BYTE
+				case 1: copyVarInt(in, valOut); break; // INTEGER
+				case 2: copyRaw(in, valOut, 4); break; // FLOAT
+				case 3: case 4: copyString(in, valOut); break; // STRING / TEXT
 				case 5: { // OPTIONAL_TEXT
 					int present = in.get() & 0xFF;
-					out.writeByte(present);
-					if (present != 0) copyString(in, out);
+					valOut.writeByte(present);
+					if (present != 0) copyString(in, valOut);
 					break;
 				}
-				case 6: writeItemForProtocol(out, in, sourceProtocol, targetProtocol); break; // ITEM_STACK
-				case 7: copyRaw(in, out, 1); break; // BOOLEAN
-				case 8: copyRaw(in, out, 12); break; // ROTATION (3 floats)
-				case 9: copyRaw(in, out, 8); break; // BLOCK_POS (packed long)
+				case 6: writeItemForProtocol(valOut, in, sourceProtocol, targetProtocol); break; // ITEM_STACK
+				case 7: copyRaw(in, valOut, 1); break; // BOOLEAN
+				case 8: copyRaw(in, valOut, 12); break; // ROTATION (3 floats)
+				case 9: copyRaw(in, valOut, 8); break; // BLOCK_POS (packed long)
 				case 10: { // OPTIONAL_BLOCK_POS
 					int present = in.get() & 0xFF;
-					out.writeByte(present);
-					if (present != 0) copyRaw(in, out, 8);
+					valOut.writeByte(present);
+					if (present != 0) copyRaw(in, valOut, 8);
 					break;
 				}
-				case 11: copyVarInt(in, out); break; // DIRECTION enum id
+				case 11: copyVarInt(in, valOut); break; // DIRECTION enum id
 				case 12: { // UUID optional
 					int present = in.get() & 0xFF;
-					out.writeByte(present);
-					if (present != 0) copyRaw(in, out, 16);
+					valOut.writeByte(present);
+					if (present != 0) copyRaw(in, valOut, 16);
 					break;
 				}
-				case 13: copyVarInt(in, out); break; // OPTIONAL_BLOCK_STATE state id
+				case 13: copyVarInt(in, valOut); break; // OPTIONAL_BLOCK_STATE state id
 				case 14: { // NBT_COMPOUND: find end with parser, copy original bytes
 					int start = in.position();
 					Nbt.readWire(in, sourceProtocol);
 					int end = in.position();
-					out.write(metadata, start, end - start);
+					valOut.write(metadata, start, end - start);
 					break;
 				}
 				case 15: { // PARTICLE options
 					int particleType = Utils.readVarInt(in);
-					writeVarIntOut(out, mapContentIds
+					writeVarIntOut(valOut, mapContentIds
 							? mapMetadataParticleType(sourceProtocol, targetProtocol, particleType) : particleType);
 					if (particleType == 3 || particleType == 20) {
-						copyVarInt(in, out); // block / falling_dust state id
+						copyVarInt(in, valOut); // block / falling_dust state id
 					} else if (particleType == 11) {
-						copyRaw(in, out, 16); // dust RGBA floats
+						copyRaw(in, valOut, 16); // dust RGBA floats
 					} else if (particleType == 27) {
-						writeItemForProtocol(out, in, sourceProtocol, targetProtocol); // item particle
+						writeItemForProtocol(valOut, in, sourceProtocol, targetProtocol); // item particle
 					}
 					break;
 				}
+				case 16: // VILLAGER_DATA (type, profession, level)
+					copyVarInt(in, valOut); copyVarInt(in, valOut); copyVarInt(in, valOut); break;
+				case 17: // OPTIONAL_INT
+					copyVarInt(in, valOut); break;
+				case 18: // POSE enum
+					copyVarInt(in, valOut); break;
 				default: return null;
+				}
+				if (outId >= 0 && outSer >= 0) {
+					out.writeByte(outId);
+					writeVarIntOut(out, outSer);
+					valOut.flush();
+					out.write(valBos.toByteArray());
 				}
 			}
 			return null; // no 0xFF terminator
 		} catch (RuntimeException | IOException e) {
 			return null;
 		}
+	}
+
+	/**
+	 * Maps SyncedData metadata slot ids across the 19w08a (protocol 461) layout change,
+	 * which inserted Entity.POSE at id 6 and LivingEntity's sleeping position at id 12.
+	 */
+	private static int remapMetadataSlot(int id, boolean sourceNewSlots, boolean targetNewSlots, boolean living) {
+		if (sourceNewSlots == targetNewSlots) return id;
+		if (!sourceNewSlots) { // old -> new
+			if (id <= 5) return id;
+			if (id <= 10) return id + 1;
+			return id + (living ? 2 : 1);
+		}
+		// new -> old
+		if (id <= 5) return id;
+		if (id == 6) return -1; // Entity.POSE
+		if (id <= 11) return id - 1;
+		if (id == 12) return living ? -1 : 11; // LivingEntity sleeping position (living only)
+		return id - (living ? 2 : 1);
 	}
 
 	/**
@@ -2554,11 +2591,15 @@ public class Proxy {
 					}
 				}
 			}
-			if (hasField(targetPacket, "heightmaps") && firstValue(fields, "heightmaps") == null) {
-				// Client 1.14 WorldChunk.update reads heightmaps unconditionally; an empty
-				// compound is valid and makes it skip all height map types.
-				overrides.put("heightmaps", new Nbt(Nbt.TAG_COMPOUND, "", new ArrayList<Object>()));
-			}
+		}
+
+		// 18w44a+ clients read the chunk heightmaps NBT unconditionally inside WorldChunk.update
+		// (null crashes with an NPE before setLoaded/light updates). Even in direct mode an
+		// 18w43a source has no heightmaps field, so supply a real empty compound tag.
+		if (targetPacket.packetType == PacketType.worldChunk && targetPacket.isModern()
+				&& targetVer != null && targetVer.protocolNumber >= 441
+				&& hasField(targetPacket, "heightmaps") && firstValue(fields, "heightmaps") == null) {
+			overrides.put("heightmaps", new Nbt(Nbt.TAG_COMPOUND, "", new ArrayList<Object>()));
 		}
 
 		// 1.14 Join Game replaced difficulty with a server view distance; older sources lack
@@ -2582,22 +2623,36 @@ public class Proxy {
 			}
 		}
 
+		// Track whether a spawned modern entity is living: metadata slot shifts at 19w08a differ
+		// between living entities (Entity POSE + LivingEntity sleeping position) and non-living ones.
+		if (targetPacket.isModern()
+				&& (targetPacket.packetType == PacketType.addPlayer || targetPacket.packetType == PacketType.addMob
+						|| targetPacket.packetType == PacketType.addEntity)) {
+			Object spawnId = firstValue(fields, "id");
+			if (spawnId instanceof Number) {
+				boolean living = targetPacket.packetType != PacketType.addEntity;
+				modernEntityLiving.put(Integer.valueOf(((Number) spawnId).intValue()), Boolean.valueOf(living));
+			}
+		}
+
 		// Modern SyncedData metadata can embed ItemStacks too (dropped item entities, equipment,
-		// etc.). When the two versions use different item wire formats or DataSerializer id
-		// layouts, re-encode the metadata entries (serializer ids + embedded item stacks) while
-		// keeping every other serializer payload byte-for-byte untouched. Without this, dropping
-		// an item from a 1.13.2 client to an 18w01a server makes the client parse the 18w01a
-		// short-id item inside entity metadata as the 1.13.2 boolean+VarInt item form and throw
-		// "fieldSize is too long! Length is 2, but maximum is 0".
+		// etc.). When the two versions use different item wire formats, DataSerializer id
+		// layouts or metadata slot layouts (19w08a inserted POSE / sleeping position slots),
+		// re-encode the metadata entries while keeping untouched serializer payloads verbatim.
 		if (source.packet.isModern() && targetPacket.isModern() && hasField(targetPacket, "metadata")
 				&& sourceVer != null && targetVer != null
 				&& sourceVer.protocolNumber >= 107 && targetVer.protocolNumber >= 107
 				&& (itemWireFormat(sourceVer.protocolNumber) != itemWireFormat(targetVer.protocolNumber)
-						|| (sourceVer.protocolNumber >= 352) != (targetVer.protocolNumber >= 352))) {
+						|| (sourceVer.protocolNumber >= 352) != (targetVer.protocolNumber >= 352)
+						|| (sourceVer.protocolNumber >= 461) != (targetVer.protocolNumber >= 461))) {
 			Object rawMeta = firstValue(fields, "metadata");
 			if (rawMeta instanceof byte[]) {
+				Object metaId = firstValue(fields, "id");
+				Boolean knownLiving = metaId instanceof Number
+						? modernEntityLiving.get(Integer.valueOf(((Number) metaId).intValue())) : null;
+				boolean living = knownLiving == null || knownLiving.booleanValue();
 				byte[] conv = convertModernMetadata((byte[]) rawMeta, sourceVer.protocolNumber,
-						targetVer.protocolNumber, !directTranslation);
+						targetVer.protocolNumber, !directTranslation, living);
 				if (conv != null) overrides.put("metadata", conv);
 			}
 		}
