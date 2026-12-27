@@ -21,7 +21,7 @@ public class r1_18_2_pre1 extends r22w07a {
 		this.protocolNumber = 1073741894;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.entityRemoveStatusEffect, 59, "TODO entityId, TODO").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 101, "TODO entityId, TODO effectId, byte effectAmplifier, TODO effectDurationTicks, byte flags").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityRemoveStatusEffect, 59, "VarInt entityId, VarInt");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 101, "VarInt entityId, VarInt effectId, byte effectAmplifier, VarInt effectDurationTicks, byte flags");
 	}
 }

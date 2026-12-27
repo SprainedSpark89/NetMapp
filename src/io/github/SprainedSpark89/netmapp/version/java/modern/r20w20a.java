@@ -21,7 +21,7 @@ public class r20w20a extends r20w19a {
 		this.protocolNumber = 716;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 38, "int playerId, byte, int, long seed, byte maxPlayers, TODO chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat").needsReview("NOTE(unmapped stream call i()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 38, "int playerId, byte, int, long seed, byte maxPlayers, VarInt chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 59, "int, long seed, byte, byte isDebug, byte isFlat, byte keepAllPlayerData");
 	}
 }

@@ -26,6 +26,7 @@ public class r24w04a extends r24w03b {
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.damageEvent, 26, "TODO, TODO").needsReview("NOTE(unmapped stream call n()); NOTE(helper DAMAGE_TYPE_ID_STREAM_CODEC.decode() consumes stream data); NOTE(unmapped stream call b()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.disguisedChat, 29, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 42, "int, byte, TODO, TODO, TODO, TODO, byte, byte, byte, byte").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call n()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerChat, 56, "TODO, TODO, TODO, TODO").needsReview("NOTE(unmapped stream call p()); NOTE(unmapped stream call n()); NOTE(unmapped stream call c()); NOTE(helper FilterMask.a() consumes stream data); NOTE(helper decode() consumes stream data); unresolved field in args");
 	}
 }

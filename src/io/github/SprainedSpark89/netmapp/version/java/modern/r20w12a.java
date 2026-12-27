@@ -21,20 +21,20 @@ public class r20w12a extends r20w11a {
 		this.protocolNumber = 707;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.spawnPoint, 67, "TODO pos").needsReview("NOTE(unmapped stream call e()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardDisplay, 68, "byte slot, TODO objectiveName").needsReview("NOTE(unmapped stream call e()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 69, "TODO id").needsReview("NOTE(unmapped stream call i()); NOTE(helper SynchedEntityData.a() consumes stream data); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.spawnPoint, 67, "long pos");
+		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardDisplay, 68, "byte slot, String objectiveName");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 69, "VarInt id").needsReview("NOTE(helper SynchedEntityData.a() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.attachEntity, 70, "int sourceId, int destId");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityVelocity, 71, "TODO id, short xa, short ya, short za").needsReview("NOTE(unmapped stream call i()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 72, "TODO entity, TODO slot, TODO itemStack").needsReview("NOTE(unmapped stream call i()); NOTE(unmapped stream call a()); NOTE(unmapped stream call m()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerXp, 73, "float experienceProgress, TODO experienceLevel, TODO totalExperience").needsReview("NOTE(unmapped stream call i()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerHealth, 74, "float health, TODO food, float saturation").needsReview("NOTE(unmapped stream call i()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardObjective, 75, "TODO objectiveName, byte method").needsReview("NOTE(unmapped stream call e()); NOTE(if((this.method == 0 || this.method == 2)) -> [TODO(h) displayName, TODO(a) renderType] NOTE(unmapped stream call h()) NOTE(unmapped stream call a())); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityPassengers, 76, "TODO vehicle, TODO passengers").needsReview("NOTE(unmapped stream call i()); NOTE(unmapped stream call b()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.team, 77, "TODO name, byte method").needsReview("NOTE(unmapped stream call e()); NOTE(if((this.method == 0 || this.method == 2)) -> [TODO(h) displayName, Byte options, TODO(e) nametagVisibility, TODO(e) collisionRule, TODO(a) color, TODO(h) playerPrefix, TODO(h) playerSuffix] NOTE(unmapped stream call h()) NOTE(unmapped stream call e()) NOTE(unmapped stream call a())); NOTE(if((this.method == 0 || this.method == 3 || this.method == 4)) -> [TODO(i)] NOTE(unmapped stream call i()) NOTE(for(var3 < var2) -> [TODO(e)] NOTE(unmapped stream call e()))); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardScore, 78, "TODO owner, TODO method, TODO").needsReview("NOTE(unmapped stream call e()); NOTE(unmapped stream call a()); NOTE(if((this.method != Method.b)) -> [TODO(i) score] NOTE(unmapped stream call i())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityVelocity, 71, "VarInt id, short xa, short ya, short za");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 72, "VarInt entity, VarInt slot, ItemStack itemStack");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerXp, 73, "float experienceProgress, VarInt experienceLevel, VarInt totalExperience");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerHealth, 74, "float health, VarInt food, float saturation");
+		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardObjective, 75, "String objectiveName, byte method, if ((method == 0) || (method == 2)) [String displayName, VarInt renderType]");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityPassengers, 76, "VarInt vehicle, int[] passengers");
+		reg("PLAY", "CLIENTBOUND", PacketType.team, 77, "String name, byte method, if ((method == 0) || (method == 2)) [String displayName, byte options, String nametagVisibility, String collisionRule, VarInt color, String playerPrefix, String playerSuffix], if (((method == 0) || (method == 3)) || (method == 4)) [VarInt varInt, varInt * [String string]]");
+		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardScore, 78, "String owner, VarInt method, String").needsReview("NOTE(if((this.method != Method.b)) -> [VarInt score])");
 
 		// LOGIN / CLIENTBOUND
-		reg("LOGIN", "CLIENTBOUND", PacketType.loginSuccess, 2, "TODO").needsReview("NOTE(for(var3 < var2.length) -> [Integer var2[var3]]); NOTE(unmapped stream call e()); unresolved field in args");
+		reg("LOGIN", "CLIENTBOUND", PacketType.loginSuccess, 2, "4 * [int i], String string");
 	}
 }

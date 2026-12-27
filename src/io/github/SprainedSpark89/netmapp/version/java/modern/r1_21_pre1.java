@@ -21,6 +21,6 @@ public class r1_21_pre1 extends r24w21b {
 		this.protocolNumber = 1073742023;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.openInventoryMenu, 35, "byte containerId, TODO inventoryColumns, int entityId").needsReview("NOTE(unmapped stream call l()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.openInventoryMenu, 35, "byte containerId, VarInt inventoryColumns, int entityId");
 	}
 }

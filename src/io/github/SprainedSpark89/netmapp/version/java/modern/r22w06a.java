@@ -21,6 +21,6 @@ public class r22w06a extends r22w05a {
 		this.protocolNumber = 1073741891;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 61, "TODO dimensionType, TODO, long seed, byte, byte, byte isDebug, byte isFlat, byte keepAllPlayerData").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call q()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 61, "NBT dimensionType, String, long seed, byte, byte, byte isDebug, byte isFlat, byte keepAllPlayerData");
 	}
 }

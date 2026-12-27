@@ -21,6 +21,6 @@ public class r20w14a extends r20w13b {
 		this.protocolNumber = 710;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 89, "TODO entityId, int").needsReview("NOTE(unmapped stream call i()); NOTE(for(var3 < var2) -> [TODO(o), Double, TODO(i)] NOTE(unmapped stream call o()) NOTE(unmapped stream call i()) NOTE(for(var10 < var9) -> [TODO(k), Double, Byte] NOTE(unmapped stream call k()))); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 89, "VarInt entityId, int count, count * [String string, double d, VarInt varInt, varInt * [long var11Most, long var11Least, double d2, byte b]]");
 	}
 }

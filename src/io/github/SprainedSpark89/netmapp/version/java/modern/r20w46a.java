@@ -21,6 +21,6 @@ public class r20w46a extends r20w45a {
 		this.protocolNumber = 1073741830;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 37, "TODO mapId, byte scale, byte locked, byte").needsReview("NOTE(unmapped stream call i()); NOTE(if((var1.readBoolean())) -> [TODO(i)] NOTE(unmapped stream call i()) NOTE(for(var2 < this.decorations.length) -> [TODO(a), Byte, Byte, Byte] NOTE(unmapped stream call a()) NOTE(?: [TODO(h)] / []))); NOTE(if((var7 > 0)) -> [Byte, Byte, Byte, TODO(a)] NOTE(unmapped stream call a())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 37, "VarInt mapId, byte scale, byte locked, byte flag, if (flag) != 0 [VarInt decorationsCount, decorationsCount * [VarInt varInt, byte b, byte b2, byte b3, byte flag2, if (flag2) != 0 [String string]]], byte b4, if (b4 > 0) [byte b5, byte b6, byte b7, byte[] bytes]");
 	}
 }

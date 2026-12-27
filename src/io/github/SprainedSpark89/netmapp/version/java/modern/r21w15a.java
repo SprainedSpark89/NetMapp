@@ -21,6 +21,6 @@ public class r21w15a extends r21w14a {
 		this.protocolNumber = 1073741846;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.resourcePack, 59, "TODO url, TODO hash, byte required").needsReview("NOTE(unmapped stream call p()); NOTE(unmapped stream call e()); NOTE(if((var1.readBoolean())) -> [TODO(i) prompt] NOTE(unmapped stream call i())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.resourcePack, 59, "String url, String hash, byte required, byte flag, if (flag) != 0 [String prompt]");
 	}
 }

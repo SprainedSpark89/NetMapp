@@ -21,6 +21,6 @@ public class r20w13a extends r20w12a {
 		this.protocolNumber = 708;
 
 		// PLAY / SERVERBOUND
-		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 39, "TODO pos, TODO name, TODO target, TODO pool, TODO finalState").needsReview("NOTE(unmapped stream call e()); NOTE(unmapped stream call o()); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 39, "long pos, String name, String target, String pool, String finalState");
 	}
 }

@@ -21,17 +21,17 @@ public class r1_20 extends r1_19_4 {
 		this.protocolNumber = 763;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 40, "int, byte, byte, byte, TODO, String, String, long, VarInt, VarInt, VarInt, byte, byte, byte, byte, TODO, VarInt").needsReview("NOTE(unmapped stream call readCollection()); NOTE(unmapped stream call readOptional()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 40, "int i, byte b, byte b2, byte b3, VarInt varInt, varInt * [String string], NBT nbt, String string2, String string3, long l, VarInt varInt2, VarInt varInt3, VarInt varInt4, byte b4, byte b5, byte b6, byte b7, byte flag, if (flag) != 0 [String string4, long l2], VarInt varInt5");
 		reg("PLAY", "CLIENTBOUND", PacketType.openSignEditor, 49, "long pos, byte isFrontText");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatEnd, 54, "VarInt duration");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatKill, 56, "VarInt playerId, TODO message").needsReview("NOTE(unmapped stream call readComponent()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 65, "String dimensionType, String dimension, long seed, byte, byte, byte isDebug, byte isFlat, byte dataToKeep, TODO lastDeathLocation, VarInt portalCooldown").needsReview("NOTE(unmapped stream call readOptional()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatKill, 56, "VarInt playerId, String message");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 65, "String dimensionType, String dimension, long seed, byte playerGameType, byte previousPlayerGameType, byte isDebug, byte isFlat, byte dataToKeep, byte flag, if (flag) != 0 [String string, long l], VarInt portalCooldown");
 		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 67, "long sectionPos, VarInt $$1, $$1 * [VarLong $$3]");
 
 		// PLAY / SERVERBOUND
 		reg("PLAY", "SERVERBOUND", PacketType.signUpdate, 46, "long pos, byte isFrontText, String lines0, String lines1, String lines2, String lines3");
-
+	
 		// also covers (same protocol and packet table): 1.20.1
 		this.aliases.add("1.20.1");
-	}
+}
 }

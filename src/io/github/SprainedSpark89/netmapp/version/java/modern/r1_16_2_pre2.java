@@ -21,6 +21,6 @@ public class r1_16_2_pre2 extends r1_16_2_pre1 {
 		this.protocolNumber = 746;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 32, "int x, int z, byte fullChunk, TODO availableSections, TODO heightmaps, TODO, Bytes, TODO").needsReview("NOTE(unmapped stream call i()); NOTE(unmapped stream call l()); NOTE(if((this.fullChunk)) -> [TODO(c) biomes] NOTE(unmapped stream call c())); NOTE(for(var4 < var3) -> [TODO(l)] NOTE(unmapped stream call l())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 32, "int x, int z, byte fullChunk, VarInt availableSections, NBT heightmaps, if (fullChunk) != 0 [int[] biomes], VarInt varInt, Bytes(varInt) buffer, VarInt varInt2, varInt2 * [NBT nbt]");
 	}
 }

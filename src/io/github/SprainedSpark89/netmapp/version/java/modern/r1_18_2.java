@@ -22,7 +22,7 @@ public class r1_18_2 extends r1_18 {
 
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.entityRemoveStatusEffect, 59, "VarInt entityId, VarInt");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 61, "TODO dimensionType, String, long seed, byte, byte, byte isDebug, byte isFlat, byte keepAllPlayerData").needsReview("NOTE(unmapped stream call readWithCodec()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 61, "NBT dimensionType, String, long seed, byte, byte, byte isDebug, byte isFlat, byte keepAllPlayerData");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 101, "VarInt entityId, VarInt effectId, byte effectAmplifier, VarInt effectDurationTicks, byte flags");
 	}
 }

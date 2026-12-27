@@ -21,6 +21,6 @@ public class r20w18a extends r20w17a {
 		this.protocolNumber = 714;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 59, "int, long seed, byte, TODO, byte keepAllPlayerData").needsReview("NOTE(unmapped stream call e()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 59, "int, long seed, byte, String, byte keepAllPlayerData");
 	}
 }

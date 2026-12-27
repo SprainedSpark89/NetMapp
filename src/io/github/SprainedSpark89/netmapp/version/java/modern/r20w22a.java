@@ -21,10 +21,10 @@ public class r20w22a extends r20w21a {
 		this.protocolNumber = 719;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 38, "int playerId, byte, TODO, TODO registryHolder, TODO, TODO, long seed, byte maxPlayers, TODO chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat").needsReview("NOTE(unmapped stream call i()); NOTE(for(var4 < var3) -> [TODO(o)] NOTE(unmapped stream call o())); NOTE(unmapped stream call a()); NOTE(unmapped stream call o()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 59, "TODO, TODO, long seed, byte, byte isDebug, byte isFlat, byte keepAllPlayerData").needsReview("NOTE(unmapped stream call o()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 38, "int playerId, byte, VarInt, NBT registryHolder, String, String, long seed, byte maxPlayers, VarInt chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat").needsReview("NOTE(for(var4 < var3) -> [String])");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 59, "String, String, long seed, byte, byte isDebug, byte isFlat, byte keepAllPlayerData");
 
 		// PLAY / SERVERBOUND
-		reg("PLAY", "SERVERBOUND", PacketType.jigsawGenerate, 15, "TODO pos, TODO levels, byte keepJigsaws").needsReview("NOTE(unmapped stream call e()); NOTE(unmapped stream call i()); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.jigsawGenerate, 15, "long pos, VarInt levels, byte keepJigsaws");
 	}
 }

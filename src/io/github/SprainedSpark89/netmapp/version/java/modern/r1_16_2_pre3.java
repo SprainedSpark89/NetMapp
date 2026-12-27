@@ -21,8 +21,8 @@ public class r1_16_2_pre3 extends r1_16_2_pre2 {
 		this.protocolNumber = 748;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 36, "int playerId, byte hardcore, byte, byte, TODO, TODO registryHolder, TODO, long seed, TODO maxPlayers, TODO chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat").needsReview("NOTE(unmapped stream call i()); NOTE(for(var3 < var2) -> [TODO(p)] NOTE(unmapped stream call p())); NOTE(unmapped stream call a()); NOTE(unmapped stream call p()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 57, "TODO, long seed, byte, byte, byte isDebug, byte isFlat, byte keepAllPlayerData").needsReview("NOTE(unmapped stream call p()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 59, "long, byte suppressLightUpdates, TODO").needsReview("NOTE(unmapped stream call i()); NOTE(for(var3 < this.positions.length) -> [TODO(j)] NOTE(unmapped stream call j())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 36, "int playerId, byte hardcore, byte gameType, byte previousGameType, VarInt varInt, varInt * [String string], NBT registryHolder, NBT nbt, String string2, long seed, VarInt maxPlayers, VarInt chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 57, "String, long seed, byte, byte, byte isDebug, byte isFlat, byte keepAllPlayerData");
+		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 59, "long, byte suppressLightUpdates, VarInt").needsReview("NOTE(for(var3 < this.positions.length) -> [VarLong])");
 	}
 }

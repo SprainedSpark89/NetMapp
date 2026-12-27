@@ -19,5 +19,8 @@ public class r23w35a extends r23w33a {
 		this.aliases.clear(); // drop aliases inherited from the parent table
 		this.version = "23w35a";
 		this.protocolNumber = 1073741971;
+
+		// PLAY / CLIENTBOUND
+		reg("PLAY", "CLIENTBOUND", PacketType.updateAdvancements, 109, "byte reset, TODO added, TODO removed, TODO progress").needsReview("NOTE(unmapped stream call readList()); NOTE(unmapped stream call readCollection()); NOTE(unmapped stream call readMap()); unresolved field in args");
 	}
 }

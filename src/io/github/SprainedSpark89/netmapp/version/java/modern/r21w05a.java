@@ -21,6 +21,6 @@ public class r21w05a extends r21w03a {
 		this.protocolNumber = 1073741836;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.playerMove, 53, "double x, double y, double z, float yRot, float xRot, byte, TODO id, byte dismountVehicle").needsReview("NOTE(unmapped stream call i()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerMove, 53, "double x, double y, double z, float yRot, float xRot, byte, VarInt id, byte dismountVehicle");
 	}
 }

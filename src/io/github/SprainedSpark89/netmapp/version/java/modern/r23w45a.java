@@ -21,6 +21,6 @@ public class r23w45a extends r23w44a {
 		this.protocolNumber = 1073741986;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.explosion, 30, "double x, double y, double z, float power, TODO toBlow, float knockbackX, float knockbackY, float knockbackZ, TODO blockInteraction").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call b()); NOTE(helper readParticle() consumes stream data); NOTE(helper SoundEvent.b() consumes stream data); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.explosion, 30, "double x, double y, double z, float power, TODO toBlow, float knockbackX, float knockbackY, float knockbackZ, VarInt blockInteraction").needsReview("NOTE(unmapped stream call readList()); NOTE(helper readParticle() consumes stream data); NOTE(helper SoundEvent.b() consumes stream data); unresolved field in args");
 	}
 }

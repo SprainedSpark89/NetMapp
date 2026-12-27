@@ -21,6 +21,6 @@ public class r24w19a extends r24w18a {
 		this.protocolNumber = 1073742018;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.projectilePower, 121, "TODO id, double accelerationPower").needsReview("NOTE(unmapped stream call l()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.projectilePower, 121, "VarInt id, double accelerationPower");
 	}
 }

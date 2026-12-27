@@ -21,6 +21,6 @@ public class r1_19_1_rc2 extends r1_19_1_pre6 {
 		this.protocolNumber = 1073741924;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.serverData, 66, "TODO motd, TODO iconBase64, byte previewsChat, byte enforcesSecureChat").needsReview("NOTE(unmapped stream call b()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.serverData, 66, "byte flag, if (flag) != 0 [String string], byte flag2, if (flag2) != 0 [String string2], byte previewsChat, byte enforcesSecureChat");
 	}
 }

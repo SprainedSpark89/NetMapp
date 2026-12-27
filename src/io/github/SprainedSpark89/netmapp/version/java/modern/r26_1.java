@@ -20,6 +20,25 @@ public class r26_1 extends r1_21_11 {
 		this.version = "26.1";
 		this.protocolNumber = 775;
 
+		// CONFIGURATION / SERVERBOUND
+		reg("CONFIGURATION", "SERVERBOUND", PacketType.finishConfiguration, 3, "");
+		reg("CONFIGURATION", "SERVERBOUND", PacketType.selectKnownPacks, 7, "TODO knownPacks").needsReview("NOTE(unmapped codec KnownPack.STREAM_CODEC.apply(ByteBufCodecs.list(64))); unresolved field in args");
+		reg("CONFIGURATION", "SERVERBOUND", PacketType.customClickAction, 8, "String id, TODO payload").needsReview("NOTE(unmapped codec UNTRUSTED_TAG_CODEC); unresolved field in args");
+		reg("CONFIGURATION", "SERVERBOUND", PacketType.acceptCodeOfConduct, 9, "");
+
+		// CONFIGURATION / CLIENTBOUND
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.disconnect, 2, "NBT reason");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.finishConfiguration, 3, "");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.resetChat, 6, "");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.registryData, 7, "TODO registry, TODO entries").needsReview("NOTE(unmapped codec REGISTRY_KEY_STREAM_CODEC); NOTE(unmapped codec PackedRegistryEntry.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.resourcePackPush, 9, "long idMost, long idLeast, String url, String hash, byte required, NBT prompt");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.selectKnownPacks, 14, "TODO knownPacks").needsReview("NOTE(unmapped codec KnownPack.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.customReportDetails, 15, "TODO details").needsReview("NOTE(unmapped codec DETAILS_STREAM_CODEC); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.serverLinks, 16, "TODO links").needsReview("NOTE(unmapped codec ServerLinks.UNTRUSTED_LINKS_STREAM_CODEC); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.clearDialog, 17, "");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.showDialog, 18, "TODO dialog").needsReview("NOTE(unmapped codec Dialog.CONTEXT_FREE_STREAM_CODEC.map(Holder::direct, Holder::value)); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.codeOfConduct, 19, "String codeOfConduct");
+
 		// PLAY / SERVERBOUND
 		reg("PLAY", "SERVERBOUND", PacketType.attack, 1, "VarInt entityId");
 		reg("PLAY", "SERVERBOUND", PacketType.queryBlockEntityNbt, 2, "VarInt transactionId, long pos");
@@ -28,9 +47,9 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "SERVERBOUND", PacketType.changeGameMode, 5, "TODO mode").needsReview("NOTE(unmapped codec GameType.STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.chatAck, 6, "VarInt");
 		reg("PLAY", "SERVERBOUND", PacketType.chatCommand, 7, "String");
-		reg("PLAY", "SERVERBOUND", PacketType.chatCommandSigned, 8, "String, TODO, long").needsReview("NOTE(unmapped stream call readInstant()); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.chatMessage, 9, "String, TODO, long, TODO").needsReview("NOTE(unmapped stream call readInstant()); NOTE(unmapped stream call readNullable()); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.chatSessionUpdate, 10, "").needsReview("NOTE(helper read() consumes stream data)");
+		reg("PLAY", "SERVERBOUND", PacketType.chatCommandSigned, 8, "String, long, long");
+		reg("PLAY", "SERVERBOUND", PacketType.chatMessage, 9, "String string, long l, long l2, byte flag, if (flag) != 0 [byte b]");
+		reg("PLAY", "SERVERBOUND", PacketType.chatSessionUpdate, 10, "").needsReview("NOTE(helper Data.read() consumes stream data)");
 		reg("PLAY", "SERVERBOUND", PacketType.chunkBatchReceived, 11, "float");
 		reg("PLAY", "SERVERBOUND", PacketType.clientStatus, 12, "VarInt action");
 		reg("PLAY", "SERVERBOUND", PacketType.clientTickEnd, 13, "");
@@ -92,7 +111,26 @@ public class r26_1 extends r1_21_11 {
 
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.addEntity, 1, "VarInt id, long uuidMost, long uuidLeast, VarInt type, double x, double y, double z, double movement_x, double movement_y, double movement_z, byte xRot, byte yRot, byte yHeadRot, VarInt data");
+		reg("PLAY", "CLIENTBOUND", PacketType.blockEntityUpdate, 6, "long getPos, VarInt getType, NBT getTag");
+		reg("PLAY", "CLIENTBOUND", PacketType.blockEvent, 7, "long pos, byte b0, byte b1, VarInt block");
+		reg("PLAY", "CLIENTBOUND", PacketType.blockUpdate, 8, "long getPos, VarInt getBlockState");
 		reg("PLAY", "CLIENTBOUND", PacketType.bossEvent, 9, "long idMost, long idLeast, VarInt type").needsReview("NOTE(helper decode() consumes stream data)");
+		reg("PLAY", "CLIENTBOUND", PacketType.difficulty, 10, "TODO difficulty, byte locked").needsReview("NOTE(unmapped codec Difficulty.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.chunkBatchStart, 12, "");
+		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 15, "VarInt id, VarInt start, VarInt length, TODO suggestions").needsReview("NOTE(unmapped codec ClientboundCommandSuggestionsPacket.Entry.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 18, "VarInt containerId, VarInt stateId, TODO items, ItemStack carriedItem").needsReview("NOTE(unmapped codec ItemStack.OPTIONAL_LIST_STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 20, "TODO containerId, VarInt stateId, short slot, ItemStack itemStack").needsReview("NOTE(unmapped stream call readContainerId()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.itemCooldown, 22, "String cooldownGroup, VarInt duration");
+		reg("PLAY", "CLIENTBOUND", PacketType.damageEvent, 25, "VarInt, TODO").needsReview("NOTE(helper decode() consumes stream data); NOTE(unmapped stream call readOptional()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.debugBlockValue, 26, "long blockPos, TODO update").needsReview("NOTE(unmapped codec Update.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.debugChunkValue, 27, "TODO chunkPos, TODO update").needsReview("NOTE(unmapped codec ChunkPos.STREAM_CODEC); NOTE(unmapped codec Update.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.debugEntityValue, 28, "VarInt entityId, TODO update").needsReview("NOTE(unmapped codec Update.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.debugEvent, 29, "TODO event").needsReview("NOTE(unmapped codec Event.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.deleteChat, 31, "").needsReview("NOTE(helper Packed.read() consumes stream data)");
+		reg("PLAY", "CLIENTBOUND", PacketType.disconnect, 32, "NBT reason");
+		reg("PLAY", "CLIENTBOUND", PacketType.disguisedChat, 33, "NBT message, TODO chatType").needsReview("NOTE(unmapped codec Bound.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityPositionSync, 35, "VarInt id, TODO values, byte onGround").needsReview("NOTE(unmapped codec PositionMoveRotation.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.explosion, 36, "double centerX, double centerY, double centerZ, float radius, int blockCount, double playerKnockbackX, double playerKnockbackY, double playerKnockbackZ, TODO explosionParticle, TODO explosionSound, TODO blockParticles").needsReview("NOTE(unmapped codec ParticleTypes.STREAM_CODEC); NOTE(unmapped codec SoundEvent.STREAM_CODEC); NOTE(unmapped codec WeightedList.streamCodec(ExplosionParticleInfo.STREAM_CODEC)); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.gameRuleValues, 39, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.gameTestHighlightPos, 40, "long absolutePos, long relativePos");
 		reg("PLAY", "CLIENTBOUND", PacketType.openInventoryMenu, 41, "TODO containerId, VarInt inventoryColumns, int entityId").needsReview("NOTE(unmapped stream call readContainerId()); unresolved field in args");
@@ -103,7 +141,7 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "CLIENTBOUND", PacketType.worldEvent, 46, "int type, long pos, int data, byte globalEvent");
 		reg("PLAY", "CLIENTBOUND", PacketType.particle, 47, "byte overrideLimiter, byte alwaysShow, double x, double y, double z, float xDist, float yDist, float zDist, float maxSpeed, int count").needsReview("NOTE(helper decode() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 48, "VarInt x, VarInt z");
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 49, "int, byte, TODO, VarInt, VarInt, VarInt, byte, byte, byte, byte").needsReview("NOTE(unmapped stream call readCollection()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 49, "int i, byte b, VarInt varInt, varInt * [String string], VarInt varInt2, VarInt varInt3, VarInt varInt4, byte b2, byte b3, byte b4, byte b5");
 		reg("PLAY", "CLIENTBOUND", PacketType.lowDiskSpaceWarning, 50, "");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 51, "TODO mapId, byte scale, byte locked, TODO decorations, TODO colorPatch").needsReview("NOTE(unmapped codec MapId.STREAM_CODEC); NOTE(unmapped codec MapDecoration.STREAM_CODEC.apply(ByteBufCodecs.list()).apply(ByteBufCodecs::optional)); NOTE(unmapped codec MapPatch.STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 52, "TODO containerId, VarInt villagerLevel, VarInt villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(unmapped stream call readContainerId()); NOTE(helper decode() consumes stream data); unresolved field in args");
@@ -124,22 +162,22 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatEnter, 67, "");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatKill, 68, "VarInt playerId, NBT message");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerInfoRemove, 69, "TODO").needsReview("NOTE(unmapped stream call readList()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerInfoUpdate, 70, "TODO actions, TODO entries").needsReview("NOTE(unmapped stream call readEnumSet()); NOTE(unmapped stream call readList()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerInfoUpdate, 70, "VarInt actions, VarInt varInt, varInt * [long uuidMost, long uuidLeast]");
 		reg("PLAY", "CLIENTBOUND", PacketType.lookAt, 71, "VarInt fromAnchor, double x, double y, double z, byte atEntity, if (atEntity) != 0 [VarInt entity, VarInt toAnchor]");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerMove, 72, "VarInt id, TODO change, TODO relatives").needsReview("NOTE(unmapped codec PositionMoveRotation.STREAM_CODEC); NOTE(unmapped codec Relative.SET_STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRotation, 73, "float yRot, byte relativeY, float xRot, byte relativeX");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipeBookAdd, 74, "TODO entries, byte replace").needsReview("NOTE(unmapped codec ClientboundRecipeBookAddPacket.Entry.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipeBookRemove, 75, "TODO recipes").needsReview("NOTE(unmapped codec RecipeDisplayId.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipeBookSettings, 76, "TODO bookSettings").needsReview("NOTE(unmapped codec RecipeBookSettings.STREAM_CODEC); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.removeEntities, 77, "TODO entityIds").needsReview("NOTE(unmapped stream call readIntIdList()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.removeEntities, 77, "int[] entityIds");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityRemoveStatusEffect, 78, "VarInt entityId, TODO effect").needsReview("NOTE(unmapped codec MobEffect.STREAM_CODEC); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.resetScore, 79, "String, TODO").needsReview("NOTE(unmapped stream call readNullable()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.resetScore, 79, "String string, byte flag, if (flag) != 0 [String string2]");
 		reg("PLAY", "CLIENTBOUND", PacketType.resourcePackPop, 80, "TODO").needsReview("NOTE(unmapped stream call readOptional()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.resourcePackPush, 81, "long idMost, long idLeast, String url, String hash, byte required, NBT prompt");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 82, "byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityHeadAngles, 83, "VarInt entityId, byte yHeadRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 84, "long sectionPos, VarInt count").needsReview("NOTE(for(i < count) -> [VarLong packedChange])");
-		reg("PLAY", "CLIENTBOUND", PacketType.selectAdvancementsTab, 85, "TODO tab").needsReview("NOTE(unmapped stream call readNullable()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.selectAdvancementsTab, 85, "byte flag, if (flag) != 0 [String string]");
 		reg("PLAY", "CLIENTBOUND", PacketType.serverData, 86, "NBT motd, byte[] iconBytes");
 		reg("PLAY", "CLIENTBOUND", PacketType.setActionBarText, 87, "NBT text");
 		reg("PLAY", "CLIENTBOUND", PacketType.setBorderCenter, 88, "double newCenterX, double newCenterZ");
@@ -153,7 +191,7 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "CLIENTBOUND", PacketType.setCursorItem, 96, "ItemStack contents");
 		reg("PLAY", "CLIENTBOUND", PacketType.spawnPoint, 97, "TODO respawnData").needsReview("NOTE(unmapped codec RespawnData.STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardDisplay, 98, "VarInt slot, String objectiveName");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 99, "VarInt").needsReview("NOTE(while(((id = input.readUnsignedByte()) != 255)) ->  NOTE(helper read() consumes stream data))");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 99, "VarInt").needsReview("NOTE(while(((id = input.readUnsignedByte()) != 255)) ->  NOTE(helper DataValue.read() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.attachEntity, 100, "int sourceId, int destId");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityVelocity, 101, "VarInt id, double movementX, double movementY, double movementZ");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 102, "VarInt entity").needsReview("NOTE(do-while(((slotId & -128) != 0)) -> [Byte slotId, ItemStack itemStack])");
@@ -163,7 +201,7 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardObjective, 106, "String objectiveName, byte method").needsReview("NOTE(if((this.method != 0 && this.method != 2)) -> else[NBT displayName, VarInt renderType] NOTE(helper decode() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPassengers, 107, "VarInt vehicle, int[] passengers");
 		reg("PLAY", "CLIENTBOUND", PacketType.setPlayerInventory, 108, "VarInt slot, ItemStack contents");
-		reg("PLAY", "CLIENTBOUND", PacketType.team, 109, "String name, byte method").needsReview("NOTE(if((shouldHavePlayerList(this.method))) -> [TODO(readList) players] NOTE(unmapped stream call readList()))");
+		reg("PLAY", "CLIENTBOUND", PacketType.team, 109, "String name, byte method, if (((method == 0) || (method == 3)) || (method == 4)) [VarInt varInt, varInt * [String string]]");
 		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardScore, 110, "String owner, String objectiveName, VarInt score, NBT display, TODO numberFormat").needsReview("NOTE(unmapped codec NumberFormatTypes.OPTIONAL_STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.setSimulationDistance, 111, "VarInt");
 		reg("PLAY", "CLIENTBOUND", PacketType.setSubtitleText, 112, "NBT text");
@@ -198,9 +236,20 @@ public class r26_1 extends r1_21_11 {
 
 		// LOGIN / SERVERBOUND
 		reg("LOGIN", "SERVERBOUND", PacketType.loginCustomPayload, 2, "VarInt transactionId");
+		reg("LOGIN", "SERVERBOUND", PacketType.loginAcknowledged, 3, "");
 
+		// LOGIN / CLIENTBOUND
+		reg("LOGIN", "CLIENTBOUND", PacketType.loginFail, 0, "NBT reason");
+		reg("LOGIN", "CLIENTBOUND", PacketType.loginSuccess, 2, "TODO gameProfile").needsReview("NOTE(unmapped codec ByteBufCodecs.GAME_PROFILE); unresolved field in args");
+
+		// STATUS / SERVERBOUND
+		reg("STATUS", "SERVERBOUND", PacketType.serverStatus, 0, "");
+
+		// STATUS / CLIENTBOUND
+		reg("STATUS", "CLIENTBOUND", PacketType.serverStatus, 0, "TODO status").needsReview("NOTE(unmapped codec ByteBufCodecs.lenientJson(32767).apply(ByteBufCodecs.fromCodec(OPS, ServerStatus.CODEC))); unresolved field in args");
+	
 		// also covers (same protocol and packet table): 26.1.1, 26.1.2
 		this.aliases.add("26.1.1");
 		this.aliases.add("26.1.2");
-	}
+}
 }

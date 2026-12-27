@@ -21,10 +21,8 @@ public class r23w51b extends r1_20_4_rc1 {
 		this.protocolNumber = 1073741994;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.entityRemoveStatusEffect, 65, "TODO, TODO").needsReview("NOTE(unmapped stream call n()); NOTE(unmapped stream call a()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 114, "TODO entityId, TODO effect, byte effectAmplifier, TODO effectDurationTicks, byte flags").needsReview("NOTE(unmapped stream call n()); NOTE(unmapped stream call a()); unresolved field in args");
-
-		// PLAY / SERVERBOUND
-		reg("PLAY", "SERVERBOUND", PacketType.beacon, 43, "TODO, TODO").needsReview("NOTE(unmapped stream call b()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityRemoveStatusEffect, 65, "VarInt, VarInt");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 113, "VarInt entityId, VarInt varInt, varInt * [VarInt $$1, double $$2, VarInt varInt2, varInt2 * [long uuidMost, long uuidLeast, double d, byte b]]");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 114, "VarInt entityId, VarInt effect, byte effectAmplifier, VarInt effectDurationTicks, byte flags");
 	}
 }

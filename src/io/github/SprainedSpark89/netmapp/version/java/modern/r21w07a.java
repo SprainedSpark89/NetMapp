@@ -21,6 +21,6 @@ public class r21w07a extends r21w06a {
 		this.protocolNumber = 1073741839;
 
 		// PLAY / SERVERBOUND
-		reg("PLAY", "SERVERBOUND", PacketType.clientSettings, 5, "TODO language, byte viewDistance, TODO chatVisibility, byte chatColors, byte modelCustomisation, TODO mainHand, byte textFilteringEnabled").needsReview("NOTE(unmapped stream call e()); NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.clientSettings, 5, "String language, byte viewDistance, VarInt chatVisibility, byte chatColors, byte modelCustomisation, VarInt mainHand, byte textFilteringEnabled");
 	}
 }

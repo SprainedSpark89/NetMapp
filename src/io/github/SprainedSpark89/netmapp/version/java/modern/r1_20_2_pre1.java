@@ -21,7 +21,7 @@ public class r1_20_2_pre1 extends r23w35a {
 		this.protocolNumber = 1073741972;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 42, "int, byte, TODO, TODO, TODO, TODO, byte, byte, byte").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call m()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 42, "int i, byte b, VarInt varInt, varInt * [String string], VarInt varInt2, VarInt varInt3, VarInt varInt4, byte b2, byte b3, byte b4");
 
 		// PLAY / SERVERBOUND
 		reg("PLAY", "SERVERBOUND", PacketType.clientSettings, 9, "");
@@ -32,7 +32,7 @@ public class r1_20_2_pre1 extends r23w35a {
 		reg("CONFIGURATION", "SERVERBOUND", PacketType.finishConfiguration, 2, "");
 		reg("CONFIGURATION", "SERVERBOUND", PacketType.keepAlive, 3, "long id");
 		reg("CONFIGURATION", "SERVERBOUND", PacketType.pong, 4, "int id");
-		reg("CONFIGURATION", "SERVERBOUND", PacketType.resourcePack, 5, "TODO action").needsReview("NOTE(unmapped stream call b()); unresolved field in args");
+		reg("CONFIGURATION", "SERVERBOUND", PacketType.resourcePack, 5, "VarInt action");
 		reg("CONFIGURATION", "SERVERBOUND", PacketType.bundleDelimiter, 6, "");
 	}
 }

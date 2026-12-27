@@ -21,6 +21,6 @@ public class r1_16_4_pre2 extends r1_16_4_pre1 {
 		this.protocolNumber = 1073741826;
 
 		// LOGIN / CLIENTBOUND
-		reg("LOGIN", "CLIENTBOUND", PacketType.hello, 1, "TODO serverId, TODO publicKey, TODO nonce").needsReview("NOTE(unmapped stream call e()); NOTE(unmapped stream call a()); unresolved field in args");
+		reg("LOGIN", "CLIENTBOUND", PacketType.hello, 1, "String serverId, byte[] publicKey, byte[] nonce");
 	}
 }

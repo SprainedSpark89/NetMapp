@@ -21,6 +21,6 @@ public class r1_19_3_rc3 extends r1_19_3_rc2 {
 		this.protocolNumber = 1073741938;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 61, "TODO dimensionType, TODO dimension, long seed, byte, byte, byte isDebug, byte isFlat, byte dataToKeep, TODO lastDeathLocation").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call b()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 61, "String dimensionType, String dimension, long seed, byte playerGameType, byte previousPlayerGameType, byte isDebug, byte isFlat, byte dataToKeep, byte flag, if (flag) != 0 [String string, long l]");
 	}
 }

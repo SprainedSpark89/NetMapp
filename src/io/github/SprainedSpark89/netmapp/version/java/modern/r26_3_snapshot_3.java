@@ -21,10 +21,10 @@ public class r26_3_snapshot_3 extends r26_3_snapshot_2 {
 		this.protocolNumber = 1073742149;
 
 		// CONFIGURATION / CLIENTBOUND
-		reg("CONFIGURATION", "CLIENTBOUND", PacketType.postEffects, 10, "TODO").needsReview("NOTE(unmapped stream call readList()); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.postEffects, 10, "VarInt varInt, varInt * [String string]");
 		reg("CONFIGURATION", "CLIENTBOUND", PacketType.storeCookie, 11, "String").needsReview("NOTE(helper PAYLOAD_STREAM_CODEC.decode() consumes stream data)");
 		reg("CONFIGURATION", "CLIENTBOUND", PacketType.transfer, 12, "String, VarInt");
-		reg("CONFIGURATION", "CLIENTBOUND", PacketType.updateEnabledFeatures, 13, "TODO").needsReview("NOTE(unmapped stream call readCollection()); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.updateEnabledFeatures, 13, "VarInt varInt, varInt * [String string]");
 		reg("CONFIGURATION", "CLIENTBOUND", PacketType.tags, 14, "TODO tags").needsReview("NOTE(unmapped stream call readMap()); unresolved field in args");
 		reg("CONFIGURATION", "CLIENTBOUND", PacketType.selectKnownPacks, 15, "TODO knownPacks").needsReview("NOTE(unmapped codec KnownPack.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("CONFIGURATION", "CLIENTBOUND", PacketType.customReportDetails, 16, "TODO details").needsReview("NOTE(unmapped codec DETAILS_STREAM_CODEC); unresolved field in args");
@@ -43,11 +43,11 @@ public class r26_3_snapshot_3 extends r26_3_snapshot_2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 54, "VarInt entityId, VarInt properties, byte yRot, byte xRot").needsReview("NOTE(helper VecDelta.read() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 56, "VarInt entityId, byte onGround, byte yRot, byte xRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.vehicleMove, 57, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.postEffects, 82, "TODO").needsReview("NOTE(unmapped stream call readList()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.postEffects, 82, "VarInt varInt, varInt * [String string]");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 83, "byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityHeadAngles, 84, "VarInt entityId, byte yHeadRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 85, "long sectionPos, VarInt count").needsReview("NOTE(for(i < count) -> [VarLong packedChange])");
-		reg("PLAY", "CLIENTBOUND", PacketType.selectAdvancementsTab, 86, "TODO tab").needsReview("NOTE(unmapped stream call readNullable()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.selectAdvancementsTab, 86, "byte flag, if (flag) != 0 [String string]");
 		reg("PLAY", "CLIENTBOUND", PacketType.serverData, 87, "NBT motd, byte[] iconBytes");
 		reg("PLAY", "CLIENTBOUND", PacketType.setActionBarText, 88, "NBT text");
 		reg("PLAY", "CLIENTBOUND", PacketType.setBorderCenter, 89, "double newCenterX, double newCenterZ");

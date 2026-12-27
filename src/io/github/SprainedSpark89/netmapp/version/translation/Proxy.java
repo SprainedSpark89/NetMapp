@@ -2625,6 +2625,49 @@ public class Proxy {
 				&& hasField(targetPacket, "heightmaps") && firstValue(fields, "heightmaps") == null) {
 			overrides.put("heightmaps", new Nbt(Nbt.TAG_COMPOUND, "", new ArrayList<Object>()));
 		}
+		// 1.14.4's chunk renderer workers look up block entities through a RegionRenderCache using
+		// WorldChunk.getBlockEntity(IMMEDIATE), which creates a missing block entity and mutates the
+		// client's shared World.blockEntities list off-thread. With flat block-state ids carried
+		// unchanged in direct mode, many positions decode as 1.14.4 blocks that own block entities;
+		// if the packet did not seed them on the main thread, the render workers create thousands
+		// concurrently and corrupt the world lists (NullPointerException/ConcurrentModificationException
+		// in World.tickBlockEntities). Keep the block states untouched, but include a minimal
+		// block-entity tag for each such position so the client creates them while handling the
+		// chunk packet on the main thread.
+		if (directTranslation && targetPacket.packetType == PacketType.worldChunk && targetPacket.isModern()
+				&& source.packet.isModern() && sourceVer != null && targetVer != null
+				&& targetVer.protocolNumber == 498 && sourceVer.protocolNumber >= 440
+				&& sourceVer.protocolNumber != targetVer.protocolNumber
+				&& hasField(targetPacket, "blockEntityCount") && hasField(targetPacket, "blockEntity")) {
+			List<Object> existing = fields.get("blockEntity");
+			if (existing == null) existing = new ArrayList<Object>();
+			Object rawChunk = firstValue(fields, "data");
+			Object sectionMask = firstValue(fields, "sections");
+			Object chunkXValue = firstValue(fields, "chunkX");
+			Object chunkZValue = firstValue(fields, "chunkZ");
+			if (rawChunk instanceof byte[] && sectionMask instanceof Number
+					&& chunkXValue instanceof Number && chunkZValue instanceof Number) {
+				Set<Long> occupied = new HashSet<Long>();
+				for (Object entry : existing) {
+					if (!(entry instanceof Nbt)) continue;
+					int ex = nbtInt((Nbt) entry, "x");
+					int ey = nbtInt((Nbt) entry, "y");
+					int ez = nbtInt((Nbt) entry, "z");
+					if (ex != Integer.MIN_VALUE && ey != Integer.MIN_VALUE && ez != Integer.MIN_VALUE) {
+						occupied.add(blockPosKey1144(ex, ey, ez));
+					}
+				}
+				List<Object> seeded = synthesize1144BlockEntities((byte[]) rawChunk,
+						((Number) sectionMask).intValue(), ((Number) chunkXValue).intValue(),
+						((Number) chunkZValue).intValue(), occupied);
+				if (seeded != null && !seeded.isEmpty()) {
+					List<Object> combined = new ArrayList<Object>(existing);
+					combined.addAll(seeded);
+					fields.put("blockEntity", combined);
+					overrides.put("blockEntityCount", Integer.valueOf(combined.size()));
+				}
+			}
+		}
 
 		// 1.14 Join Game replaced difficulty with a server view distance; older sources lack
 		// the field, so use a sensible non-zero default instead of 0.
@@ -3105,6 +3148,151 @@ public class Proxy {
 				}
 			}
 		}
+	}
+
+	// 1.14.4 Block.STATE_REGISTRY state ids whose block implements EntityBlock (block entity provider).
+	// Generated from the 1.14.4 client registry (11271 states, 1351 block-entity states). Direct
+	// mode leaves state ids untouched, so target 1.14.4 chunks can decode to these states even when
+	// the source version meant a different block.
+	private static final int[] BLOCK_ENTITY_STATE_RANGES_1144 = new int[] {
+			233, 244, 1048, 1303, 1399, 1410, 1951, 1951, 2032, 2055, 3371, 3570,
+			3733, 3780, 3962, 3963, 5116, 5124, 5129, 5129, 5235, 5242, 5628, 5640,
+			5954, 6073, 6086, 6109, 6142, 6189, 6192, 6201, 6299, 6310, 7361, 7680,
+			8688, 8712, 8736, 8837, 9113, 9114, 11135, 11162, 11177, 11192,
+			11198, 11213, 11216, 11247, 11252, 11261
+	};
+	private static final long[] BLOCK_ENTITY_STATES_1144 = buildStateBits(BLOCK_ENTITY_STATE_RANGES_1144);
+
+	private static long[] buildStateBits(int[] ranges) {
+		int max = ranges[ranges.length - 1] + 1;
+		long[] bits = new long[(max + 63) >>> 6];
+		for (int i = 0; i + 1 < ranges.length; i += 2) {
+			for (int id = ranges[i]; id <= ranges[i + 1]; id++) {
+				bits[id >>> 6] |= 1L << (id & 63);
+			}
+		}
+		return bits;
+	}
+
+	private static boolean is1144BlockEntityState(int stateId) {
+		return stateId >= 0 && (stateId >>> 6) < BLOCK_ENTITY_STATES_1144.length
+				&& (BLOCK_ENTITY_STATES_1144[stateId >>> 6] & (1L << (stateId & 63))) != 0L;
+	}
+
+	private static long blockPosKey1144(int x, int y, int z) {
+		return ((long) (x + 30000000) << 38) | ((long) (y & 0xFFF) << 26) | (long) (z + 30000000);
+	}
+
+	private static int nbtInt(Nbt compound, String name) {
+		if (compound == null || !(compound.value instanceof List)) return Integer.MIN_VALUE;
+		for (Object child : (List<?>) compound.value) {
+			if (!(child instanceof Nbt)) continue;
+			Nbt tag = (Nbt) child;
+			if (name.equals(tag.name) && tag.value instanceof Number) {
+				return ((Number) tag.value).intValue();
+			}
+		}
+		return Integer.MIN_VALUE;
+	}
+
+	private static int readVarIntFrom(ByteBuffer buf) {
+		int value = 0;
+		for (int shift = 0; shift < 35; shift += 7) {
+			if (!buf.hasRemaining()) return Integer.MIN_VALUE;
+			int b = buf.get() & 0xFF;
+			value |= (b & 0x7F) << shift;
+			if ((b & 0x80) == 0) return value;
+		}
+		return Integer.MIN_VALUE;
+	}
+
+	/**
+	 * Decodes the 1.14+ (18w43a+) chunk section palettes and returns minimal NBT compounds for
+	 * positions whose target 1.14.4 block state owns a block entity. The chunk block-state bytes
+	 * are not changed; these entries only make the client create those block entities on the main
+	 * thread instead of having chunk render workers create them concurrently.
+	 */
+	private static List<Object> synthesize1144BlockEntities(byte[] data, int sectionMask, int chunkX,
+			int chunkZ, Set<Long> occupied) {
+		if (data == null || data.length == 0) return null;
+		ByteBuffer buf = ByteBuffer.wrap(data);
+		List<Object> out = new ArrayList<Object>();
+		int worldBaseX = chunkX << 4;
+		int worldBaseZ = chunkZ << 4;
+		try {
+			for (int section = 0; section < 16; section++) {
+				if ((sectionMask & (1 << section)) == 0) continue;
+				if (buf.remaining() < 3) return null;
+				buf.getShort(); // non-air block count
+				int rawBits = buf.get() & 0xFF;
+				int bits;
+				boolean direct;
+				if (rawBits <= 4) {
+					bits = 4;
+					direct = false;
+				} else if (rawBits <= 8) {
+					bits = rawBits;
+					direct = false;
+				} else {
+					// 1.14.4 Block.STATE_REGISTRY has 11271 entries -> ceil(log2) = 14 bits.
+					bits = 14;
+					direct = true;
+				}
+				int[] palette = null;
+				boolean[] paletteHasBlockEntity = null;
+				if (!direct) {
+					int paletteSize = readVarIntFrom(buf);
+					if (paletteSize < 0 || paletteSize > 4096) return null;
+					palette = new int[paletteSize];
+					paletteHasBlockEntity = new boolean[paletteSize];
+					for (int i = 0; i < paletteSize; i++) {
+						int state = readVarIntFrom(buf);
+						if (state == Integer.MIN_VALUE) return null;
+						palette[i] = state;
+						paletteHasBlockEntity[i] = is1144BlockEntityState(state);
+					}
+				}
+				int longCount = readVarIntFrom(buf);
+				if (longCount < 0 || longCount > 4096 || buf.remaining() < longCount * 8) return null;
+				long[] storage = new long[longCount];
+				for (int i = 0; i < longCount; i++) storage[i] = buf.getLong();
+				int expectedLongs = (4096 * bits + 63) >>> 6;
+				if (longCount != expectedLongs) return null;
+				long mask = (1L << bits) - 1L;
+				for (int index = 0; index < 4096; index++) {
+					int bitIndex = index * bits;
+					int longIndex = bitIndex >>> 6;
+					int offset = bitIndex & 63;
+					long value = storage[longIndex] >>> offset;
+					if (offset + bits > 64 && longIndex + 1 < storage.length) {
+						value |= storage[longIndex + 1] << (64 - offset);
+					}
+					int paletteIndex = (int) (value & mask);
+					if (direct) {
+						if (!is1144BlockEntityState(paletteIndex)) continue;
+					} else {
+						if (paletteIndex >= palette.length || !paletteHasBlockEntity[paletteIndex]) continue;
+					}
+					int x = index & 15;
+					int y = (index >>> 8) & 15;
+					int z = (index >>> 4) & 15;
+					int worldX = worldBaseX + x;
+					int worldY = (section << 4) + y;
+					int worldZ = worldBaseZ + z;
+					long key = blockPosKey1144(worldX, worldY, worldZ);
+					if (occupied.contains(key)) continue;
+					occupied.add(key);
+					List<Object> children = new ArrayList<Object>(3);
+					children.add(new Nbt(Nbt.TAG_INT, "x", Integer.valueOf(worldX)));
+					children.add(new Nbt(Nbt.TAG_INT, "y", Integer.valueOf(worldY)));
+					children.add(new Nbt(Nbt.TAG_INT, "z", Integer.valueOf(worldZ)));
+					out.add(new Nbt(Nbt.TAG_COMPOUND, "", children));
+				}
+			}
+		} catch (RuntimeException e) {
+			return null;
+		}
+		return out;
 	}
 
 	private static Object firstValue(Map<String, List<Object>> fields, String name) {

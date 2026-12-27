@@ -9,7 +9,7 @@ public class r13w41a extends ModernVersion {
       this.aliases.clear();
       this.version = "13w41a";
       this.protocolNumber = 0;
-      this.reg("HANDSHAKE", "SERVERBOUND", PacketType.handshake, 0, "VarInt version, String address, VarInt port, VarInt");
+      this.reg("HANDSHAKE", "SERVERBOUND", PacketType.handshake, 0, "VarInt version, String address, VarInt port, VarInt nextState");
       this.reg("PLAY", "CLIENTBOUND", PacketType.keepAlive, 0, "int timeMillis");
       this.reg(
          "PLAY", "CLIENTBOUND", PacketType.login, 1, "int gameVersion, String string, byte i, byte dimension, byte, byte worldHeight, byte maxPlayerCount"

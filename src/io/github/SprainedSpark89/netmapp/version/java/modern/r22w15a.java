@@ -21,6 +21,6 @@ public class r22w15a extends r22w14a {
 		this.protocolNumber = 1073741903;
 
 		// PLAY / SERVERBOUND
-		reg("PLAY", "SERVERBOUND", PacketType.beacon, 36, "TODO primary, TODO secondary").needsReview("NOTE(unmapped stream call b()); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.beacon, 36, "byte flag, if (flag) != 0 [VarInt varInt], byte flag2, if (flag2) != 0 [VarInt varInt2]");
 	}
 }

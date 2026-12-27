@@ -21,7 +21,7 @@ public class r1_17_1_rc1 extends r1_17_1_pre3 {
 		this.protocolNumber = 1073741863;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.removeEntities, 58, "TODO entityIds").needsReview("NOTE(unmapped stream call a()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.removeEntities, 58, "int[] entityIds");
 
 		// present in the parent, gone in this version
 		unreg(PacketType.unknownClientboundRemoveEntityPacket, "PLAY", "CLIENTBOUND");

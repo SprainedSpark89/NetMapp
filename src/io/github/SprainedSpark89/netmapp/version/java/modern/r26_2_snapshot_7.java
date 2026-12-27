@@ -24,7 +24,7 @@ public class r26_2_snapshot_7 extends r26_2_snapshot_6 {
 		reg("PLAY", "SERVERBOUND", PacketType.spectatorAction, 62, "TODO spectateEntityId").needsReview("NOTE(unmapped codec ByteBufCodecs.OPTIONAL_VAR_INT); unresolved field in args");
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 49, "int, byte, TODO, VarInt, VarInt, VarInt, byte, byte, byte, byte, byte").needsReview("NOTE(unmapped stream call readCollection()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 49, "int i, byte b, VarInt varInt, varInt * [String string], VarInt varInt2, VarInt varInt3, VarInt varInt4, byte b2, byte b3, byte b4, byte b5, byte b6");
 
 		// present in the parent, gone in this version
 		unreg(PacketType.unknownServerboundSpectateEntityPacket, "PLAY", "SERVERBOUND");

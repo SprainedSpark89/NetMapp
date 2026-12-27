@@ -21,9 +21,9 @@ public class r1_19_1_pre2 extends r1_19_1_rc1 {
 		this.protocolNumber = 1073741919;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.systemChat, 95, "TODO, byte").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.systemChat, 95, "String, byte");
 
 		// LOGIN / SERVERBOUND
-		reg("LOGIN", "SERVERBOUND", PacketType.hello, 0, "TODO, TODO, TODO").needsReview("NOTE(unmapped stream call e()); NOTE(unmapped stream call b()); unresolved field in args");
+		reg("LOGIN", "SERVERBOUND", PacketType.hello, 0, "String, TODO, TODO").needsReview("NOTE(unmapped stream call readOptional()); unresolved field in args");
 	}
 }

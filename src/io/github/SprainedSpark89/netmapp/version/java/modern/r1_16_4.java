@@ -25,8 +25,8 @@ public class r1_16_4 extends r1_16_3 {
 
 		// LOGIN / CLIENTBOUND
 		reg("LOGIN", "CLIENTBOUND", PacketType.hello, 1, "String serverId, byte[] publicKey, byte[] nonce");
-
+	
 		// also covers (same protocol and packet table): 1.16.5
 		this.aliases.add("1.16.5");
-	}
+}
 }

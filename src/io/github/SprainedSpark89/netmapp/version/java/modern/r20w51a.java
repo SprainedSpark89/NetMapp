@@ -21,6 +21,6 @@ public class r20w51a extends r20w49a {
 		this.protocolNumber = 1073741833;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.tags, 92, "TODO").needsReview("NOTE(unmapped stream call i()); NOTE(for(var3 < var2) -> [TODO(p)] NOTE(unmapped stream call p()) NOTE(helper NetworkPayload.b() consumes stream data)); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.tags, 92, "VarInt").needsReview("NOTE(for(var3 < var2) -> [String] NOTE(helper NetworkPayload.b() consumes stream data))");
 	}
 }

@@ -21,7 +21,7 @@ public class r21w17a extends r21w16a {
 		this.protocolNumber = 1073741849;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.unknownClientboundRemoveEntityPacket, 57, "TODO entityId").needsReview("NOTE(unmapped stream call j()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownClientboundRemoveEntityPacket, 57, "VarInt entityId");
 
 		// present in the parent, gone in this version
 		unreg(PacketType.removeEntities, "PLAY", "CLIENTBOUND");

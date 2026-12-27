@@ -21,7 +21,7 @@ public class r1_16_pre7 extends r1_16_pre6 {
 		this.protocolNumber = 732;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 33, "int x, int z, byte fullChunk, byte forgetOldData, TODO availableSections, TODO heightmaps, TODO, Bytes, TODO").needsReview("NOTE(unmapped stream call i()); NOTE(unmapped stream call l()); NOTE(for(var4 < var3) -> [TODO(l)] NOTE(unmapped stream call l())); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 71, "TODO entity").needsReview("NOTE(unmapped stream call i()); NOTE(do-while(((var3 & -128) != 0)) -> [Byte, TODO(m)] NOTE(unmapped stream call m())); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 33, "int x, int z, byte fullChunk, byte forgetOldData, VarInt availableSections, NBT heightmaps, VarInt varInt, Bytes(varInt) buffer, VarInt varInt2, varInt2 * [NBT nbt]");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 71, "VarInt entity").needsReview("NOTE(do-while(((var3 & -128) != 0)) -> [Byte, ItemStack])");
 	}
 }

@@ -21,7 +21,7 @@ public class r1_16_pre6 extends r1_16_pre5 {
 		this.protocolNumber = 730;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 37, "int playerId, byte, byte, TODO, TODO registryHolder, TODO, TODO, long seed, byte maxPlayers, TODO chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat").needsReview("NOTE(unmapped stream call i()); NOTE(for(var4 < var3) -> [TODO(o)] NOTE(unmapped stream call o())); NOTE(unmapped stream call a()); NOTE(unmapped stream call o()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 58, "TODO, TODO, long seed, byte, byte, byte isDebug, byte isFlat, byte keepAllPlayerData").needsReview("NOTE(unmapped stream call o()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 37, "int playerId, byte, byte, VarInt, NBT registryHolder, String, String, long seed, byte maxPlayers, VarInt chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat").needsReview("NOTE(for(var4 < var3) -> [String])");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 58, "String, String, long seed, byte, byte, byte isDebug, byte isFlat, byte keepAllPlayerData");
 	}
 }

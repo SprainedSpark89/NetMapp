@@ -19,8 +19,8 @@ public class r1_21_7 extends r1_21_6 {
 		this.aliases.clear(); // drop aliases inherited from the parent table
 		this.version = "1.21.7";
 		this.protocolNumber = 772;
-
+	
 		// also covers (same protocol and packet table): 1.21.8
 		this.aliases.add("1.21.8");
-	}
+}
 }

@@ -21,8 +21,8 @@ public class r20w21a extends r20w20b {
 		this.protocolNumber = 718;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.chatMessage, 15, "TODO message, byte, TODO sender").needsReview("NOTE(unmapped stream call h()); NOTE(unmapped stream call k()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 38, "int playerId, byte, TODO registryHolder, TODO dimension, long seed, byte maxPlayers, TODO chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call o()); NOTE(unmapped stream call i()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 59, "TODO dimension, long seed, byte, byte isDebug, byte isFlat, byte keepAllPlayerData").needsReview("NOTE(unmapped stream call o()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.chatMessage, 15, "String message, byte, long senderMost, long senderLeast");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 38, "int playerId, byte, NBT registryHolder, String dimension, long seed, byte maxPlayers, VarInt chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 59, "String dimension, long seed, byte, byte isDebug, byte isFlat, byte keepAllPlayerData");
 	}
 }

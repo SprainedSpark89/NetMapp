@@ -9,7 +9,7 @@ public class r13w41b extends r13w41a {
       this.aliases.clear();
       this.version = "13w41b";
       this.protocolNumber = 0;
-      this.reg("HANDSHAKE", "SERVERBOUND", PacketType.handshake, 0, "VarInt version, String address, short port, VarInt");
+      this.reg("HANDSHAKE", "SERVERBOUND", PacketType.handshake, 0, "VarInt version, String address, short port, VarInt nextState");
       this.reg("PLAY", "CLIENTBOUND", PacketType.login, 1, "int gameVersion, byte i, byte dimension, byte, byte maxPlayerCount");
       this.reg("PLAY", "CLIENTBOUND", PacketType.chatMessage, 2, "String");
       this.reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 7, "int dimension, byte, byte");
