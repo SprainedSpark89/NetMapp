@@ -12,9 +12,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
@@ -64,6 +66,12 @@ public class Proxy {
 	private final ContentRemapper contentRemapper = new ContentRemapper();
 	/** Outgoing packets queued through {@link #queueToClient}/{@link #queueToServer}. */
 	private final PacketQueue packetQueue = new PacketQueue();
+	/** Per-connection world/session state: offsets, limits, last player state and classic level buffer. */
+	private final WorldSession worldSession = new WorldSession();
+	/** Whether serverbound chat messages starting with {@code \} are handled locally as proxy commands. */
+	private volatile boolean commandsEnabled = true;
+	/** Synthetic teleport ids handed to modern clients (1.9+ require the client to echo one back). */
+	private final AtomicInteger nextClientTeleportId = new AtomicInteger(1);
 	/** Sky-light flag for chunks sent to a modern client, from the legacy server's current dimension. */
 	private volatile boolean targetHasSkyLight = true;
 	/** Pending modern server teleport id awaiting an acceptTeleport from a pre-1.9 target client. */
@@ -75,6 +83,8 @@ public class Proxy {
 	private volatile double legacyTeleportZ;
 	private volatile float legacyTeleportYaw;
 	private volatile float legacyTeleportPitch;
+	/** True once the legacyTeleport* target has been recorded and may be echoed back on acceptTeleport. */
+	private volatile boolean legacyTeleportKnown;
 	/** Legacy entity id -> beta entity type (or -1 for a player), recorded while translating spawns. */
 	private final Map<Integer, Integer> legacyEntityKinds = new ConcurrentHashMap<Integer, Integer>();
 	/** Modern entity id -> whether the spawned entity is living (mobs/players; metadata slot shifts differ). */
@@ -126,6 +136,21 @@ public class Proxy {
 	/** Auto-detects block/item remapping as part of full translation mode. */
 	public ContentRemapper getContentRemapper() {
 		return contentRemapper;
+	}
+
+	/** Per-connection world/session state (coordinate offsets, limits, last player state, classic level). */
+	public WorldSession getWorldSession() {
+		return worldSession;
+	}
+
+	/** True when client chat messages starting with {@code \} are handled locally as proxy commands. */
+	public boolean isCommandsEnabled() {
+		return commandsEnabled;
+	}
+
+	/** Enables or disables the local {@code \} proxy commands (default enabled). */
+	public void setCommandsEnabled(boolean commandsEnabled) {
+		this.commandsEnabled = commandsEnabled;
 	}
 
 	/** True when the target client can resolve this item id in its own Item.itemsList. */
@@ -638,6 +663,21 @@ public class Proxy {
 		Packet sourcePacket = source.packet;
 		String state = targetState != null ? targetState : sourcePacket.state;
 		String flow = targetFlow != null ? targetFlow : sourcePacket.flow;
+
+		// Local proxy commands: client chat starting with '\' is handled here and never forwarded.
+		if (commandsEnabled && Packet.SERVERBOUND.equals(flow) && sourcePacket.packetType == PacketType.chatMessage) {
+			String text = fieldString(source, "message");
+			if (text != null && handleProxyCommand(text, sourceVer, targetVer, state, flow)) {
+				return ParsedPacket.consumed();
+			}
+		}
+		// Classic finite level stream: buffer startWorldData/worldChunk and wait for worldDataEnd,
+		// which carries the dimensions, before asking the subclass hook to build target packets.
+		if (sourceVer != null && targetVer != null && "classic".equals(sourceVer.networkType)
+				&& !"classic".equals(targetVer.networkType) && isClassicLevelPacket(sourcePacket)) {
+			return handleClassicLevelPacket(source, sourceVer, targetVer, state, flow);
+		}
+
 		Packet targetPacket = findTarget(targetVer, sourcePacket, state, flow);
 		// 1.7/1.8 servers send the joined initial chunks in one bulk worldChunks packet.
 		// Cross-era bulk transfers (1.7 <-> 1.8) need the zlib/grouped-section payload and
@@ -757,6 +797,10 @@ public class Proxy {
 			}
 		}
 		applySpecialConversions(source, sourceVer, targetVer, targetPacket, fields, overrides, flow);
+		// Per-connection world session: track/normalize player movement, clamp to world limits and
+		// apply server<->client coordinate offsets to absolute positions.
+		PlayerMovement playerMovement = applyWorldSessionConversions(source, sourceVer, targetVer, sourcePacket,
+				targetPacket, fields, overrides, flow, state);
 
 		List<Object> targetValues = new ArrayList<Object>();
 		// If we don't need to remap at all, still go through the normal mapping path: same-version
@@ -768,6 +812,9 @@ public class Proxy {
 		} else {
 			buildFlat(targetPacket, fields, overrides, targetValues, used);
 		}
+		// Movement packets get their final values written by wire slot: this handles synthesized
+		// fields, offsets/clamping and versions whose generated spec has unnamed fields.
+		if (playerMovement != null) writePlayerMovementTarget(targetPacket, targetValues, playerMovement, flow);
 
 		ParsedPacket out = new ParsedPacket();
 		out.packet = targetPacket;
@@ -817,14 +864,26 @@ public class Proxy {
 				&& Packet.CLIENTBOUND.equals(flow)
 				&& targetVer.getPacket(PacketType.unknownC20420733, state, flow) != null
 				&& sourceVer.getPacket(PacketType.unknownC20420733, state, flow) == null) {
-			Object x = firstValue(fields, "x");
-			Object z = firstValue(fields, "z");
-			if (x instanceof Number && z instanceof Number) {
+			double centerX = Double.NaN;
+			double centerZ = Double.NaN;
+			if (playerMovement != null && playerMovement.state.hasPosition) {
+				// Client-visible position: server teleport target plus the configured offset.
+				centerX = worldSession.serverToClientX(playerMovement.state.x);
+				centerZ = worldSession.serverToClientZ(playerMovement.state.z);
+			} else {
+				Object x = firstValue(fields, "x");
+				Object z = firstValue(fields, "z");
+				if (x instanceof Number && z instanceof Number) {
+					centerX = ((Number) x).doubleValue();
+					centerZ = ((Number) z).doubleValue();
+				}
+			}
+			if (!Double.isNaN(centerX) && !Double.isNaN(centerZ)) {
 				Packet center = targetVer.getPacket(PacketType.unknownC20420733, state, flow);
 				ParsedPacket cp = new ParsedPacket();
 				cp.packet = center;
-				cp.values.add(Integer.valueOf((int) Math.floor(((Number) x).doubleValue() / 16.0)));
-				cp.values.add(Integer.valueOf((int) Math.floor(((Number) z).doubleValue() / 16.0)));
+				cp.values.add(Integer.valueOf((int) Math.floor(centerX / 16.0)));
+				cp.values.add(Integer.valueOf((int) Math.floor(centerZ / 16.0)));
 				List<ParsedPacket> extra = new ArrayList<ParsedPacket>();
 				extra.add(cp);
 				out.followUps = extra;
@@ -2602,7 +2661,933 @@ public class Proxy {
 			target = targetVer.getPacket(sourcePacket.packetType, state, Packet.SERVERBOUND);
 			if (target == null) target = targetVer.getPacket(sourcePacket.packetType, state, Packet.CLIENTBOUND);
 		}
+		if (target == null) target = movementFallbackTarget(targetVer, sourcePacket, state, flow);
 		return target;
+	}
+
+	/**
+	 * Some versions only have a combined position+angles movement packet (for example a1.0.5 has
+	 * no separate position, angles or on-ground-only packet). When the exact movement variant does
+	 * not exist in the target, fall back to its combined packet; the world session fills the
+	 * missing position/angles from the last known player state.
+	 */
+	private static Packet movementFallbackTarget(Versions targetVer, Packet sourcePacket, String state, String flow) {
+		if (!isMovementPacketType(sourcePacket.packetType)) return null;
+		boolean serverbound = Packet.SERVERBOUND.equals(flow);
+		boolean clientbound = Packet.CLIENTBOUND.equals(flow);
+		if (!serverbound && !clientbound) return null;
+		if (serverbound) {
+			Packet combined = targetVer.getPacket(PacketType.playerMovePositionAndAngles, state, flow);
+			if (combined == null) combined = targetVer.getPacket(PacketType.playerMovePositionAndAngles, PacketSession.PLAY, flow);
+			return combined;
+		}
+		// Clientbound non-teleport movement state (rare): use the target's position+angles packet.
+		Packet combined = targetVer.getPacket(PacketType.playerMovePositionAndAngles, state, flow);
+		if (combined == null) {
+			Packet modern = targetVer.getPacket(PacketType.playerMove, state, flow);
+			if (modern != null && hasField(modern, "x")) combined = modern;
+		}
+		return combined;
+	}
+
+	// ------------------------------------------------------------------ per-connection world/session framework
+
+	private static boolean isMovementPacketType(PacketType type) {
+		return type == PacketType.playerMove || type == PacketType.playerMovePosition
+				|| type == PacketType.playerMoveAngles || type == PacketType.playerMovePositionAndAngles;
+	}
+
+	private static boolean isClassicLevelPacket(Packet packet) {
+		if (packet == null) return false;
+		PacketType type = packet.packetType;
+		return type == PacketType.startWorldData || type == PacketType.worldChunk || type == PacketType.worldDataEnd;
+	}
+
+	/**
+	 * Extension point for classic -&gt; alpha+ world transport. Called when a classic level stream
+	 * ends (the classic {@code worldDataEnd} packet): the buffered level holds the raw gzip
+	 * payloads from every classic {@code worldChunk} packet plus the width/height/depth that only
+	 * arrive in {@code worldDataEnd}.
+	 *
+	 * <p>The returned packets must already be shaped for the target (client) version and state, and
+	 * must use client-visible coordinates (use {@link WorldSession#serverToClientX(double)} and
+	 * friends, or {@link WorldSession#serverToClientChunkX(int)} for chunk coordinates). The first
+	 * returned packet becomes the translation result and the rest are sent as follow-ups; returning
+	 * {@code null} or an empty list consumes {@code worldDataEnd} silently. The default returns null.
+	 */
+	protected List<ParsedPacket> buildClassicLevelPackets(WorldSession.ClassicLevel level, Versions sourceVer,
+			Versions targetVer, String targetState, String flow) {
+		return null;
+	}
+
+	/**
+	 * Called after a local proxy command changes the offset or the world limits. Override this to
+	 * react, for example by resending chunks or moving spawned entities to match the new offset.
+	 */
+	protected void onWorldTransformChanged(WorldSession session, Versions clientVer, Versions serverVer, String state) {
+	}
+
+	private ParsedPacket handleClassicLevelPacket(ParsedPacket source, Versions sourceVer, Versions targetVer,
+			String state, String flow) {
+		Packet packet = source.packet;
+		if (packet.packetType == PacketType.startWorldData) {
+			worldSession.beginClassicLevel();
+			return ParsedPacket.consumed();
+		}
+		if (packet.packetType == PacketType.worldChunk) {
+			Object data = fieldValue(source, "data");
+			byte[] payload = data instanceof byte[] ? (byte[]) data : new byte[0];
+			int progress = valueInt(source, 2, "progress");
+			worldSession.appendClassicChunk(payload, progress);
+			return ParsedPacket.consumed();
+		}
+		if (packet.packetType == PacketType.worldDataEnd) {
+			// Dimensions only arrive here, after every worldChunk payload.
+			int width = valueInt(source, 0, "width", "levelWidth");
+			int height = valueInt(source, 1, "height", "levelHeight");
+			int depth = valueInt(source, 2, "depth", "levelDepth");
+			WorldSession.ClassicLevel level = worldSession.completeClassicLevel(width, height, depth);
+			List<ParsedPacket> built = buildClassicLevelPackets(level, sourceVer, targetVer, state, flow);
+			if (built == null || built.isEmpty()) return ParsedPacket.consumed();
+			ParsedPacket first = null;
+			List<ParsedPacket> extra = new ArrayList<ParsedPacket>();
+			for (ParsedPacket candidate : built) {
+				if (candidate == null || candidate.packet == null) continue;
+				if (first == null) first = candidate;
+				else extra.add(candidate);
+			}
+			if (first == null) return ParsedPacket.consumed();
+			if (!extra.isEmpty()) {
+				if (first.followUps == null) first.followUps = new ArrayList<ParsedPacket>();
+				first.followUps.addAll(extra);
+			}
+			return first;
+		}
+		return ParsedPacket.consumed();
+	}
+
+	// ------------------------------------------------------------------ local proxy commands
+
+	/**
+	 * Handles client chat messages starting with {@code \}. Returns true when the message was a
+	 * proxy command and must not be forwarded to the server. Override to add commands, calling
+	 * super first for the built-ins.
+	 */
+	protected boolean handleProxyCommand(String rawMessage, Versions clientVer, Versions serverVer, String state,
+			String flow) {
+		if (rawMessage == null) return false;
+		String trimmed = rawMessage.trim();
+		if (!trimmed.startsWith("\\")) return false;
+		String body = trimmed.substring(1).trim();
+		String[] parts = body.isEmpty() ? new String[0] : body.split("\\s+");
+		String cmd = parts.length == 0 ? "help" : parts[0].toLowerCase(Locale.ROOT);
+		WorldSession session = worldSession;
+		if ("help".equals(cmd)) {
+			reply(clientVer, state, "NetMapp proxy commands (prefix \\, handled locally, never sent to the server):\n"
+					+ "\\where - show server/client position, yaw/pitch, offset and world limits\n"
+					+ "\\offset [x y z | reset] - show or set the offset (client coordinate = server coordinate + offset)\n"
+					+ "\\limit [minX minY minZ maxX maxY maxZ | clear] - show or set server-space world limits\n"
+					+ "\\center - teleport to the center of the configured world limits\n"
+					+ "\\tp <x> <y> <z> [yaw pitch] - teleport to server-space coordinates");
+			return true;
+		}
+		if ("where".equals(cmd)) {
+			WorldSession.PlayerState st = session.getPlayerState();
+			StringBuilder sb = new StringBuilder();
+			if (st.hasPosition) {
+				sb.append(String.format(Locale.ROOT, "Server position: %.2f, %.2f, %.2f", st.x, st.feetY, st.z));
+				sb.append(String.format(Locale.ROOT, " | Client position: %.2f, %.2f, %.2f",
+						session.serverToClientX(st.x), session.serverToClientY(st.feetY),
+						session.serverToClientZ(st.z)));
+			} else {
+				sb.append("Player position unknown");
+			}
+			if (st.hasAngles) sb.append(String.format(Locale.ROOT, " | Yaw/Pitch: %.1f/%.1f", st.yaw, st.pitch));
+			sb.append(String.format(Locale.ROOT, " | Offset: %.2f, %.2f, %.2f", session.getOffsetX(),
+					session.getOffsetY(), session.getOffsetZ()));
+			sb.append(" | Limits: ").append(describeLimits(session));
+			WorldSession.ClassicLevel level = session.getClassicLevel();
+			if (level != null) {
+				sb.append(" | Classic level: ").append(level.getChunkCount()).append(" chunk(s)");
+				if (level.isComplete()) {
+					sb.append(" ").append(level.getWidth()).append("x").append(level.getHeight()).append("x")
+							.append(level.getDepth());
+				}
+			}
+			reply(clientVer, state, sb.toString());
+			return true;
+		}
+		if ("offset".equals(cmd)) {
+			if (parts.length == 1 || "show".equalsIgnoreCase(parts[1])) {
+				reply(clientVer, state, String.format(Locale.ROOT,
+						"Offset: %.2f, %.2f, %.2f (client = server + offset)", session.getOffsetX(),
+						session.getOffsetY(), session.getOffsetZ()));
+				return true;
+			}
+			if (parts.length == 2 && ("reset".equalsIgnoreCase(parts[1]) || "0".equals(parts[1]))) {
+				session.setOffset(0.0D, 0.0D, 0.0D);
+				onWorldTransformChanged(session, clientVer, serverVer, state);
+				reply(clientVer, state, "Offset reset to 0, 0, 0.");
+				return true;
+			}
+			double[] v = parseNumbers(parts, 1, 3);
+			if (v == null) {
+				reply(clientVer, state, "Usage: \\offset [x y z | reset]");
+				return true;
+			}
+			session.setOffset(v[0], v[1], v[2]);
+			onWorldTransformChanged(session, clientVer, serverVer, state);
+			reply(clientVer, state, String.format(Locale.ROOT,
+					"Offset set to %.2f, %.2f, %.2f (client = server + offset). Existing chunks/blocks are not moved automatically.",
+					v[0], v[1], v[2]));
+			return true;
+		}
+		if ("limit".equals(cmd) || "limits".equals(cmd)) {
+			if (parts.length == 1 || "show".equalsIgnoreCase(parts[1])) {
+				reply(clientVer, state, "Limits: " + describeLimits(session));
+				return true;
+			}
+			if (parts.length == 2 && ("clear".equalsIgnoreCase(parts[1]) || "none".equalsIgnoreCase(parts[1])
+					|| "off".equalsIgnoreCase(parts[1]) || "reset".equalsIgnoreCase(parts[1]))) {
+				session.clearLimits();
+				onWorldTransformChanged(session, clientVer, serverVer, state);
+				reply(clientVer, state, "World limits cleared.");
+				return true;
+			}
+			double[] v = parseNumbers(parts, 1, 6);
+			if (v == null) {
+				reply(clientVer, state, "Usage: \\limit [minX minY minZ maxX maxY maxZ | clear]");
+				return true;
+			}
+			session.setLimits(v[0], v[1], v[2], v[3], v[4], v[5]);
+			onWorldTransformChanged(session, clientVer, serverVer, state);
+			reply(clientVer, state, "Limits set: " + describeLimits(session));
+			return true;
+		}
+		if ("center".equals(cmd)) {
+			if (!session.hasLimits()) {
+				reply(clientVer, state,
+						"No world limits are set. Use \\limit <minX> <minY> <minZ> <maxX> <maxY> <maxZ> first.");
+				return true;
+			}
+			double cx = session.getCenterX();
+			double cy = session.getCenterY();
+			double cz = session.getCenterZ();
+			if (teleportClientTo(session, clientVer, state, cx, cy, cz, null, null)) {
+				reply(clientVer, state, String.format(Locale.ROOT,
+						"Teleported to world center (server coordinates %.2f, %.2f, %.2f).", cx, cy, cz));
+			} else {
+				reply(clientVer, state, "Could not build a teleport packet for this client version.");
+			}
+			return true;
+		}
+		if ("tp".equals(cmd) || "teleport".equals(cmd)) {
+			if (parts.length != 4 && parts.length != 6) {
+				reply(clientVer, state, "Usage: \\tp <x> <y> <z> [yaw pitch]");
+				return true;
+			}
+			double[] v = parseNumbers(parts, 1, parts.length - 1);
+			if (v == null) {
+				reply(clientVer, state, "Usage: \\tp <x> <y> <z> [yaw pitch]");
+				return true;
+			}
+			Float yaw = v.length == 5 ? Float.valueOf((float) v[3]) : null;
+			Float pitch = v.length == 5 ? Float.valueOf((float) v[4]) : null;
+			if (teleportClientTo(session, clientVer, state, v[0], v[1], v[2], yaw, pitch)) {
+				reply(clientVer, state, String.format(Locale.ROOT,
+						"Teleported to server coordinates %.2f, %.2f, %.2f.", v[0], v[1], v[2]));
+			} else {
+				reply(clientVer, state, "Could not build a teleport packet for this client version.");
+			}
+			return true;
+		}
+		reply(clientVer, state, "Unknown proxy command \\" + cmd + ". Try \\help.");
+		return true;
+	}
+
+	private static String describeLimits(WorldSession session) {
+		if (!session.hasLimits()) return "none";
+		return String.format(Locale.ROOT, "[%.2f..%.2f, %.2f..%.2f, %.2f..%.2f]", session.getMinX(),
+				session.getMaxX(), session.getMinY(), session.getMaxY(), session.getMinZ(), session.getMaxZ());
+	}
+
+	private static double[] parseNumbers(String[] parts, int from, int count) {
+		if (parts == null || from < 0 || count < 0 || parts.length < from + count) return null;
+		double[] out = new double[count];
+		for (int i = 0; i < count; i++) {
+			try {
+				double v = Double.parseDouble(parts[from + i]);
+				if (Double.isNaN(v) || Double.isInfinite(v)) return null;
+				out[i] = v;
+			} catch (NumberFormatException e) {
+				return null;
+			}
+		}
+		return out;
+	}
+
+	private boolean reply(Versions clientVer, String state, String text) {
+		if (text == null) return false;
+		boolean sent = false;
+		String[] lines = text.split("\n");
+		for (String line : lines) {
+			if (line == null || line.isEmpty()) continue;
+			if (sendProxyMessage(clientVer, state, line)) sent = true;
+		}
+		return sent;
+	}
+
+	private static Packet clientboundPacket(Versions version, PacketType type, String state) {
+		if (version == null || type == null) return null;
+		Packet p = version.getPacket(type, state, Packet.CLIENTBOUND);
+		if (p == null) p = version.getPacket(type, PacketSession.PLAY, Packet.CLIENTBOUND);
+		if (p == null) p = version.getPacket(type, Packet.UNKNOWN, Packet.CLIENTBOUND);
+		return p;
+	}
+
+	/**
+	 * Queues a plain-text chat/system message to the client, choosing the right clientbound chat
+	 * packet (legacy/plain chatMessage, JSON chatMessage or 1.19+ systemChat) for its version.
+	 */
+	protected boolean sendProxyMessage(Versions clientVer, String state, String text) {
+		if (clientVer == null || text == null) return false;
+		boolean modern = PacketCodec.isModernVersion(clientVer);
+		Map<String, List<Object>> noFields = new LinkedHashMap<String, List<Object>>();
+		Packet chat = clientboundPacket(clientVer, PacketType.chatMessage, state);
+		if (chat != null && hasField(chat, "message")) {
+			Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+			overrides.put("message", modern ? legacyTextToJson(text) : text);
+			if (hasField(chat, "type")) overrides.put("type", Byte.valueOf((byte) 0));
+			queueToClient(makePacket(chat, buildTargetValues(chat, noFields, overrides), "proxyMessage"));
+			return true;
+		}
+		Packet system = clientboundPacket(clientVer, PacketType.systemChat, state);
+		if (system != null && system.layout == null && !system.args.isEmpty() && !system.argsDesc.isEmpty()) {
+			String first = system.argsDesc.get(0);
+			Class<?> firstType = system.args.get(0);
+			Object content;
+			if (firstType == String.class) {
+				content = legacyTextToJson(text);
+			} else if (firstType == Nbt.class || firstType == DefinedPacket.NBT.class) {
+				// 1.20.3+ system chat carries a chat component as NBT instead of a JSON string.
+				List<Object> children = new ArrayList<Object>();
+				children.add(new Nbt(Nbt.TAG_STRING, "text", text));
+				content = new Nbt(Nbt.TAG_COMPOUND, "", children);
+			} else {
+				return false;
+			}
+			Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+			overrides.put(first, content);
+			queueToClient(makePacket(system, buildTargetValues(system, noFields, overrides), "proxyMessage"));
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Teleports the client to server-space coordinates (the offset is applied for the client) and
+	 * remembers the target as the last known player state, including the legacy teleport echo target.
+	 */
+	protected boolean teleportClientTo(WorldSession session, Versions clientVer, String state, double serverX,
+			double serverFeetY, double serverZ, Float yawOpt, Float pitchOpt) {
+		if (session == null) session = worldSession;
+		WorldSession.PlayerState st = session.getPlayerState();
+		float yaw = yawOpt != null ? yawOpt.floatValue() : (st.hasAngles ? st.yaw : 0.0F);
+		float pitch = pitchOpt != null ? pitchOpt.floatValue() : (st.hasAngles ? st.pitch : 0.0F);
+		boolean onGround = st.hasOnGround && st.onGround;
+		ParsedPacket teleport = buildClientTeleportPacket(clientVer, state, session.serverToClientX(serverX),
+				session.serverToClientY(serverFeetY), session.serverToClientZ(serverZ), yaw, pitch, onGround);
+		if (teleport == null) return false;
+		st.hasPosition = true;
+		st.x = serverX;
+		st.feetY = serverFeetY;
+		st.z = serverZ;
+		st.hasAngles = true;
+		st.yaw = yaw;
+		st.pitch = pitch;
+		if (!st.hasOnGround) {
+			st.hasOnGround = true;
+			st.onGround = false;
+		}
+		session.setPlayerState(st);
+		legacyTeleportX = serverX;
+		legacyTeleportFeetY = serverFeetY;
+		legacyTeleportZ = serverZ;
+		legacyTeleportYaw = yaw;
+		legacyTeleportPitch = pitch;
+		legacyTeleportKnown = true;
+		queueToClient(teleport);
+		return true;
+	}
+
+	/**
+	 * Builds a clientbound teleport packet for the given client version, already in client-space
+	 * coordinates. Modern clients receive {@code playerMove} (position+look); legacy clients receive
+	 * their position+look packet with the stance/eye pair filled in when present.
+	 */
+	public ParsedPacket buildClientTeleportPacket(Versions clientVer, String state, double clientX,
+			double clientFeetY, double clientZ, float yaw, float pitch, boolean onGround) {
+		if (clientVer == null) return null;
+		Packet p = null;
+		if (PacketCodec.isModernVersion(clientVer)) {
+			p = clientboundPacket(clientVer, PacketType.playerMove, state);
+			if (p != null && !MovementSlots.of(p).hasPosition()) p = null;
+		}
+		if (p == null) {
+			p = clientboundPacket(clientVer, PacketType.playerMovePositionAndAngles, state);
+			if (p == null) p = clientboundPacket(clientVer, PacketType.playerMovePosition, state);
+		}
+		if (p == null) return null;
+		MovementSlots slots = MovementSlots.of(p);
+		if (!slots.hasPosition()) return null;
+		List<Object> values = buildTargetValues(p, new LinkedHashMap<String, List<Object>>(),
+				new LinkedHashMap<String, Object>());
+		setCoercedValue(p, values, slots.x, Double.valueOf(clientX), "x");
+		setCoercedValue(p, values, slots.z, Double.valueOf(clientZ), "z");
+		if (slots.hasStancePair()) {
+			// Clientbound legacy stance layout: minY carries the eye (feet + 1.62), y carries feet.
+			setCoercedValue(p, values, slots.minY, Double.valueOf(clientFeetY + WorldSession.EYE_HEIGHT), "minY");
+			setCoercedValue(p, values, slots.y, Double.valueOf(clientFeetY), "y");
+		} else if (slots.minY >= 0) {
+			setCoercedValue(p, values, slots.minY, Double.valueOf(clientFeetY), "minY");
+		} else if (slots.y >= 0) {
+			setCoercedValue(p, values, slots.y, Double.valueOf(clientFeetY), "y");
+		}
+		if (slots.yaw >= 0) setCoercedValue(p, values, slots.yaw, Float.valueOf(yaw), "yaw");
+		if (slots.pitch >= 0) setCoercedValue(p, values, slots.pitch, Float.valueOf(pitch), "pitch");
+		if (slots.onGround >= 0) {
+			setCoercedValue(p, values, slots.onGround, Boolean.valueOf(onGround), "onGround");
+		}
+		if (slots.teleportId >= 0) {
+			setCoercedValue(p, values, slots.teleportId, Integer.valueOf(nextClientTeleportId.getAndIncrement()),
+					"teleportId");
+		}
+		if (slots.flags >= 0) setCoercedValue(p, values, slots.flags, Integer.valueOf(0), "flags");
+		return makePacket(p, values, "clientTeleport");
+	}
+
+	private static List<Object> buildTargetValues(Packet target, Map<String, List<Object>> fields,
+			Map<String, Object> overrides) {
+		List<Object> values = new ArrayList<Object>();
+		Map<String, Integer> used = new HashMap<String, Integer>();
+		if (target.layout != null) {
+			buildLayout(target.layout, fields, overrides, values, used);
+		} else {
+			buildFlat(target, fields, overrides, values, used);
+		}
+		return values;
+	}
+
+	private static ParsedPacket makePacket(Packet target, List<Object> values, String descriptor) {
+		ParsedPacket out = new ParsedPacket();
+		out.packet = target;
+		out.values = values;
+		out.textDescriptor = descriptor;
+		try {
+			out.rawData = PacketCodec.frame(target, values, -1);
+		} catch (RuntimeException e) {
+			out.rawData = null;
+		}
+		return out;
+	}
+
+	// ------------------------------------------------------------------ player movement state + fallbacks
+
+	private static final class PlayerMovement {
+		WorldSession.PlayerState state;
+		boolean serverbound;
+		boolean clamped;
+	}
+
+	/**
+	 * Wire slots of a player movement/teleport packet. Resolves canonical names first (including
+	 * the legacy minY/y stance pair and the modern yRot/xRot rotation names) and falls back to wire
+	 * position/type for generated specs whose fields are unnamed ("double, double, ...").
+	 */
+	private static final class MovementSlots {
+		int x = -1;
+		int y = -1;
+		int minY = -1;
+		int z = -1;
+		int yaw = -1;
+		int pitch = -1;
+		int onGround = -1;
+		int teleportId = -1;
+		int flags = -1;
+
+		boolean hasPosition() {
+			return x >= 0 && z >= 0 && (y >= 0 || minY >= 0);
+		}
+
+		boolean hasAngles() {
+			return yaw >= 0 && pitch >= 0;
+		}
+
+		/** True when both legacy stance fields are present (minY and y). */
+		boolean hasStancePair() {
+			return minY >= 0 && y >= 0;
+		}
+
+		boolean hasAny() {
+			return hasPosition() || hasAngles() || onGround >= 0 || teleportId >= 0 || flags >= 0;
+		}
+
+		boolean isAssigned(int index) {
+			return index == x || index == y || index == minY || index == z || index == yaw || index == pitch
+					|| index == onGround || index == teleportId || index == flags;
+		}
+
+		List<Integer> unassignedOfType(Packet packet, Class<?> type, int count) {
+			List<Integer> out = new ArrayList<Integer>();
+			for (int i = 0; i < count; i++) {
+				if (!isAssigned(i) && packet.args.get(i) == type) out.add(Integer.valueOf(i));
+			}
+			return out;
+		}
+
+		static MovementSlots of(Packet packet) {
+			MovementSlots s = new MovementSlots();
+			if (packet == null || packet.layout != null || packet.args == null || packet.argsDesc == null) return s;
+			int n = Math.min(packet.args.size(), packet.argsDesc.size());
+			for (int i = 0; i < n; i++) {
+				String name = packet.argsDesc.get(i);
+				if (name == null) continue;
+				if ("x".equals(name)) {
+					if (s.x < 0) s.x = i;
+				} else if ("y".equals(name)) {
+					if (s.y < 0) s.y = i;
+				} else if ("minY".equals(name)) {
+					if (s.minY < 0) s.minY = i;
+				} else if ("z".equals(name)) {
+					if (s.z < 0) s.z = i;
+				} else if ("yaw".equals(name) || "yRot".equals(name) || "yrot".equals(name)) {
+					if (s.yaw < 0) s.yaw = i;
+				} else if ("pitch".equals(name) || "xRot".equals(name) || "xrot".equals(name)) {
+					if (s.pitch < 0) s.pitch = i;
+				} else if ("onGround".equals(name)) {
+					if (s.onGround < 0) s.onGround = i;
+				} else if ("teleportId".equals(name)) {
+					if (s.teleportId < 0) s.teleportId = i;
+				} else if ("flags".equals(name)) {
+					if (s.flags < 0) s.flags = i;
+				}
+			}
+			// Positional fallback for unnamed generated fields ("double, double, double, float, float, onGround").
+			PacketType type = packet.packetType;
+			int numericCount = 0;
+			for (int i = 0; i < n; i++) {
+				Class<?> t = packet.args.get(i);
+				if ((t == Double.TYPE || t == Float.TYPE) && !s.isAssigned(i)) numericCount++;
+			}
+			boolean teleportShape = type == PacketType.playerMove && numericCount >= 5;
+			boolean wantsPosition = type == PacketType.playerMovePosition
+					|| type == PacketType.playerMovePositionAndAngles || teleportShape;
+			boolean wantsAngles = type == PacketType.playerMoveAngles
+					|| type == PacketType.playerMovePositionAndAngles || teleportShape;
+			if (s.x < 0 && wantsPosition) {
+				List<Integer> doubles = s.unassignedOfType(packet, Double.TYPE, n);
+				List<Integer> floats = s.unassignedOfType(packet, Float.TYPE, n);
+				int[] pos = new int[] { -1, -1, -1 };
+				int found = 0;
+				for (Integer idx : doubles) {
+					if (found < 3) pos[found++] = idx.intValue();
+				}
+				for (Integer idx : floats) {
+					if (found < 3) pos[found++] = idx.intValue();
+				}
+				if (found == 3) {
+					s.x = pos[0];
+					s.y = pos[1];
+					s.z = pos[2];
+				}
+			}
+			if (s.yaw < 0 && wantsAngles) {
+				List<Integer> floats = s.unassignedOfType(packet, Float.TYPE, n);
+				if (floats.size() >= 2) {
+					s.yaw = floats.get(0).intValue();
+					s.pitch = floats.get(1).intValue();
+				}
+			}
+			return s;
+		}
+	}
+
+	private PlayerMovement applyWorldSessionConversions(ParsedPacket source, Versions sourceVer, Versions targetVer,
+			Packet sourcePacket, Packet targetPacket, Map<String, List<Object>> fields,
+			Map<String, Object> overrides, String flow, String state) {
+		PlayerMovement movement = applyPlayerMovement(source, sourceVer, targetVer, sourcePacket, targetPacket, flow,
+				state);
+		if (movement == null && !isMovementPacketType(targetPacket.packetType)) {
+			applyAbsoluteOffsets(targetPacket, fields, overrides, flow);
+		}
+		return movement;
+	}
+
+	private PlayerMovement applyPlayerMovement(ParsedPacket source, Versions sourceVer, Versions targetVer,
+			Packet sourcePacket, Packet targetPacket, String flow, String state) {
+		boolean serverbound = Packet.SERVERBOUND.equals(flow);
+		boolean clientbound = Packet.CLIENTBOUND.equals(flow);
+		if (!serverbound && !clientbound) return null;
+		if (isMovementPacketType(sourcePacket.packetType)) {
+			MovementSlots src = MovementSlots.of(sourcePacket);
+			if (!src.hasAny()) return null;
+			PlayerMovement result = new PlayerMovement();
+			result.serverbound = serverbound;
+			synchronized (worldSession) {
+				WorldSession.PlayerState snapshot = worldSession.getPlayerState();
+				if (src.hasPosition()) {
+					double rawX = numberAt(source.values, src.x);
+					double rawZ = numberAt(source.values, src.z);
+					double rawFeet;
+					if (serverbound) {
+						// Client movement: stance layouts carry feet in minY, eye in y.
+						rawFeet = src.minY >= 0 ? numberAt(source.values, src.minY) : Double.NaN;
+						if (Double.isNaN(rawFeet) && src.y >= 0) rawFeet = numberAt(source.values, src.y);
+					} else if (src.hasStancePair()) {
+						// Legacy server teleport: wire y is feet, minY is eye height above it.
+						rawFeet = numberAt(source.values, src.y);
+						if (Double.isNaN(rawFeet)) {
+							double eye = numberAt(source.values, src.minY);
+							if (!Double.isNaN(eye)) rawFeet = eye - WorldSession.EYE_HEIGHT;
+						}
+					} else if (src.minY >= 0) {
+						rawFeet = numberAt(source.values, src.minY);
+					} else {
+						rawFeet = src.y >= 0 ? numberAt(source.values, src.y) : Double.NaN;
+					}
+					if (!Double.isNaN(rawX) && !Double.isNaN(rawFeet) && !Double.isNaN(rawZ)) {
+						// Source coordinates are client space for serverbound traffic, server space for clientbound.
+						double sx = serverbound ? worldSession.clientToServerX(rawX) : rawX;
+						double sy = serverbound ? worldSession.clientToServerY(rawFeet) : rawFeet;
+						double sz = serverbound ? worldSession.clientToServerZ(rawZ) : rawZ;
+						if (serverbound && worldSession.hasLimits() && worldSession.isClampPlayerToLimits()) {
+							double cx = worldSession.clampX(sx);
+							double cy = worldSession.clampY(sy);
+							double cz = worldSession.clampZ(sz);
+							if (cx != sx || cy != sy || cz != sz) {
+								sx = cx;
+								sy = cy;
+								sz = cz;
+								result.clamped = true;
+							}
+						}
+						snapshot.x = sx;
+						snapshot.feetY = sy;
+						snapshot.z = sz;
+						snapshot.hasPosition = true;
+					}
+				}
+				if (src.hasAngles()) {
+					double yaw = numberAt(source.values, src.yaw);
+					double pitch = numberAt(source.values, src.pitch);
+					if (!Double.isNaN(yaw) && !Double.isNaN(pitch)) {
+						snapshot.yaw = (float) yaw;
+						snapshot.pitch = (float) pitch;
+						snapshot.hasAngles = true;
+					}
+				}
+				if (src.onGround >= 0) {
+					Object ground = valueAt(source.values, src.onGround);
+					if (ground != null) {
+						snapshot.onGround = truthyValue(ground);
+						snapshot.hasOnGround = true;
+					}
+				}
+				worldSession.setPlayerState(snapshot);
+				result.state = snapshot.copy();
+			}
+			if (result.clamped && serverbound) queueClientResync(sourceVer, state, result.state);
+			return result;
+		}
+		// A modern client confirms a teleport with acceptTeleport(id); when the modern target expects
+		// real fields (including unnamed 1.20.2+ fields), feed it the remembered teleport target.
+		if (serverbound && sourcePacket.packetType == PacketType.acceptTeleport
+				&& isMovementPacketType(targetPacket.packetType) && legacyTeleportKnown) {
+			PlayerMovement result = new PlayerMovement();
+			result.serverbound = true;
+			synchronized (worldSession) {
+				WorldSession.PlayerState snapshot = worldSession.getPlayerState();
+				snapshot.x = legacyTeleportX;
+				snapshot.feetY = legacyTeleportFeetY;
+				snapshot.z = legacyTeleportZ;
+				snapshot.hasPosition = true;
+				// The ack echoes the teleport's look angles, not any later movement angles.
+				snapshot.yaw = legacyTeleportYaw;
+				snapshot.pitch = legacyTeleportPitch;
+				snapshot.hasAngles = true;
+				snapshot.onGround = false;
+				snapshot.hasOnGround = true;
+				worldSession.setPlayerState(snapshot);
+				result.state = snapshot.copy();
+			}
+			return result;
+		}
+		return null;
+	}
+
+	private void queueClientResync(Versions clientVer, String state, WorldSession.PlayerState snapshot) {
+		if (clientVer == null || snapshot == null || !snapshot.hasPosition) return;
+		float yaw = snapshot.hasAngles ? snapshot.yaw : 0.0F;
+		float pitch = snapshot.hasAngles ? snapshot.pitch : 0.0F;
+		// Remember the server-space target so a modern client's acceptTeleport maps back correctly.
+		legacyTeleportX = snapshot.x;
+		legacyTeleportFeetY = snapshot.feetY;
+		legacyTeleportZ = snapshot.z;
+		legacyTeleportYaw = yaw;
+		legacyTeleportPitch = pitch;
+		legacyTeleportKnown = true;
+		ParsedPacket teleport = buildClientTeleportPacket(clientVer, state, worldSession.serverToClientX(snapshot.x),
+				worldSession.serverToClientY(snapshot.feetY), worldSession.serverToClientZ(snapshot.z), yaw, pitch,
+				snapshot.hasOnGround && snapshot.onGround);
+		if (teleport != null) queueToClient(teleport);
+	}
+
+	/** Writes the target movement packet's wire values from the normalized state of this translation call. */
+	private void writePlayerMovementTarget(Packet targetPacket, List<Object> targetValues, PlayerMovement movement,
+			String flow) {
+		if (movement == null || movement.state == null) return;
+		MovementSlots dst = MovementSlots.of(targetPacket);
+		if (!dst.hasAny()) return;
+		WorldSession.PlayerState st = movement.state;
+		boolean serverbound = Packet.SERVERBOUND.equals(flow);
+		if (dst.hasPosition() && st.hasPosition) {
+			// Serverbound target: server space. Clientbound target: server space + offset.
+			double x = serverbound ? st.x : worldSession.serverToClientX(st.x);
+			double feetY = serverbound ? st.feetY : worldSession.serverToClientY(st.feetY);
+			double z = serverbound ? st.z : worldSession.serverToClientZ(st.z);
+			setCoercedValue(targetPacket, targetValues, dst.x, Double.valueOf(x), "x");
+			setCoercedValue(targetPacket, targetValues, dst.z, Double.valueOf(z), "z");
+			if (dst.hasStancePair()) {
+				if (serverbound) {
+					// Legacy client movement: minY is feet (bounding box minimum), y is eye/stance.
+					setCoercedValue(targetPacket, targetValues, dst.minY, Double.valueOf(feetY), "minY");
+					setCoercedValue(targetPacket, targetValues, dst.y, Double.valueOf(feetY + WorldSession.EYE_HEIGHT),
+							"y");
+				} else {
+					// Legacy server teleport: minY is eye, y is feet.
+					setCoercedValue(targetPacket, targetValues, dst.minY,
+							Double.valueOf(feetY + WorldSession.EYE_HEIGHT), "minY");
+					setCoercedValue(targetPacket, targetValues, dst.y, Double.valueOf(feetY), "y");
+				}
+			} else if (dst.minY >= 0) {
+				setCoercedValue(targetPacket, targetValues, dst.minY, Double.valueOf(feetY), "minY");
+			} else if (dst.y >= 0) {
+				setCoercedValue(targetPacket, targetValues, dst.y, Double.valueOf(feetY), "y");
+			}
+		}
+		if (dst.hasAngles() && st.hasAngles) {
+			setCoercedValue(targetPacket, targetValues, dst.yaw, Float.valueOf(st.yaw), "yaw");
+			setCoercedValue(targetPacket, targetValues, dst.pitch, Float.valueOf(st.pitch), "pitch");
+		}
+		if (dst.onGround >= 0 && st.hasOnGround) {
+			setCoercedValue(targetPacket, targetValues, dst.onGround, Boolean.valueOf(st.onGround), "onGround");
+		}
+	}
+
+	private static void setCoercedValue(Packet packet, List<Object> values, int index, Object raw, String fieldName) {
+		if (index < 0) return;
+		Class<?> type = null;
+		if (packet != null && packet.args != null && index < packet.args.size()) type = packet.args.get(index);
+		if (type == null && packet != null && fieldName != null && packet.argsDesc != null) {
+			int idx = packet.argsDesc.indexOf(fieldName);
+			if (idx >= 0 && idx < packet.args.size()) type = packet.args.get(idx);
+		}
+		Object value = type == null ? raw : coerce(raw, type);
+		while (values.size() <= index) values.add(null);
+		values.set(index, value);
+	}
+
+	private static double numberAt(List<Object> values, int index) {
+		if (values == null || index < 0 || index >= values.size()) return Double.NaN;
+		Object v = values.get(index);
+		return v instanceof Number ? ((Number) v).doubleValue() : Double.NaN;
+	}
+
+	private static Object valueAt(List<Object> values, int index) {
+		return values == null || index < 0 || index >= values.size() ? null : values.get(index);
+	}
+
+	// ------------------------------------------------------------------ absolute coordinate offsets
+
+	/**
+	 * Applies the session offset to absolute block/player/entity coordinates (never relative move
+	 * deltas). Clientbound packets add the offset; serverbound packets subtract it. Player movement
+	 * packets are handled separately by the player-state logic above.
+	 */
+	protected void applyAbsoluteOffsets(Packet targetPacket, Map<String, List<Object>> fields,
+			Map<String, Object> overrides, String flow) {
+		if (targetPacket == null || !worldSession.hasOffset()) return;
+		boolean serverbound = Packet.SERVERBOUND.equals(flow);
+		boolean clientbound = Packet.CLIENTBOUND.equals(flow);
+		if (!serverbound && !clientbound) return;
+		double sign = clientbound ? 1.0D : -1.0D;
+		double dx = worldSession.getOffsetX() * sign;
+		double dy = worldSession.getOffsetY() * sign;
+		double dz = worldSession.getOffsetZ() * sign;
+		PacketType type = targetPacket.packetType;
+		if (isBlockCoordPacket(type)) {
+			shiftBlockCoordinates(targetPacket, fields, overrides, (int) Math.round(dx), (int) Math.round(dy),
+					(int) Math.round(dz));
+			return;
+		}
+		if (isWorldPositionPacket(type)) {
+			shiftWorldCoordinates(targetPacket, fields, overrides, dx, dy, dz);
+			return;
+		}
+		if (isChunkPacketType(type) && worldSession.isChunkAligned()) {
+			// Chunk packets only shift as-is when the offset is a whole number of chunks (multiples of 16);
+			// non-aligned offsets need the chunk payload itself moved (for example in buildClassicLevelPackets).
+			int chunkSign = clientbound ? 1 : -1;
+			int cbx = worldSession.getChunkOffsetX() * chunkSign;
+			int cbz = worldSession.getChunkOffsetZ() * chunkSign;
+			if (cbx != 0 || cbz != 0) shiftChunkCoordinates(targetPacket, fields, overrides, cbx, cbz);
+		}
+	}
+
+	private static boolean isBlockCoordPacket(PacketType type) {
+		if (type == null) return false;
+		switch (type) {
+		case blockUpdate:
+		case playerUse:
+		case playerUseBlock:
+		case blockEvent:
+		case blockEntityUpdate:
+		case signUpdate:
+		case blockMiningProgress:
+		case spawnPoint:
+		case addPainting:
+		case worldEvent:
+		case openSignEditor:
+		case structureBlock:
+		case nbtQuery:
+		case queryBlockEntityNbt:
+		case pickItemFromBlock:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	private static boolean isWorldPositionPacket(PacketType type) {
+		if (type == null) return false;
+		switch (type) {
+		case addMob:
+		case addPlayer:
+		case addEntity:
+		case entityTeleport:
+		case addExperienceOrb:
+		case addGlobalEntity:
+		case entityPositionSync:
+		case vehicleMove:
+		case moveMinecart:
+		case lookAt:
+		case explosion:
+		case particle:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	private static boolean isChunkPacketType(PacketType type) {
+		return type == PacketType.worldChunk || type == PacketType.preChunk || type == PacketType.forgetWorldChunk;
+	}
+
+	private static Object effectiveValue(Map<String, Object> overrides, Map<String, List<Object>> fields, String name) {
+		if (overrides != null && overrides.containsKey(name)) return overrides.get(name);
+		return firstValue(fields, name);
+	}
+
+	private static double effectiveNumber(Map<String, Object> overrides, Map<String, List<Object>> fields,
+			String name) {
+		Object v = effectiveValue(overrides, fields, name);
+		return v instanceof Number ? ((Number) v).doubleValue() : Double.NaN;
+	}
+
+	/** Finds the packed-position field of a block packet ("pos", "blockHit_pos", ...). */
+	private static String findPositionField(Packet packet) {
+		if (packet == null || packet.argsDesc == null) return null;
+		for (String name : packet.argsDesc) {
+			if (name == null) continue;
+			if ("pos".equals(name) || "blockPos".equals(name) || name.endsWith("_pos") || name.endsWith("Pos")) {
+				return name;
+			}
+		}
+		return null;
+	}
+
+	private static void shiftBlockCoordinates(Packet targetPacket, Map<String, List<Object>> fields,
+			Map<String, Object> overrides, int bx, int by, int bz) {
+		boolean targetXYZ = hasField(targetPacket, "x") && hasField(targetPacket, "y") && hasField(targetPacket, "z");
+		String posField = findPositionField(targetPacket);
+		if (!targetXYZ && posField == null) return;
+		double ex = effectiveNumber(overrides, fields, "x");
+		double ey = effectiveNumber(overrides, fields, "y");
+		double ez = effectiveNumber(overrides, fields, "z");
+		boolean have = !Double.isNaN(ex) && !Double.isNaN(ey) && !Double.isNaN(ez);
+		if (!have && posField != null) {
+			Object packed = effectiveValue(overrides, fields, posField);
+			if (packed instanceof Number) {
+				long p = ((Number) packed).longValue();
+				// 1.8+ BlockPos.toLong(): x in the top 26 bits, y in the next 12, z in the low 26.
+				ex = (int) (p >> 38);
+				ey = (int) ((p >> 26) & 0xFFFL);
+				ez = (int) ((p << 38) >> 38);
+				have = true;
+			}
+		}
+		if (!have) return;
+		int sx = (int) Math.round(ex) + bx;
+		int sy = (int) Math.round(ey) + by;
+		int sz = (int) Math.round(ez) + bz;
+		if (targetXYZ) {
+			overrides.put("x", Integer.valueOf(sx));
+			overrides.put("y", Integer.valueOf(sy));
+			overrides.put("z", Integer.valueOf(sz));
+		}
+		if (posField != null) overrides.put(posField, Long.valueOf(packPosition(sx, sy, sz)));
+	}
+
+	private static void shiftWorldCoordinates(Packet targetPacket, Map<String, List<Object>> fields,
+			Map<String, Object> overrides, double dx, double dy, double dz) {
+		Class<?> xt = fieldType(targetPacket, "x");
+		if (xt == null) return;
+		boolean integral = xt == Byte.TYPE || xt == Short.TYPE || xt == Integer.TYPE || xt == Long.TYPE;
+		if (!integral && xt != Float.TYPE && xt != Double.TYPE) return;
+		String[] names = new String[] { "x", "y", "z" };
+		double[] deltas = new double[] { dx, dy, dz };
+		for (int i = 0; i < 3; i++) {
+			Class<?> ft = fieldType(targetPacket, names[i]);
+			if (ft == null) continue;
+			double eff = effectiveNumber(overrides, fields, names[i]);
+			if (Double.isNaN(eff)) continue;
+			boolean fieldIntegral = ft == Byte.TYPE || ft == Short.TYPE || ft == Integer.TYPE || ft == Long.TYPE;
+			if (fieldIntegral) {
+				// Spawn/teleport coordinate packets encode integers as 1/32-block fixed point.
+				overrides.put(names[i], Long.valueOf(Math.round(eff + deltas[i] * 32.0D)));
+			} else if (ft == Float.TYPE || ft == Double.TYPE) {
+				overrides.put(names[i], Double.valueOf(eff + deltas[i]));
+			}
+		}
+	}
+
+	private static void shiftChunkCoordinates(Packet targetPacket, Map<String, List<Object>> fields,
+			Map<String, Object> overrides, int cbx, int cbz) {
+		if (hasField(targetPacket, "chunkX") && hasField(targetPacket, "chunkZ")) {
+			shiftIntField(fields, overrides, "chunkX", cbx);
+			shiftIntField(fields, overrides, "chunkZ", cbz);
+		} else if (hasField(targetPacket, "x") && hasField(targetPacket, "z")) {
+			shiftIntField(fields, overrides, "x", cbx);
+			shiftIntField(fields, overrides, "z", cbz);
+		}
+	}
+
+	private static void shiftIntField(Map<String, List<Object>> fields, Map<String, Object> overrides, String name,
+			int delta) {
+		if (delta == 0) return;
+		double eff = effectiveNumber(overrides, fields, name);
+		if (Double.isNaN(eff)) return;
+		overrides.put(name, Integer.valueOf((int) Math.round(eff) + delta));
 	}
 
 	// ------------------------------------------------------------------ source value collection
@@ -3616,6 +4601,7 @@ public class Proxy {
 				Object spitch = firstValue(fields, "pitch");
 				legacyTeleportYaw = syaw instanceof Number ? ((Number) syaw).floatValue() : 0.0f;
 				legacyTeleportPitch = spitch instanceof Number ? ((Number) spitch).floatValue() : 0.0f;
+				legacyTeleportKnown = true;
 			}
 		}
 

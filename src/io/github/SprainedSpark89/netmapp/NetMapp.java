@@ -624,6 +624,11 @@ public class NetMapp {
 								continue;
 							}
 							if (translated == null || translated.packet == null) {
+								if (translated != null && translated.consumed) {
+									log.fine("Proxy: consumed " + parsed.packet.packetType + " locally ("
+											+ src.version.version + " -> " + dst.version.version + ")");
+									continue;
+								}
 								log.warning("Proxy: no target packet for " + parsed.packet.packetType + " in "
 										+ dst.version.version + " (" + dst.state + "/" + flow + ")");
 								continue;

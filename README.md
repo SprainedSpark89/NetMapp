@@ -35,6 +35,71 @@ The S2C pump drains clientbound packets, the C2S pump drains serverbound packets
 encoded with that side's `PacketSession` (including compression/state). Queued packets must
 already match the destination session's version/state schema.
 
+## Per-connection world/session framework
+
+`Proxy` is created once per connection and owns a `WorldSession` (`proxy.getWorldSession()`)
+shared by both pumps. It provides the cross-packet state needed for finite/classic world bridging:
+
+- **Coordinate offsets.** `clientCoord = serverCoord + offset` (`WorldSession.setOffset(x, y, z)`).
+  Serverbound movement subtracts the offset, clientbound movement adds it. Absolute block
+  coordinates (`blockUpdate`, `playerUse`/`playerUseBlock`, `blockEntityUpdate`, `signUpdate`,
+  `spawnPoint`, etc.), world positions (`entityTeleport`, `addMob`/`addPlayer`/`addEntity`, ...)
+  and chunk coordinates shift automatically; relative entity move deltas do not. Integral
+  spawn/teleport coordinates are treated as 1/32-block fixed point where those formats use them.
+  Chunk packets (`preChunk`, `worldChunk`, `forgetWorldChunk`) are only shifted when the X/Z offsets
+  are exact multiples of 16 (`WorldSession.isChunkAligned()`); use the `serverToClientBlockX/Y/Z`,
+  `serverToClientChunkX/Z` and `clientToServer*` helpers when generating/moving chunks yourself.
+- **World limits.** `setLimits(minX, minY, minZ, maxX, maxY, maxZ)` (or `setClassicLimits(width,
+  height, depth)`) defines a server-space box. Serverbound player movement is clamped into it and
+  a clientbound teleport resync is queued when the client steps outside; disable with
+  `setClampPlayerToLimits(false)`. Limits are not a real client-side world border.
+- **Player state.** The last server-space feet position, yaw/pitch and on-ground flag are tracked
+  from movement/teleport packets (`WorldSession.getPlayerState()`, `getLastX()`, `getLastFeetY()`,
+  ...).
+- **Movement fallbacks.** When the target lacks a movement variant, `Proxy.findTarget` falls back
+  to its combined position+angles packet and fills missing position/angles/on-ground from the last
+  known player state. This also covers legacy `minY`/`y` stance layouts, the 1.7 `minY` naming and
+  modern specs with unnamed fields (`double, double, double, float, float, onGround`).
+- **Consumed packets.** `ParsedPacket.consumed()` returns a marker with no target packet for
+  packets that are intentionally handled locally (proxy commands, buffered classic level packets);
+  `NetMapp.pumpProxy` skips the "no target packet" warning for them.
+
+### Classic level hook
+
+Classic servers send `startWorldData`, then gzip-compressed `worldChunk` payloads, then
+`worldDataEnd` carrying width/height/depth. For a non-classic target, the proxy buffers those three
+packet types in `WorldSession` (`getClassicLevel()` exposes raw payloads and dimensions) and calls:
+
+```java
+protected List<ParsedPacket> buildClassicLevelPackets(WorldSession.ClassicLevel level, Versions sourceVer,
+        Versions targetVer, String targetState, String flow)
+```
+
+The default returns `null` (the stream is consumed with no output). Override it in a `Proxy`
+subclass to decompress `level.getChunk(i)`, map classic block ids and return target-schema packets
+(e.g. `preChunk` + `worldChunk`); the first returned packet becomes the translation result and the
+rest become `followUps`. Build them in client-visible coordinates with the `WorldSession` helpers.
+Classic -> classic streams pass through normally. To plug a custom proxy into the server, subclass
+`NetMapp` and override `createProxy(boolean directTranslation)` to return it.
+
+### Local proxy commands
+
+Client chat messages starting with `\` are handled inside `Proxy` and never forwarded to the server
+(`proxy.setCommandsEnabled(false)` disables this; override `handleProxyCommand(...)` to add commands):
+
+| Command | Effect |
+|---|---|
+| `\help` | List commands |
+| `\where` | Show server/client position, yaw/pitch, offset, limits and classic level state |
+| `\offset [x y z \| reset]` | Show/set/reset the server-to-client offset |
+| `\limit [minX minY minZ maxX maxY maxZ \| clear]` | Show/set/clear server-space limits |
+| `\center` | Teleport to the center of the current limits |
+| `\tp <x> <y> <z> [yaw pitch]` | Teleport to server-space coordinates (offset applied for the client) |
+
+Responses use the client's own chat format (plain legacy `chatMessage`, JSON `chatMessage`, or
+1.19+ `systemChat`). Changing offset/limits calls `onWorldTransformChanged(...)` so a subclass can
+resend chunks or move entities; existing packets are not retroactively shifted.
+
 ## Versioned block/item data and automated remapping
 
 `Versions.blocks` and `Versions.items` are lazy `List<Block>` / `List<Item>` views backed by a
