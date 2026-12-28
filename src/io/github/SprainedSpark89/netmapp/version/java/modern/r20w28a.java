@@ -22,7 +22,7 @@ public class r20w28a extends r20w27a {
 
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 15, "VarInt id, VarInt varInt, VarInt varInt2, VarInt varInt3, varInt3 * [String string, byte flag, if (flag) != 0 [String string2]]");
-		reg("PLAY", "CLIENTBOUND", PacketType.commands, 16, "VarInt");
+		reg("PLAY", "CLIENTBOUND", PacketType.commands, 16, "VarInt").needsReview("NOTE(for(var4 < var2.length) -> [Byte, int[]] NOTE(?: [VarInt] / []) NOTE(helper createBuilder() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuConfirm, 17, "byte containerId, short uid, byte accepted");
 		reg("PLAY", "CLIENTBOUND", PacketType.closeInventoryMenu, 18, "byte containerId");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 19, "byte containerId, short s, s * [ItemStack item]");
@@ -45,9 +45,9 @@ public class r20w28a extends r20w27a {
 		reg("PLAY", "CLIENTBOUND", PacketType.login, 36, "int playerId, byte hardcore, byte gameType, byte previousGameType, VarInt varInt, varInt * [String string], NBT registryHolder, String string2, String string3, long seed, VarInt maxPlayers, VarInt chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 37, "VarInt mapId, byte scale, byte trackingPosition, byte locked, VarInt decorationsCount, decorationsCount * [VarInt varInt, byte b, byte b2, byte b3, byte flag, if (flag) != 0 [String string]], byte width, if (width > 0) [byte height, byte startX, byte startY, byte[] mapColors]");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 38, "VarInt containerId, VarInt villagerLevel, VarInt villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(helper MerchantOffers.b() consumes stream data)");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 39, "short xa, short ya, short za, byte onGround");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 40, "short xa, short ya, short za, byte yRot, byte xRot, byte onGround");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 41, "byte yRot, byte xRot, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 39, "VarInt entityId, short xa, short ya, short za, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 40, "VarInt entityId, short xa, short ya, short za, byte yRot, byte xRot, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 41, "VarInt entityId, byte yRot, byte xRot, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityMove, 42, "VarInt entityId");
 		reg("PLAY", "CLIENTBOUND", PacketType.vehicleMove, 43, "double x, double y, double z, float yRot, float xRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC95129113, 44, "VarInt hand");

@@ -27,8 +27,5 @@ public class r26_4_snapshot_1 extends r26_3_rc_3 {
 		reg("PLAY", "CLIENTBOUND", PacketType.blockUpdate, 8, "long getPos, TODO getBlockState").needsReview("NOTE(unmapped codec Block.BLOCK_STATE_REGISTRY_STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.addTransientBlock, 37, "long pos").needsReview("NOTE(helper decode() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.transfer, 132, "String host, VarInt port, TODO properties").needsReview("NOTE(unmapped codec ByteBufCodecs.map(HashMap::new, ByteBufCodecs.STRING_UTF8, ByteBufCodecs.STRING_UTF8)); unresolved field in args");
-
-		// HANDSHAKE / SERVERBOUND
-		reg("HANDSHAKE", "SERVERBOUND", PacketType.handshake, 0, "VarInt protocolVersion, String hostName, short port, VarInt nextState");
 	}
 }

@@ -29,13 +29,13 @@ public class r21w40a extends r21w39a {
 		reg("PLAY", "CLIENTBOUND", PacketType.setTitlesAnimation, 91, "int fadeIn, int stay, int fadeOut");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC58202347, 92, "VarInt, VarInt source, VarInt id, float volume, float pitch");
 		reg("PLAY", "CLIENTBOUND", PacketType.soundEvent, 93, "VarInt, VarInt source, int x, int y, int z, float volume, float pitch");
-		reg("PLAY", "CLIENTBOUND", PacketType.stopSound, 94, "byte $$1, if (($$1 & 1) > 0) [VarInt source], if (($$1 & 2) > 0) [String name]");
+		reg("PLAY", "CLIENTBOUND", PacketType.stopSound, 94, "byte b, if ((b & 1) > 0) [VarInt source], if ((b & 2) > 0) [String name]");
 		reg("PLAY", "CLIENTBOUND", PacketType.tabList, 95, "String header, String footer");
 		reg("PLAY", "CLIENTBOUND", PacketType.nbtQuery, 96, "VarInt transactionId, NBT tag");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPickup, 97, "VarInt itemId, VarInt playerId, VarInt amount");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 98, "VarInt id, double x, double y, double z, byte yRot, byte xRot, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.updateAdvancements, 99, "byte reset, TODO added, TODO removed, TODO progress").needsReview("NOTE(unmapped stream call readMap()); NOTE(unmapped stream call readCollection()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 100, "VarInt entityId, VarInt varInt, varInt * [String $$1, double $$3, VarInt varInt2, varInt2 * [long uuidMost, long uuidLeast, double d, byte b]]");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 100, "VarInt entityId, VarInt varInt, varInt * [String string, double d, VarInt varInt2, varInt2 * [long uuidMost, long uuidLeast, double d2, byte b]]");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 101, "VarInt entityId, byte effectId, byte effectAmplifier, VarInt effectDurationTicks, byte flags");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipes, 102, "TODO recipes").needsReview("NOTE(unmapped stream call readList()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.tags, 103, "TODO tags").needsReview("NOTE(unmapped stream call readMap()); unresolved field in args");

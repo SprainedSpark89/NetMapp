@@ -20,9 +20,6 @@ public class r1_16_4_pre1 extends r26_4_1 {
 		this.version = "1.16.4-pre1";
 		this.protocolNumber = 1073741825;
 
-		// HANDSHAKE / SERVERBOUND
-		reg("HANDSHAKE", "SERVERBOUND", PacketType.handshake, 0, "VarInt protocolVersion, String hostName, short port, VarInt nextState");
-
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.addEntity, 0, "VarInt id, long uuidMost, long uuidLeast, VarInt, double x, double y, double z, byte xRot, byte yRot, int data, short xa, short ya, short za");
 		reg("PLAY", "CLIENTBOUND", PacketType.addExperienceOrb, 1, "VarInt id, double x, double y, double z, short value");
@@ -40,7 +37,7 @@ public class r1_16_4_pre1 extends r26_4_1 {
 		reg("PLAY", "CLIENTBOUND", PacketType.difficulty, 13, "byte, byte locked");
 		reg("PLAY", "CLIENTBOUND", PacketType.chatMessage, 14, "String message, byte, long senderMost, long senderLeast");
 		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 15, "VarInt id, VarInt varInt, VarInt varInt2, VarInt varInt3, varInt3 * [String string, byte flag, if (flag) != 0 [String string2]]");
-		reg("PLAY", "CLIENTBOUND", PacketType.commands, 16, "VarInt");
+		reg("PLAY", "CLIENTBOUND", PacketType.commands, 16, "VarInt").needsReview("NOTE(for(var3 < var2.length) -> [Byte, int[]] NOTE(?: [VarInt] / []) NOTE(helper createBuilder() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuConfirm, 17, "byte containerId, short uid, byte accepted");
 		reg("PLAY", "CLIENTBOUND", PacketType.closeInventoryMenu, 18, "byte containerId");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 19, "byte containerId, short s, s * [ItemStack item]");
@@ -63,9 +60,9 @@ public class r1_16_4_pre1 extends r26_4_1 {
 		reg("PLAY", "CLIENTBOUND", PacketType.login, 36, "int playerId, byte hardcore, byte gameType, byte previousGameType, VarInt varInt, varInt * [String string], NBT registryHolder, NBT nbt, String string2, long seed, VarInt maxPlayers, VarInt chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 37, "VarInt mapId, byte scale, byte trackingPosition, byte locked, VarInt decorationsCount, decorationsCount * [VarInt varInt, byte b, byte b2, byte b3, byte flag, if (flag) != 0 [String string]], byte width, if (width > 0) [byte height, byte startX, byte startY, byte[] mapColors]");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 38, "VarInt containerId, VarInt villagerLevel, VarInt villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(helper MerchantOffers.b() consumes stream data)");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 39, "short xa, short ya, short za, byte onGround");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 40, "short xa, short ya, short za, byte yRot, byte xRot, byte onGround");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 41, "byte yRot, byte xRot, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 39, "VarInt entityId, short xa, short ya, short za, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 40, "VarInt entityId, short xa, short ya, short za, byte yRot, byte xRot, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 41, "VarInt entityId, byte yRot, byte xRot, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityMove, 42, "VarInt entityId");
 		reg("PLAY", "CLIENTBOUND", PacketType.vehicleMove, 43, "double x, double y, double z, float yRot, float xRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC95129113, 44, "VarInt hand");
@@ -114,7 +111,7 @@ public class r1_16_4_pre1 extends r26_4_1 {
 		reg("PLAY", "CLIENTBOUND", PacketType.updateAdvancements, 87, "byte reset, VarInt, VarInt, VarInt").needsReview("NOTE(for(var3 < var2) -> [String] NOTE(helper Builder.b() consumes stream data)); NOTE(for(var8 < var2) -> [String]); NOTE(for(var9 < var2) -> [String] NOTE(helper AdvancementProgress.b() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 88, "VarInt entityId, int count, count * [String string, double d, VarInt varInt, varInt * [long var11Most, long var11Least, double d2, byte b]]");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 89, "VarInt entityId, byte effectId, byte effectAmplifier, VarInt effectDurationTicks, byte flags");
-		reg("PLAY", "CLIENTBOUND", PacketType.recipes, 90, "VarInt");
+		reg("PLAY", "CLIENTBOUND", PacketType.recipes, 90, "VarInt").needsReview("NOTE(for(var3 < var2) -> [String, String])");
 		reg("PLAY", "CLIENTBOUND", PacketType.tags, 91, "").needsReview("NOTE(helper TagContainer.b() consumes stream data)");
 
 		// PLAY / SERVERBOUND
@@ -136,9 +133,9 @@ public class r1_16_4_pre1 extends r26_4_1 {
 		reg("PLAY", "SERVERBOUND", PacketType.jigsawGenerate, 15, "long pos, VarInt levels, byte keepJigsaws");
 		reg("PLAY", "SERVERBOUND", PacketType.keepAlive, 16, "long id");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC06708326, 17, "byte locked");
-		reg("PLAY", "SERVERBOUND", PacketType.playerMovePosition, 18, "double x, double y, double z");
-		reg("PLAY", "SERVERBOUND", PacketType.playerMovePositionAndAngles, 19, "double x, double y, double z, float yRot, float xRot");
-		reg("PLAY", "SERVERBOUND", PacketType.playerMoveAngles, 20, "float yRot, float xRot");
+		reg("PLAY", "SERVERBOUND", PacketType.playerMovePosition, 18, "double x, double y, double z, byte");
+		reg("PLAY", "SERVERBOUND", PacketType.playerMovePositionAndAngles, 19, "double x, double y, double z, float yRot, float xRot, byte");
+		reg("PLAY", "SERVERBOUND", PacketType.playerMoveAngles, 20, "float yRot, float xRot, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.playerMove, 21, "byte");
 		reg("PLAY", "SERVERBOUND", PacketType.vehicleMove, 22, "double x, double y, double z, float yRot, float xRot");
 		reg("PLAY", "SERVERBOUND", PacketType.boatPaddle, 23, "byte left, byte right");

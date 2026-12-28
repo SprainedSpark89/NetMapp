@@ -33,11 +33,11 @@ public class r22w43a extends r22w42a {
 		reg("PLAY", "SERVERBOUND", PacketType.selectTrade, 38, "VarInt item");
 		reg("PLAY", "SERVERBOUND", PacketType.beacon, 39, "byte flag, if (flag) != 0 [VarInt varInt], byte flag2, if (flag2) != 0 [VarInt varInt2]");
 		reg("PLAY", "SERVERBOUND", PacketType.selectSlot, 40, "short slot");
-		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 41, "long pos, String command, VarInt mode, byte $$1");
+		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 41, "long pos, String command, VarInt mode, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlockMinecart, 42, "VarInt entity, String command, byte trackOutput");
 		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 43, "short slotNum, ItemStack itemStack");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 44, "long pos, String name, String target, String pool, String finalState");
-		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 45, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte $$3");
+		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 45, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.signUpdate, 46, "long pos, String lines0, String lines1, String lines2, String lines3");
 		reg("PLAY", "SERVERBOUND", PacketType.armSwing, 47, "VarInt hand");
 		reg("PLAY", "SERVERBOUND", PacketType.playerSpectate, 48, "long uuidMost, long uuidLeast");

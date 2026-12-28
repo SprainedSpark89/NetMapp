@@ -25,7 +25,7 @@ public class r24w44a extends r1_21_2_rc2 {
 		reg("PLAY", "SERVERBOUND", PacketType.pickItemFromEntity, 35, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.ping, 36, "long time");
 		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 37, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.playerAbilities, 38, "byte $$1");
+		reg("PLAY", "SERVERBOUND", PacketType.playerAbilities, 38, "byte");
 		reg("PLAY", "SERVERBOUND", PacketType.playerHandAction, 39, "VarInt action, long pos, byte, VarInt sequence");
 		reg("PLAY", "SERVERBOUND", PacketType.playerMovementAction, 40, "VarInt id, VarInt action, VarInt data");
 		reg("PLAY", "SERVERBOUND", PacketType.playerInput, 41, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
@@ -38,11 +38,11 @@ public class r24w44a extends r1_21_2_rc2 {
 		reg("PLAY", "SERVERBOUND", PacketType.selectTrade, 48, "VarInt item");
 		reg("PLAY", "SERVERBOUND", PacketType.beacon, 49, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.selectSlot, 50, "short slot");
-		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 51, "long pos, String command, VarInt mode, byte $$1");
+		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 51, "long pos, String command, VarInt mode, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlockMinecart, 52, "VarInt entity, String command, byte trackOutput");
 		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 53, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 54, "long pos, String name, String target, String pool, String finalState, String, VarInt selectionPriority, VarInt placementPriority");
-		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 55, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte $$3");
+		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 55, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.signUpdate, 56, "long pos, byte isFrontText, String lines0, String lines1, String lines2, String lines3");
 		reg("PLAY", "SERVERBOUND", PacketType.armSwing, 57, "VarInt hand");
 		reg("PLAY", "SERVERBOUND", PacketType.playerSpectate, 58, "long uuidMost, long uuidLeast");

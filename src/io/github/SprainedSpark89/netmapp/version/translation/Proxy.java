@@ -59,6 +59,9 @@ public class Proxy {
 	private final boolean directTranslation;
 	/** Sky-light flag for chunks sent to a modern client, from the legacy server's current dimension. */
 	private volatile boolean targetHasSkyLight = true;
+	/** Pending modern server teleport id awaiting an acceptTeleport from a pre-1.9 target client. */
+	private Integer pendingModernTeleportId = null;
+
 	/** Last legacy clientbound teleport target (used to synthesize the legacy ack for 1.9+ acceptTeleport). */
 	private volatile double legacyTeleportX;
 	private volatile double legacyTeleportFeetY;
@@ -111,6 +114,46 @@ public class Proxy {
 		}
 	}
 
+	private static void appendDefaultLayoutValues(List<PacketLayout.Item> items, List<Object> out,
+			Map<String, Object> env, String username, boolean[] usernameUsed) {
+		for (PacketLayout.Item item : items) {
+			if (item instanceof PacketLayout.Field) {
+				PacketLayout.Field f = (PacketLayout.Field) item;
+				Object value;
+				if (f.lengthExpr != null) {
+					long n = PacketLayout.evalLongExpr(f.lengthExpr, env);
+					value = new byte[(int) Math.max(0L, n)];
+				} else if (!usernameUsed[0] && f.type == String.class) {
+					value = username == null ? "" : username;
+					usernameUsed[0] = true;
+				} else if (f.type == byte[].class && (f.name == null || !f.name.toLowerCase().contains("nbt"))) {
+					value = new byte[0];
+				} else {
+					value = defaultValue(f.type);
+				}
+				out.add(value);
+				env.put(f.name, value);
+			} else if (item instanceof PacketLayout.Repeat) {
+				PacketLayout.Repeat r = (PacketLayout.Repeat) item;
+				long n = PacketLayout.evalLongExpr(r.countExpr, env);
+				for (long i = 0; i < n; i++) {
+					appendDefaultLayoutValues(r.body, out, env, username, usernameUsed);
+				}
+			} else if (item instanceof PacketLayout.Cond) {
+				PacketLayout.Cond c = (PacketLayout.Cond) item;
+				if (PacketLayout.evalBoolExpr(c.condition, env)) {
+					appendDefaultLayoutValues(c.thenItems, out, env, username, usernameUsed);
+				} else {
+					appendDefaultLayoutValues(c.elseItems, out, env, username, usernameUsed);
+				}
+			} else if (item instanceof PacketLayout.Switch) {
+				PacketLayout.Switch sw = (PacketLayout.Switch) item;
+				PacketLayout.Case c = selectCase(sw, PacketLayout.evalExpr(sw.expr, env));
+				if (c != null) appendDefaultLayoutValues(c.body, out, env, username, usernameUsed);
+			}
+		}
+	}
+
 	/**
 	 * Bridges a pre-1.7 serverbound login packet to a 1.7+ server: a modern server expects a
 	 * handshake frame followed by a Login Start instead of the legacy login packet. Returns the
@@ -134,7 +177,20 @@ public class Proxy {
 		out.add(hs);
 		ParsedPacket ls = new ParsedPacket();
 		ls.packet = loginStart;
-		ls.values.add(username);
+		if (loginStart.layout != null) {
+			appendDefaultLayoutValues(loginStart.layout.getItems(), ls.values, new HashMap<String, Object>(),
+					username, new boolean[] { false });
+		} else {
+			for (int i = 0; i < loginStart.args.size(); i++) {
+				Class<?> type = loginStart.args.get(i);
+				String name = i < loginStart.argsDesc.size() ? loginStart.argsDesc.get(i) : "";
+				if (i == 0 || "username".equals(name) || "name".equals(name) || "playerName".equals(name)) {
+					ls.values.add(coerce(username, type));
+				} else {
+					ls.values.add(defaultValue(type));
+				}
+			}
+		}
 		out.add(ls);
 		return out;
 	}
@@ -481,6 +537,27 @@ public class Proxy {
 				&& !fields.containsKey("nbt")) {
 			return null;
 		}
+		if (targetPacket.packetType == PacketType.blockEntityUpdate && hasField(targetPacket, "nbt")) {
+			Object srcNbt = firstValue(fields, "nbt");
+			Class<?> dstNbtType = fieldType(targetPacket, "nbt");
+			if ((srcNbt instanceof Nbt || srcNbt == null) && dstNbtType == byte[].class) {
+				byte[] raw = nbtRawBytes((Nbt) srcNbt);
+				overrides.put("nbt", raw);
+				if (hasField(targetPacket, "nbtLength")) {
+					overrides.put("nbtLength", Short.valueOf((short) raw.length));
+				}
+			} else if (srcNbt instanceof byte[] && dstNbtType == DefinedPacket.NBT.class) {
+				byte[] raw = (byte[]) srcNbt;
+				Nbt parsed = null;
+				if (raw.length > 0) {
+					try {
+						parsed = Nbt.readNamed(ByteBuffer.wrap(raw).slice());
+					} catch (RuntimeException ignored) {
+					}
+				}
+				overrides.put("nbt", parsed);
+			}
+		}
 		// 12w07a/b AddPlayer packets carry no DataWatcher metadata, but 1.3-1.6 targets read a
 		// metadata list from the packet. An immediate 0x7F terminator makes the 1.5.2 client's
 		// SyncedData.readEntries() return null, which crashes its AddPlayerPacket.getDataEntries()
@@ -536,6 +613,33 @@ public class Proxy {
 			out.rawData = PacketCodec.frame(targetPacket, targetValues, -1);
 		} catch (RuntimeException e) {
 			out.rawData = null;
+		}
+		// A pre-1.9 client has no acceptTeleport packet. When a modern server teleported it, the
+		// legacy client's next position packet confirms the move; prepend the acceptTeleport the
+		// modern server actually requires so it does not time out the connection.
+		if (pendingModernTeleportId != null && Packet.SERVERBOUND.equals(flow) && targetVer != null
+				&& targetPacket.isModern()
+				&& (targetPacket.packetType == PacketType.playerMovePositionAndAngles
+						|| targetPacket.packetType == PacketType.playerMovePosition
+						|| targetPacket.packetType == PacketType.playerMoveAngles
+						|| targetPacket.packetType == PacketType.playerMove)) {
+			Packet ack = targetVer.getPacket(PacketType.acceptTeleport, state, flow);
+			if (ack != null) {
+				ParsedPacket accept = new ParsedPacket();
+				accept.packet = ack;
+				accept.values.add(pendingModernTeleportId);
+				accept.textDescriptor = "acceptTeleport";
+				try {
+					accept.rawData = PacketCodec.frame(ack, accept.values, -1);
+				} catch (RuntimeException ignored) {
+					accept.rawData = null;
+				}
+				List<ParsedPacket> extra = new ArrayList<ParsedPacket>();
+				extra.add(out);
+				accept.followUps = extra;
+				pendingModernTeleportId = null;
+				return accept;
+			}
 		}
 		return out;
 	}
@@ -2134,7 +2238,11 @@ public class Proxy {
 			if (name == null || name.isEmpty()) name = "arg" + i;
 			Object raw = lookupValue(name, fields, overrides, used);
 			Class<?> type = packet.args.get(i);
-			out.add(raw == ABSENT ? defaultValue(type) : coerce(raw, type));
+			if (raw == ABSENT && type == byte[].class && !name.toLowerCase().contains("nbt")) {
+				out.add(new byte[0]);
+			} else {
+				out.add(raw == ABSENT ? defaultValue(type) : coerce(raw, type));
+			}
 		}
 	}
 
@@ -2154,7 +2262,8 @@ public class Proxy {
 				Object raw = lookupValue(name, fields, overrides, used);
 				Object value;
 				if (raw == ABSENT) {
-					value = f.lengthExpr != null ? new byte[0] : defaultValue(f.type);
+					value = (f.lengthExpr != null || (f.type == byte[].class && (name == null || !name.toLowerCase().contains("nbt"))))
+							? new byte[0] : defaultValue(f.type);
 				} else if (f.lengthExpr != null) {
 					int n = (int) PacketLayout.evalLongExpr(f.lengthExpr, env);
 					value = toBytes(raw, n);
@@ -2918,6 +3027,8 @@ public class Proxy {
 		// minY = feet, y = eye. Translate teleports with the client-visible eye in minY.
 		if (source.packet.packetType == PacketType.playerMove && source.packet.isModern()
 				&& Packet.CLIENTBOUND.equals(flow) && targetPacket.packetType == PacketType.playerMovePositionAndAngles) {
+			Object tid = firstValue(fields, "teleportId");
+			if (tid instanceof Number) pendingModernTeleportId = Integer.valueOf(((Number) tid).intValue());
 			Object sy = firstValue(fields, "y");
 			if (sy instanceof Number) {
 				double feetY = ((Number) sy).doubleValue();
@@ -3110,6 +3221,27 @@ public class Proxy {
 				overrides.put("blockIds", ids);
 				overrides.put("metadata", meta);
 				if (hasField(targetPacket, "blockChangeCount")) overrides.put("blockChangeCount", Integer.valueOf(n));
+			} else {
+				// 1.8-era blocksUpdate carries raw 4-byte (short packedPosition, short blockState) records.
+				Object rawUpdates = firstValue(fields, "updates");
+				if (rawUpdates instanceof byte[]) {
+					byte[] up = (byte[]) rawUpdates;
+					int n = up.length / 4;
+					short[] blockPos = new short[n];
+					byte[] ids = new byte[n];
+					byte[] meta = new byte[n];
+					ByteBuffer pair = ByteBuffer.wrap(up);
+					for (int i = 0; i < n; i++) {
+						blockPos[i] = pair.getShort();
+						int state = pair.getShort() & 0xFFFF;
+						ids[i] = (byte) ((state >> 4) & 0xFF);
+						meta[i] = (byte) (state & 0xF);
+					}
+					overrides.put("positions", blockPos);
+					overrides.put("blockIds", ids);
+					overrides.put("metadata", meta);
+					if (hasField(targetPacket, "blockChangeCount")) overrides.put("blockChangeCount", Integer.valueOf(n));
+				}
 			}
 		}
 		// Full-translation mode: remap the (possibly just-built) legacy blockIds array.
@@ -3318,6 +3450,55 @@ public class Proxy {
 	}
 
 	/** True when the target packet declares a canonical field with this name (flat or structured). */
+	private static byte[] nbtRawBytes(Nbt nbt) {
+		if (nbt == null) return new byte[] { Nbt.TAG_END };
+		String name = nbt.name == null ? "" : nbt.name;
+		int nameBytes = name.getBytes(StandardCharsets.UTF_8).length;
+		int size = 1 + 2 + nameBytes + Nbt.payloadSize(nbt.type, nbt.value, nbt);
+		ByteBuffer buf = ByteBuffer.allocate(size);
+		Nbt.writeNamed(buf, nbt);
+		byte[] out = new byte[buf.position()];
+		buf.flip();
+		buf.get(out);
+		return out;
+	}
+
+	private static Class<?> fieldType(Packet packet, String name) {
+		if (packet == null || name == null) return null;
+		if (packet.layout != null) {
+			Class<?> t = layoutFieldType(packet.layout.getItems(), name);
+			if (t != null) return t;
+		}
+		if (packet.argsDesc != null) {
+			int idx = packet.argsDesc.indexOf(name);
+			if (idx >= 0 && idx < packet.args.size()) return packet.args.get(idx);
+		}
+		return null;
+	}
+
+	private static Class<?> layoutFieldType(List<PacketLayout.Item> items, String name) {
+		for (PacketLayout.Item item : items) {
+			if (item instanceof PacketLayout.Field) {
+				PacketLayout.Field f = (PacketLayout.Field) item;
+				if (name.equals(f.name)) return f.type;
+			} else if (item instanceof PacketLayout.Repeat) {
+				Class<?> t = layoutFieldType(((PacketLayout.Repeat) item).body, name);
+				if (t != null) return t;
+			} else if (item instanceof PacketLayout.Cond) {
+				PacketLayout.Cond c = (PacketLayout.Cond) item;
+				Class<?> t = layoutFieldType(c.thenItems, name);
+				if (t == null) t = layoutFieldType(c.elseItems, name);
+				if (t != null) return t;
+			} else if (item instanceof PacketLayout.Switch) {
+				for (PacketLayout.Case c : ((PacketLayout.Switch) item).cases) {
+					Class<?> t = layoutFieldType(c.body, name);
+					if (t != null) return t;
+				}
+			}
+		}
+		return null;
+	}
+
 	protected static boolean hasField(Packet packet, String name) {
 		if (packet == null) return false;
 		if (packet.argsDesc != null && packet.argsDesc.contains(name)) return true;

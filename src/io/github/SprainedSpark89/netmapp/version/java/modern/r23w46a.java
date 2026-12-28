@@ -25,7 +25,7 @@ public class r23w46a extends r23w45a {
 		reg("PLAY", "CLIENTBOUND", PacketType.resourcePack, 67, "String url, String hash, byte required, byte flag, if (flag) != 0 [NBT nbt]");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 68, "byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityHeadAngles, 69, "VarInt entityId, byte yHeadRot");
-		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 70, "long sectionPos, VarInt $$1, $$1 * [VarLong $$3]");
+		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 70, "long sectionPos, VarInt varInt, varInt * [VarLong varLong]");
 		reg("PLAY", "CLIENTBOUND", PacketType.selectAdvancementsTab, 71, "byte flag, if (flag) != 0 [String string]");
 		reg("PLAY", "CLIENTBOUND", PacketType.serverData, 72, "NBT motd, byte flag, if (flag) != 0 [byte[] bytes], byte enforcesSecureChat");
 		reg("PLAY", "CLIENTBOUND", PacketType.setActionBarText, 73, "NBT text");
@@ -43,7 +43,7 @@ public class r23w46a extends r23w45a {
 		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 85, "VarInt").needsReview("NOTE(while((($$2 = $$0.readUnsignedByte()) != 255)) ->  NOTE(helper DataValue.a() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.attachEntity, 86, "int sourceId, int destId");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityVelocity, 87, "VarInt id, short xa, short ya, short za");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 88, "VarInt entity").needsReview("NOTE(do-while((($$2 & -128) != 0)) -> [Byte $$2, ItemStack $$4])");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 88, "VarInt entity").needsReview("NOTE(do-while((($$2 & -128) != 0)) -> [Byte, ItemStack])");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerXp, 89, "float experienceProgress, VarInt experienceLevel, VarInt totalExperience");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerHealth, 90, "float health, VarInt food, float saturation");
 		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardObjective, 91, "String objectiveName, byte method").needsReview("NOTE(if((this.method != 0 && this.method != 2)) -> else[NBT displayName, VarInt renderType, TODO(readNullable) numberFormat] NOTE(unmapped stream call readNullable()))");
@@ -58,7 +58,7 @@ public class r23w46a extends r23w45a {
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC58202347, 100, "VarInt sound, VarInt source, VarInt id, float volume, float pitch, long seed");
 		reg("PLAY", "CLIENTBOUND", PacketType.soundEvent, 101, "VarInt sound, VarInt source, int x, int y, int z, float volume, float pitch, long seed");
 		reg("PLAY", "CLIENTBOUND", PacketType.startConfiguration, 102, "");
-		reg("PLAY", "CLIENTBOUND", PacketType.stopSound, 103, "byte $$1, if (($$1 & 1) > 0) [VarInt source], if (($$1 & 2) > 0) [String name]");
+		reg("PLAY", "CLIENTBOUND", PacketType.stopSound, 103, "byte b, if ((b & 1) > 0) [VarInt source], if ((b & 2) > 0) [String name]");
 		reg("PLAY", "CLIENTBOUND", PacketType.systemChat, 104, "NBT, byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.tabList, 105, "NBT header, NBT footer");
 		reg("PLAY", "CLIENTBOUND", PacketType.nbtQuery, 106, "VarInt transactionId, NBT tag");
@@ -67,7 +67,7 @@ public class r23w46a extends r23w45a {
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingState, 109, "float, byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingStep, 110, "VarInt");
 		reg("PLAY", "CLIENTBOUND", PacketType.updateAdvancements, 111, "byte reset, TODO added, TODO removed, TODO progress").needsReview("NOTE(unmapped stream call readList()); NOTE(unmapped stream call readCollection()); NOTE(unmapped stream call readMap()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 112, "VarInt entityId, VarInt varInt, varInt * [String $$1, double $$3, VarInt varInt2, varInt2 * [long uuidMost, long uuidLeast, double d, byte b]]");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 112, "VarInt entityId, VarInt varInt, varInt * [String string, double d, VarInt varInt2, varInt2 * [long uuidMost, long uuidLeast, double d2, byte b]]");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 113, "VarInt entityId, VarInt effect, byte effectAmplifier, VarInt effectDurationTicks, byte flags, byte flag, if (flag) != 0 [NBT nbt]");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipes, 114, "TODO recipes").needsReview("NOTE(unmapped stream call readList()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.tags, 115, "TODO tags").needsReview("NOTE(unmapped stream call readMap()); unresolved field in args");

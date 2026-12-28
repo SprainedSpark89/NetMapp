@@ -19,5 +19,8 @@ public class r20w30a extends r20w29a {
 		this.aliases.clear(); // drop aliases inherited from the parent table
 		this.version = "20w30a";
 		this.protocolNumber = 743;
+
+		// PLAY / CLIENTBOUND
+		reg("PLAY", "CLIENTBOUND", PacketType.commands, 16, "VarInt").needsReview("NOTE(for(var3 < var2.length) -> [Byte, int[]] NOTE(?: [VarInt] / []) NOTE(helper createBuilder() consumes stream data))");
 	}
 }

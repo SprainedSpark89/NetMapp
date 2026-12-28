@@ -312,6 +312,7 @@ public final class PacketFieldNames {
 		alias(PacketType.handshake, "version", "version");
 		alias(PacketType.hello);
 		alias(PacketType.hello, "bs", "publicKey");
+		alias(PacketType.hello, "challenge", "nonce");
 		alias(PacketType.hello, "bs2", "nonce");
 		alias(PacketType.hello, "bslength", "publicKeyLength");
 		alias(PacketType.hello, "bslength2", "nonceLength");
@@ -324,7 +325,7 @@ public final class PacketFieldNames {
 		alias(PacketType.hello, "nonce", "nonce");
 		alias(PacketType.hello, "s", "publicKeyLength");
 		alias(PacketType.hello, "s2", "nonceLength");
-		alias(PacketType.hello, "serverkey", "serverId");
+		alias(PacketType.hello, "serverkey", "publicKey");
 		alias(PacketType.hello, "string", "serverId");
 		alias(PacketType.inventoryMenuClickSlot);
 		alias(PacketType.inventoryMenuClickSlot, "boolean", "action");
@@ -376,6 +377,7 @@ public final class PacketFieldNames {
 		alias(PacketType.itemInvAdd, "itemamount", "count");
 		alias(PacketType.keepAlive);
 		alias(PacketType.keepAlive, "timeinmills", "timeMillis");
+		alias(PacketType.keepAlive, "timemillis", "id");
 		alias(PacketType.key);
 		alias(PacketType.key, "bs", "sharedSecret");
 		alias(PacketType.key, "bs2", "verifyToken");
@@ -562,6 +564,7 @@ public final class PacketFieldNames {
 		alias(PacketType.playerInteractEntity, "playerid", "playerId");
 		alias(PacketType.playerMove);
 		alias(PacketType.playerMove, "byte", "onGround");
+		alias(PacketType.playerMove, "id", "teleportId");
 		alias(PacketType.playerMove, "onground", "onGround");
 		alias(PacketType.playerMoveAngles);
 		alias(PacketType.playerMoveAngles, "byte", "onGround");

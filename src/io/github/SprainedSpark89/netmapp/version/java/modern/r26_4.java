@@ -169,9 +169,6 @@ public class r26_4 extends r26_3 {
 		reg("PLAY", "CLIENTBOUND", PacketType.clearDialog, 143, "");
 		reg("PLAY", "CLIENTBOUND", PacketType.showDialog, 144, "TODO dialog").needsReview("NOTE(unmapped codec Dialog.STREAM_CODEC); unresolved field in args");
 
-		// HANDSHAKE / SERVERBOUND
-		reg("HANDSHAKE", "SERVERBOUND", PacketType.handshake, 0, "VarInt protocolVersion, String hostName, short port, VarInt nextState");
-
 		// LOGIN / SERVERBOUND
 		reg("LOGIN", "SERVERBOUND", PacketType.key, 1, "byte[] clientKey, TODO signature").needsReview("NOTE(unmapped codec ByteBufCodecs.fixedSizeByteArray(32)); unresolved field in args");
 		reg("LOGIN", "SERVERBOUND", PacketType.optionsApplied, 5, "");

@@ -26,7 +26,7 @@ public class r1_20 extends r1_19_4 {
 		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatEnd, 54, "VarInt duration");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatKill, 56, "VarInt playerId, String message");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 65, "String dimensionType, String dimension, long seed, byte playerGameType, byte previousPlayerGameType, byte isDebug, byte isFlat, byte dataToKeep, byte flag, if (flag) != 0 [String string, long l], VarInt portalCooldown");
-		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 67, "long sectionPos, VarInt $$1, $$1 * [VarLong $$3]");
+		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 67, "long sectionPos, VarInt varInt, varInt * [VarLong varLong]");
 
 		// PLAY / SERVERBOUND
 		reg("PLAY", "SERVERBOUND", PacketType.signUpdate, 46, "long pos, byte isFrontText, String lines0, String lines1, String lines2, String lines3");

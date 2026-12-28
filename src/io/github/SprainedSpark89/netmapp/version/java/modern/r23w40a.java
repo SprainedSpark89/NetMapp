@@ -21,10 +21,10 @@ public class r23w40a extends r1_20_2_rc2 {
 		this.protocolNumber = 1073741978;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 16, "VarInt id, VarInt $$1, VarInt $$2, VarInt varInt, varInt * [String $$2x, byte flag, if (flag) != 0 [NBT nbt]]");
+		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 16, "VarInt id, VarInt varInt, VarInt varInt2, VarInt varInt3, varInt3 * [String string, byte flag, if (flag) != 0 [NBT nbt]]");
 		reg("PLAY", "CLIENTBOUND", PacketType.disconnect, 27, "NBT reason");
 		reg("PLAY", "CLIENTBOUND", PacketType.disguisedChat, 28, "NBT");
-		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 42, "VarInt mapId, byte scale, byte locked, byte flag, if (flag) != 0 [VarInt varInt, varInt * [VarInt $$1x, byte $$2x, byte $$3x, byte $$4x, byte flag2, if (flag2) != 0 [NBT nbt]]], byte $$1, if ($$1 > 0) [byte $$2, byte $$3, byte $$4, byte[] $$5]");
+		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 42, "VarInt mapId, byte scale, byte locked, byte flag, if (flag) != 0 [VarInt varInt, varInt * [VarInt varInt2, byte b, byte b2, byte b3, byte flag2, if (flag2) != 0 [NBT nbt]]], byte b4, if (b4 > 0) [byte b5, byte b6, byte b7, byte[] bytes]");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC64420968, 49, "VarInt containerId, VarInt type, NBT title");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatKill, 58, "VarInt playerId, NBT message");
 		reg("PLAY", "CLIENTBOUND", PacketType.resourcePack, 66, "String url, String hash, byte required, byte flag, if (flag) != 0 [NBT nbt]");

@@ -22,14 +22,14 @@ public class r22w11a extends r1_18_2_rc1 {
 
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.addEntity, 0, "VarInt id, long uuidMost, long uuidLeast, VarInt type, double x, double y, double z, byte xRot, byte yRot, int data, short xa, short ya, short za");
-		reg("PLAY", "CLIENTBOUND", PacketType.stats, 7, "VarInt varInt, varInt * [VarInt $$2, VarInt varInt2]");
+		reg("PLAY", "CLIENTBOUND", PacketType.stats, 7, "VarInt varInt, varInt * [VarInt varInt2, VarInt varInt3]");
 		reg("PLAY", "CLIENTBOUND", PacketType.blockChangedAck, 8, "VarInt");
 		reg("PLAY", "CLIENTBOUND", PacketType.blockEntityUpdate, 10, "long pos, VarInt type, NBT tag");
 		reg("PLAY", "CLIENTBOUND", PacketType.blockEvent, 11, "long pos, byte b0, byte b1, VarInt block");
 		reg("PLAY", "CLIENTBOUND", PacketType.blockUpdate, 12, "long pos, VarInt blockState");
 		reg("PLAY", "CLIENTBOUND", PacketType.commands, 18, "TODO entries, VarInt rootIndex").needsReview("NOTE(unmapped stream call readList()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.itemCooldown, 23, "VarInt item, VarInt duration");
-		reg("PLAY", "CLIENTBOUND", PacketType.particle, 36, "VarInt $$1, byte overrideLimiter, double x, double y, double z, float xDist, float yDist, float zDist, float maxSpeed, int count").needsReview("NOTE(helper readParticle() consumes stream data)");
+		reg("PLAY", "CLIENTBOUND", PacketType.particle, 36, "VarInt, byte overrideLimiter, double x, double y, double z, float xDist, float yDist, float zDist, float maxSpeed, int count").needsReview("NOTE(helper readParticle() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityRemoveStatusEffect, 59, "VarInt entityId, VarInt effect");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC58202347, 92, "VarInt sound, VarInt source, VarInt id, float volume, float pitch");
 		reg("PLAY", "CLIENTBOUND", PacketType.soundEvent, 93, "VarInt sound, VarInt source, int x, int y, int z, float volume, float pitch");

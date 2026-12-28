@@ -24,9 +24,9 @@ public class r20w16a extends r20w15a {
 		reg("PLAY", "SERVERBOUND", PacketType.jigsawGenerate, 15, "long pos, VarInt levels");
 		reg("PLAY", "SERVERBOUND", PacketType.keepAlive, 16, "long id");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC06708326, 17, "byte locked");
-		reg("PLAY", "SERVERBOUND", PacketType.playerMovePosition, 18, "double x, double y, double z");
-		reg("PLAY", "SERVERBOUND", PacketType.playerMovePositionAndAngles, 19, "double x, double y, double z, float yRot, float xRot");
-		reg("PLAY", "SERVERBOUND", PacketType.playerMoveAngles, 20, "float yRot, float xRot");
+		reg("PLAY", "SERVERBOUND", PacketType.playerMovePosition, 18, "double x, double y, double z, byte");
+		reg("PLAY", "SERVERBOUND", PacketType.playerMovePositionAndAngles, 19, "double x, double y, double z, float yRot, float xRot, byte");
+		reg("PLAY", "SERVERBOUND", PacketType.playerMoveAngles, 20, "float yRot, float xRot, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.playerMove, 21, "byte");
 		reg("PLAY", "SERVERBOUND", PacketType.vehicleMove, 22, "double x, double y, double z, float yRot, float xRot");
 		reg("PLAY", "SERVERBOUND", PacketType.boatPaddle, 23, "byte left, byte right");

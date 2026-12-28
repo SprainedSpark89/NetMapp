@@ -33,7 +33,7 @@ public class r20w49a extends r20w48a {
 		reg("PLAY", "CLIENTBOUND", PacketType.difficulty, 14, "byte, byte locked");
 		reg("PLAY", "CLIENTBOUND", PacketType.chatMessage, 15, "String message, byte, long senderMost, long senderLeast");
 		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 16, "VarInt id, VarInt varInt, VarInt varInt2, VarInt varInt3, varInt3 * [String string, byte flag, if (flag) != 0 [String string2]]");
-		reg("PLAY", "CLIENTBOUND", PacketType.commands, 17, "VarInt");
+		reg("PLAY", "CLIENTBOUND", PacketType.commands, 17, "VarInt").needsReview("NOTE(for(var3 < var2.length) -> [Byte, int[]] NOTE(?: [VarInt] / []) NOTE(helper createBuilder() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuConfirm, 18, "byte containerId, short uid, byte accepted");
 		reg("PLAY", "CLIENTBOUND", PacketType.closeInventoryMenu, 19, "byte containerId");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 20, "byte containerId, short s, s * [ItemStack item]");
@@ -56,9 +56,9 @@ public class r20w49a extends r20w48a {
 		reg("PLAY", "CLIENTBOUND", PacketType.login, 37, "int playerId, byte hardcore, byte gameType, byte previousGameType, VarInt varInt, varInt * [String string], NBT registryHolder, NBT nbt, String string2, long seed, VarInt maxPlayers, VarInt chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 38, "VarInt mapId, byte scale, byte locked, byte flag, if (flag) != 0 [VarInt decorationsCount, decorationsCount * [VarInt varInt, byte b, byte b2, byte b3, byte flag2, if (flag2) != 0 [String string]]], byte b4, if (b4 > 0) [byte b5, byte b6, byte b7, byte[] bytes]");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 39, "VarInt containerId, VarInt villagerLevel, VarInt villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(helper MerchantOffers.b() consumes stream data)");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 40, "short xa, short ya, short za, byte onGround");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 41, "short xa, short ya, short za, byte yRot, byte xRot, byte onGround");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 42, "byte yRot, byte xRot, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 40, "VarInt entityId, short xa, short ya, short za, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 41, "VarInt entityId, short xa, short ya, short za, byte yRot, byte xRot, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 42, "VarInt entityId, byte yRot, byte xRot, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityMove, 43, "VarInt entityId");
 		reg("PLAY", "CLIENTBOUND", PacketType.vehicleMove, 44, "double x, double y, double z, float yRot, float xRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC95129113, 45, "VarInt hand");
@@ -107,7 +107,7 @@ public class r20w49a extends r20w48a {
 		reg("PLAY", "CLIENTBOUND", PacketType.updateAdvancements, 88, "byte reset, VarInt, VarInt, VarInt").needsReview("NOTE(for(var3 < var2) -> [String] NOTE(helper Builder.b() consumes stream data)); NOTE(for(var8 < var2) -> [String]); NOTE(for(var9 < var2) -> [String] NOTE(helper AdvancementProgress.b() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 89, "VarInt entityId, int count, count * [String string, double d, VarInt varInt, varInt * [long var11Most, long var11Least, double d2, byte b]]");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 90, "VarInt entityId, byte effectId, byte effectAmplifier, VarInt effectDurationTicks, byte flags");
-		reg("PLAY", "CLIENTBOUND", PacketType.recipes, 91, "VarInt");
+		reg("PLAY", "CLIENTBOUND", PacketType.recipes, 91, "VarInt").needsReview("NOTE(for(var3 < var2) -> [String, String])");
 		reg("PLAY", "CLIENTBOUND", PacketType.tags, 92, "").needsReview("NOTE(helper TagContainer.b() consumes stream data)");
 	}
 }

@@ -36,7 +36,7 @@ public class r1_16_pre1 extends r20w22a {
 		reg("PLAY", "CLIENTBOUND", PacketType.chatMessage, 14, "String message, byte, long senderMost, long senderLeast");
 		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 15, "int i, int i2, VarInt updatesCount, updatesCount * [short s, VarInt varInt]");
 		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 16, "VarInt id, VarInt varInt, VarInt varInt2, VarInt varInt3, varInt3 * [String string, byte flag, if (flag) != 0 [String string2]]");
-		reg("PLAY", "CLIENTBOUND", PacketType.commands, 17, "VarInt");
+		reg("PLAY", "CLIENTBOUND", PacketType.commands, 17, "VarInt").needsReview("NOTE(for(var4 < var2.length) -> [Byte, int[]] NOTE(?: [VarInt] / []) NOTE(helper createBuilder() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuConfirm, 18, "byte containerId, short uid, byte accepted");
 		reg("PLAY", "CLIENTBOUND", PacketType.closeInventoryMenu, 19, "byte containerId");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 20, "byte containerId, short s, s * [ItemStack item]");
@@ -59,9 +59,9 @@ public class r1_16_pre1 extends r20w22a {
 		reg("PLAY", "CLIENTBOUND", PacketType.login, 37, "int playerId, byte, VarInt, NBT registryHolder, String, String, long seed, byte maxPlayers, VarInt chunkRadius, byte reducedDebugInfo, byte showDeathScreen, byte isDebug, byte isFlat").needsReview("NOTE(for(var4 < var3) -> [String])");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 38, "VarInt mapId, byte scale, byte trackingPosition, byte locked, VarInt decorationsCount, decorationsCount * [VarInt varInt, byte b, byte b2, byte b3, byte flag, if (flag) != 0 [String string]], byte width, if (width > 0) [byte height, byte startX, byte startY, byte[] mapColors]");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 39, "VarInt containerId, VarInt villagerLevel, VarInt villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(helper MerchantOffers.b() consumes stream data)");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 40, "short xa, short ya, short za, byte onGround");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 41, "short xa, short ya, short za, byte yRot, byte xRot, byte onGround");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 42, "byte yRot, byte xRot, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 40, "VarInt entityId, short xa, short ya, short za, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 41, "VarInt entityId, short xa, short ya, short za, byte yRot, byte xRot, byte onGround");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 42, "VarInt entityId, byte yRot, byte xRot, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityMove, 43, "VarInt entityId");
 		reg("PLAY", "CLIENTBOUND", PacketType.vehicleMove, 44, "double x, double y, double z, float yRot, float xRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC95129113, 45, "VarInt hand");
@@ -109,7 +109,7 @@ public class r1_16_pre1 extends r20w22a {
 		reg("PLAY", "CLIENTBOUND", PacketType.updateAdvancements, 87, "byte reset, VarInt, VarInt, VarInt").needsReview("NOTE(for(var3 < var2) -> [String] NOTE(helper Builder.b() consumes stream data)); NOTE(for(var8 < var2) -> [String]); NOTE(for(var9 < var2) -> [String] NOTE(helper AdvancementProgress.b() consumes stream data))");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 88, "VarInt entityId, int count, count * [String string, double d, VarInt varInt, varInt * [long var11Most, long var11Least, double d2, byte b]]");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityStatusEffect, 89, "VarInt entityId, byte effectId, byte effectAmplifier, VarInt effectDurationTicks, byte flags");
-		reg("PLAY", "CLIENTBOUND", PacketType.recipes, 90, "VarInt");
+		reg("PLAY", "CLIENTBOUND", PacketType.recipes, 90, "VarInt").needsReview("NOTE(for(var3 < var2) -> [String, String])");
 		reg("PLAY", "CLIENTBOUND", PacketType.tags, 91, "").needsReview("NOTE(helper TagManager.b() consumes stream data)");
 
 		// present in the parent, gone in this version

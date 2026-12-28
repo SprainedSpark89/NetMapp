@@ -22,7 +22,7 @@ public class r22w42a extends r1_19_2_rc2 {
 
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.clearTitles, 12, "byte resetTimes");
-		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 13, "VarInt id, VarInt $$1, VarInt $$2, VarInt varInt, varInt * [String $$2x, byte flag, if (flag) != 0 [String string]]");
+		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 13, "VarInt id, VarInt varInt, VarInt varInt2, VarInt varInt3, varInt3 * [String string, byte flag, if (flag) != 0 [String string2]]");
 		reg("PLAY", "CLIENTBOUND", PacketType.commands, 14, "TODO entries, VarInt rootIndex").needsReview("NOTE(unmapped stream call readList()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.closeInventoryMenu, 15, "byte containerId");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 16, "byte containerId, VarInt stateId, VarInt varInt, varInt * [ItemStack item], ItemStack carriedItem");
@@ -35,7 +35,7 @@ public class r22w42a extends r1_19_2_rc2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.deleteChat, 23, "").needsReview("NOTE(helper Packed.a() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.disconnect, 24, "String reason");
 		reg("PLAY", "CLIENTBOUND", PacketType.disguisedChat, 25, "String");
-		reg("PLAY", "CLIENTBOUND", PacketType.explosion, 27, "double x, double y, double z, float power, VarInt varInt, varInt * [byte $$4, byte $$5, byte $$6], float knockbackX, float knockbackY, float knockbackZ");
+		reg("PLAY", "CLIENTBOUND", PacketType.explosion, 27, "double x, double y, double z, float power, VarInt varInt, varInt * [byte b, byte b2, byte b3], float knockbackX, float knockbackY, float knockbackZ");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerChat, 50, "long uuidMost, long uuidLeast, VarInt, TODO, TODO").needsReview("NOTE(unmapped stream call readNullable()); NOTE(helper FilterMask.a() consumes stream data); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatEnd, 51, "VarInt duration, int killerId");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatEnter, 52, "");
@@ -47,13 +47,13 @@ public class r22w42a extends r1_19_2_rc2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 79, "VarInt id").needsReview("NOTE(helper SynchedEntityData.a() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.attachEntity, 80, "int sourceId, int destId");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityVelocity, 81, "VarInt id, short xa, short ya, short za");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 82, "VarInt entity").needsReview("NOTE(do-while((($$2 & -128) != 0)) -> [Byte $$2, ItemStack $$4])");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 82, "VarInt entity").needsReview("NOTE(do-while((($$2 & -128) != 0)) -> [Byte, ItemStack])");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerXp, 83, "float experienceProgress, VarInt experienceLevel, VarInt totalExperience");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerHealth, 84, "float health, VarInt food, float saturation");
 		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardObjective, 85, "String objectiveName, byte method, if ((method != 0) && (method != 2)) [] else [String displayName, VarInt renderType]");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPassengers, 86, "VarInt vehicle, int[] passengers");
 		reg("PLAY", "CLIENTBOUND", PacketType.team, 87, "String name, byte method, if (((method == 0) || (method == 3)) || (method == 4)) [VarInt varInt, varInt * [String string]]");
-		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardScore, 88, "String owner, VarInt method, String $$1").needsReview("NOTE(if((this.method != Method.b)) -> [VarInt score])");
+		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardScore, 88, "String owner, VarInt method, String").needsReview("NOTE(if((this.method != Method.b)) -> [VarInt score])");
 		reg("PLAY", "CLIENTBOUND", PacketType.setSimulationDistance, 89, "VarInt");
 		reg("PLAY", "CLIENTBOUND", PacketType.setSubtitleText, 90, "String text");
 		reg("PLAY", "CLIENTBOUND", PacketType.worldTime, 91, "long gameTime, long dayTime");
@@ -61,14 +61,14 @@ public class r22w42a extends r1_19_2_rc2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.setTitlesAnimation, 93, "int fadeIn, int stay, int fadeOut");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC58202347, 94, "VarInt sound, VarInt source, VarInt id, float volume, float pitch, long seed");
 		reg("PLAY", "CLIENTBOUND", PacketType.soundEvent, 95, "VarInt sound, VarInt source, int x, int y, int z, float volume, float pitch, long seed");
-		reg("PLAY", "CLIENTBOUND", PacketType.stopSound, 96, "byte $$1, if (($$1 & 1) > 0) [VarInt source], if (($$1 & 2) > 0) [String name]");
+		reg("PLAY", "CLIENTBOUND", PacketType.stopSound, 96, "byte b, if ((b & 1) > 0) [VarInt source], if ((b & 2) > 0) [String name]");
 		reg("PLAY", "CLIENTBOUND", PacketType.systemChat, 97, "String, byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.tabList, 98, "String header, String footer");
 		reg("PLAY", "CLIENTBOUND", PacketType.nbtQuery, 99, "VarInt transactionId, NBT tag");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPickup, 100, "VarInt itemId, VarInt playerId, VarInt amount");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 101, "VarInt id, double x, double y, double z, byte yRot, byte xRot, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.updateAdvancements, 102, "byte reset, TODO added, TODO removed, TODO progress").needsReview("NOTE(unmapped stream call readMap()); NOTE(unmapped stream call readCollection()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 103, "VarInt entityId, VarInt varInt, varInt * [String $$1, double $$3, VarInt varInt2, varInt2 * [long uuidMost, long uuidLeast, double d, byte b]]");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityAttributes, 103, "VarInt entityId, VarInt varInt, varInt * [String string, double d, VarInt varInt2, varInt2 * [long uuidMost, long uuidLeast, double d2, byte b]]");
 		reg("PLAY", "CLIENTBOUND", PacketType.updateEnabledFeatures, 104, "VarInt varInt, varInt * [String string]");
 
 		// PLAY / SERVERBOUND
@@ -84,22 +84,22 @@ public class r22w42a extends r1_19_2_rc2 {
 		reg("PLAY", "SERVERBOUND", PacketType.customPayload, 12, "String identifier, Bytes bytes");
 		reg("PLAY", "SERVERBOUND", PacketType.editBook, 13, "VarInt slot, VarInt varInt, varInt * [String string], byte flag, if (flag) != 0 [String string2]");
 		reg("PLAY", "SERVERBOUND", PacketType.queryEntityNbt, 14, "VarInt transactionId, VarInt entityId");
-		reg("PLAY", "SERVERBOUND", PacketType.playerInteractEntity, 15, "VarInt entityId, VarInt $$1, byte usingSecondaryAction").needsReview("NOTE(helper apply() consumes stream data)");
+		reg("PLAY", "SERVERBOUND", PacketType.playerInteractEntity, 15, "VarInt entityId, VarInt, byte usingSecondaryAction").needsReview("NOTE(helper apply() consumes stream data)");
 		reg("PLAY", "SERVERBOUND", PacketType.jigsawGenerate, 16, "long pos, VarInt levels, byte keepJigsaws");
 		reg("PLAY", "SERVERBOUND", PacketType.keepAlive, 17, "long id");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC06708326, 18, "byte locked");
-		reg("PLAY", "SERVERBOUND", PacketType.playerMovePosition, 19, "double $$1, double $$2, double $$3, byte");
-		reg("PLAY", "SERVERBOUND", PacketType.playerMovePositionAndAngles, 20, "double $$1, double $$2, double $$3, float $$4, float $$5, byte");
-		reg("PLAY", "SERVERBOUND", PacketType.playerMoveAngles, 21, "float $$1, float $$2, byte");
+		reg("PLAY", "SERVERBOUND", PacketType.playerMovePosition, 19, "double, double, double, byte");
+		reg("PLAY", "SERVERBOUND", PacketType.playerMovePositionAndAngles, 20, "double, double, double, float, float, byte");
+		reg("PLAY", "SERVERBOUND", PacketType.playerMoveAngles, 21, "float, float, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.playerMove, 22, "byte");
 		reg("PLAY", "SERVERBOUND", PacketType.vehicleMove, 23, "double x, double y, double z, float yRot, float xRot");
 		reg("PLAY", "SERVERBOUND", PacketType.boatPaddle, 24, "byte left, byte right");
 		reg("PLAY", "SERVERBOUND", PacketType.pickItem, 25, "VarInt slot");
 		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 26, "byte containerId, String recipe, byte shiftDown");
-		reg("PLAY", "SERVERBOUND", PacketType.playerAbilities, 27, "byte $$1");
+		reg("PLAY", "SERVERBOUND", PacketType.playerAbilities, 27, "byte");
 		reg("PLAY", "SERVERBOUND", PacketType.playerHandAction, 28, "VarInt action, long pos, byte, VarInt sequence");
 		reg("PLAY", "SERVERBOUND", PacketType.playerMovementAction, 29, "VarInt id, VarInt action, VarInt data");
-		reg("PLAY", "SERVERBOUND", PacketType.playerInput, 30, "float xxa, float zza, byte $$1");
+		reg("PLAY", "SERVERBOUND", PacketType.playerInput, 30, "float xxa, float zza, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.pong, 31, "int id");
 		reg("PLAY", "SERVERBOUND", PacketType.recipeBookChangeSettings, 32, "VarInt bookType, byte isOpen, byte isFiltering");
 		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 33, "String recipe");
@@ -109,11 +109,11 @@ public class r22w42a extends r1_19_2_rc2 {
 		reg("PLAY", "SERVERBOUND", PacketType.selectTrade, 37, "VarInt item");
 		reg("PLAY", "SERVERBOUND", PacketType.beacon, 38, "byte flag, if (flag) != 0 [VarInt varInt], byte flag2, if (flag2) != 0 [VarInt varInt2]");
 		reg("PLAY", "SERVERBOUND", PacketType.selectSlot, 39, "short slot");
-		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 40, "long pos, String command, VarInt mode, byte $$1");
+		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 40, "long pos, String command, VarInt mode, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlockMinecart, 41, "VarInt entity, String command, byte trackOutput");
 		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 42, "short slotNum, ItemStack itemStack");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 43, "long pos, String name, String target, String pool, String finalState");
-		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 44, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte $$3");
+		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 44, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.signUpdate, 45, "long pos, String lines0, String lines1, String lines2, String lines3");
 		reg("PLAY", "SERVERBOUND", PacketType.armSwing, 46, "VarInt hand");
 		reg("PLAY", "SERVERBOUND", PacketType.playerSpectate, 47, "long uuidMost, long uuidLeast");

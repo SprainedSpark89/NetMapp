@@ -41,10 +41,10 @@ public class r24w40a extends r24w39a {
 		reg("PLAY", "CLIENTBOUND", PacketType.login, 44, "int, byte, TODO, TODO, TODO, TODO, byte, byte, byte, byte").needsReview("NOTE(unmapped stream call a()); NOTE(unmapped stream call l()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 45, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 46, "TODO containerId, TODO villagerLevel, TODO villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(unmapped stream call x()); NOTE(helper decode() consumes stream data); NOTE(unmapped stream call l()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 47, "VarInt $$1, short $$2, short $$3, short $$4, byte $$5");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 48, "VarInt $$1, short $$2, short $$3, short $$4, byte $$5, byte $$6, byte $$7");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 47, "VarInt, short, short, short, byte");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 48, "VarInt, short, short, short, byte, byte, byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.moveMinecart, 49, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 50, "VarInt $$1, byte $$2, byte $$3, byte $$4");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 50, "VarInt, byte, byte, byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.vehicleMove, 51, "double x, double y, double z, float yRot, float xRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC95129113, 52, "VarInt hand");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC64420968, 53, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
@@ -52,7 +52,7 @@ public class r24w40a extends r24w39a {
 		reg("PLAY", "CLIENTBOUND", PacketType.pingRequest, 55, "int id");
 		reg("PLAY", "CLIENTBOUND", PacketType.ping, 56, "long");
 		reg("PLAY", "CLIENTBOUND", PacketType.placeRecipe, 57, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerAbilities, 58, "byte $$1, float flyingSpeed, float walkingSpeed");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerAbilities, 58, "byte, float flyingSpeed, float walkingSpeed");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerChat, 59, "TODO, TODO, TODO").needsReview("NOTE(unmapped stream call n()); NOTE(unmapped stream call l()); NOTE(unmapped stream call c()); NOTE(helper FriendlyByteBuf.readNullable() consumes stream data); NOTE(helper FilterMask.a() consumes stream data); NOTE(helper decode() consumes stream data); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatEnd, 60, "VarInt duration");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerCombatEnter, 61, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
@@ -72,7 +72,7 @@ public class r24w40a extends r24w39a {
 		reg("PLAY", "CLIENTBOUND", PacketType.resourcePackPush, 75, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 76, "byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityHeadAngles, 77, "VarInt entityId, byte yHeadRot");
-		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 78, "long sectionPos, VarInt $$1, $$1 * [VarLong $$3]");
+		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 78, "long sectionPos, VarInt varInt, varInt * [VarLong varLong]");
 		reg("PLAY", "CLIENTBOUND", PacketType.selectAdvancementsTab, 79, "byte flag, if (flag) != 0 [String string]");
 		reg("PLAY", "CLIENTBOUND", PacketType.serverData, 80, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.setActionBarText, 81, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
@@ -90,7 +90,7 @@ public class r24w40a extends r24w39a {
 		reg("PLAY", "CLIENTBOUND", PacketType.entityData, 93, "TODO").needsReview("NOTE(unmapped stream call l()); NOTE(while((($$2 = $$0.readUnsignedByte()) != 255)) ->  NOTE(helper DataValue.a() consumes stream data)); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.attachEntity, 94, "int sourceId, int destId");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityVelocity, 95, "VarInt id, short xa, short ya, short za");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 96, "TODO entity").needsReview("NOTE(unmapped stream call l()); NOTE(do-while((($$1 & -128) != 0)) -> [Byte $$1] NOTE(helper decode() consumes stream data)); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 96, "TODO entity").needsReview("NOTE(unmapped stream call l()); NOTE(do-while((($$1 & -128) != 0)) -> [Byte] NOTE(helper decode() consumes stream data)); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerXp, 97, "float experienceProgress, VarInt experienceLevel, VarInt totalExperience");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerHealth, 98, "float health, VarInt food, float saturation");
 		reg("PLAY", "CLIENTBOUND", PacketType.selectSlot, 99, "byte slot");
@@ -107,7 +107,7 @@ public class r24w40a extends r24w39a {
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC58202347, 110, "TODO source, TODO id, float volume, float pitch, long seed").needsReview("NOTE(helper decode() consumes stream data); NOTE(unmapped stream call b()); NOTE(unmapped stream call l()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.soundEvent, 111, "TODO source, int x, int y, int z, float volume, float pitch, long seed").needsReview("NOTE(helper decode() consumes stream data); NOTE(unmapped stream call b()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.startConfiguration, 112, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.stopSound, 113, "byte $$1, if (($$1 & 1) > 0) [VarInt source], if (($$1 & 2) > 0) [String name]");
+		reg("PLAY", "CLIENTBOUND", PacketType.stopSound, 113, "byte b, if ((b & 1) > 0) [VarInt source], if ((b & 2) > 0) [String name]");
 		reg("PLAY", "CLIENTBOUND", PacketType.storeCookie, 114, "String").needsReview("NOTE(helper PAYLOAD_STREAM_CODEC.decode() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.systemChat, 115, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.tabList, 116, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
