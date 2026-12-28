@@ -31,11 +31,26 @@ import java.util.List;
  * gzipped {@code worldChunk} payloads (no dimensions yet), then {@code worldDataEnd} with
  * width/height/depth. The raw compressed chunk payloads and final dimensions are buffered here
  * until the proxy's {@code buildClassicLevelPackets} hook runs on {@code worldDataEnd}.
+ *
+ * <p><b>Limited-client view.</b> When a classic client joins an infinite alpha/beta server, the
+ * proxy sends it a finite slice of the world centered on the player. {@link #getClassicViewRadius()}
+ * sets the horizontal chunk radius and {@link #getClassicViewHeight()} the level height; the
+ * default is a 7x7-chunk (112x112) area, 64 blocks tall. Players can change this with {@code \view}.
  */
 public final class WorldSession {
 
 	/** Player eye height above the feet used by the legacy stance/eye packet fields. */
 	public static final double EYE_HEIGHT = 1.62D;
+	/** Classic client viewport centre is this far above the player's feet (51 fixed-point units). */
+	public static final double CLASSIC_PLAYER_CENTER_HEIGHT = 51.0D / 32.0D;
+
+	/** Default finite-view radius (in chunks) used when a classic (limited) client views an infinite world. */
+	public static final int DEFAULT_CLASSIC_VIEW_RADIUS = 3;
+	/** Default finite-view height (in blocks) used when a classic (limited) client views an infinite world. */
+	public static final int DEFAULT_CLASSIC_VIEW_HEIGHT = 64;
+	public static final int MAX_CLASSIC_VIEW_RADIUS = 8;
+	public static final int MIN_CLASSIC_VIEW_HEIGHT = 16;
+	public static final int MAX_CLASSIC_VIEW_HEIGHT = 128;
 
 	/** Mutable copy of the last known player state, always in server space (feet Y). */
 	public static final class PlayerState {
@@ -118,6 +133,10 @@ public final class WorldSession {
 	private volatile double offsetX;
 	private volatile double offsetY;
 	private volatile double offsetZ;
+
+	// ---- finite view window for limited (classic) clients ----
+	private volatile int classicViewRadius = DEFAULT_CLASSIC_VIEW_RADIUS;
+	private volatile int classicViewHeight = DEFAULT_CLASSIC_VIEW_HEIGHT;
 
 	// ---- optional server-space limits ----
 	private volatile boolean limitsEnabled;
@@ -261,6 +280,45 @@ public final class WorldSession {
 
 	public int clientToServerChunkZ(int clientBlockZ) {
 		return Math.floorDiv(clientBlockZ - getBlockOffsetZ(), 16);
+	}
+
+	// ------------------------------------------------------------------ limited-client view size
+
+	/**
+	 * Horizontal chunk radius around the player for the finite classic level generated when a
+	 * limited (classic) client views an infinite world. The resulting level is
+	 * {@code (2*radius+1)*16} blocks wide and deep. Clamped to 0..{@link #MAX_CLASSIC_VIEW_RADIUS}.
+	 */
+	public int getClassicViewRadius() {
+		return classicViewRadius;
+	}
+
+	public void setClassicViewRadius(int radius) {
+		this.classicViewRadius = Math.max(0, Math.min(MAX_CLASSIC_VIEW_RADIUS, radius));
+	}
+
+	/** Width (and depth) in blocks of the finite classic view for the current radius. */
+	public int getClassicViewWidth() {
+		return (2 * classicViewRadius + 1) * 16;
+	}
+
+	/**
+	 * Height in blocks of the finite classic level generated for a limited client. Rounded to a
+	 * multiple of 16 and clamped to 16..{@link #MAX_CLASSIC_VIEW_HEIGHT}.
+	 */
+	public int getClassicViewHeight() {
+		return classicViewHeight;
+	}
+
+	public void setClassicViewHeight(int height) {
+		int clamped = Math.max(MIN_CLASSIC_VIEW_HEIGHT, Math.min(MAX_CLASSIC_VIEW_HEIGHT, height));
+		this.classicViewHeight = (clamped / 16) * 16;
+		if (this.classicViewHeight < MIN_CLASSIC_VIEW_HEIGHT) this.classicViewHeight = MIN_CLASSIC_VIEW_HEIGHT;
+	}
+
+	public void resetClassicView() {
+		this.classicViewRadius = DEFAULT_CLASSIC_VIEW_RADIUS;
+		this.classicViewHeight = DEFAULT_CLASSIC_VIEW_HEIGHT;
 	}
 
 	// ------------------------------------------------------------------ limits

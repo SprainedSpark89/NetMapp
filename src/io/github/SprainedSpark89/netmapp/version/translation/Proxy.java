@@ -1,8 +1,10 @@
 package io.github.SprainedSpark89.netmapp.version.translation;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
@@ -16,9 +18,16 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 import java.util.zip.Inflater;
 
 import io.github.SprainedSpark89.netmapp.version.base.Block;
@@ -72,6 +81,34 @@ public class Proxy {
 	private volatile boolean commandsEnabled = true;
 	/** Synthetic teleport ids handed to modern clients (1.9+ require the client to echo one back). */
 	private final AtomicInteger nextClientTeleportId = new AtomicInteger(1);
+
+	// ---- reverse bridge state: infinite legacy server -> finite classic client ----
+	/** Decoded alpha/beta full-column source chunks, keyed by source chunk coordinates. */
+	private final Map<Long, LegacySourceChunk> classicSourceChunks = new ConcurrentHashMap<Long, LegacySourceChunk>();
+	private final Object classicViewLock = new Object();
+	private boolean classicViewBuilt;
+	private int classicViewOriginX;
+	private int classicViewOriginY;
+	private int classicViewOriginZ;
+	private int classicViewCenterChunkX;
+	private int classicViewCenterChunkZ;
+	private int classicViewWidth;
+	private int classicViewHeight;
+	private int classicViewDepth;
+	private Versions classicViewSourceVer;
+	private volatile Versions classicViewClientVer;
+	private volatile String classicViewClientState;
+	private final AtomicBoolean classicResendScheduled = new AtomicBoolean();
+	/** Shared daemon scheduler used to debounce classic level resends while source chunks stream in. */
+	private static final ScheduledExecutorService CLASSIC_RESEND_EXECUTOR = Executors.newSingleThreadScheduledExecutor(
+			new ThreadFactory() {
+				@Override
+				public Thread newThread(Runnable r) {
+					Thread t = new Thread(r, "NetMapp-classic-view");
+					t.setDaemon(true);
+					return t;
+				}
+			});
 	/** Sky-light flag for chunks sent to a modern client, from the legacy server's current dimension. */
 	private volatile boolean targetHasSkyLight = true;
 	/** Pending modern server teleport id awaiting an acceptTeleport from a pre-1.9 target client. */
@@ -658,6 +695,16 @@ public class Proxy {
 	 */
 	public ParsedPacket translate(ParsedPacket source, Versions sourceVer, Versions targetVer,
 			String targetState, String targetFlow) {
+		return translateInternal(source, sourceVer, targetVer, targetState, targetFlow, true);
+	}
+
+	/**
+	 * Internal translation entry. {@code applyWorldTransforms} is false only for synthetic packets
+	 * built by the world bridges themselves (already in client space), so offsets/clamping and the
+	 * world bridge interceptors are not applied a second time.
+	 */
+	private ParsedPacket translateInternal(ParsedPacket source, Versions sourceVer, Versions targetVer,
+			String targetState, String targetFlow, boolean applyWorldTransforms) {
 		if (source == null || source.packet == null || targetVer == null) return null;
 		if (sourceVer == null) sourceVer = source.packet.ownerVersion;
 		Packet sourcePacket = source.packet;
@@ -671,11 +718,33 @@ public class Proxy {
 				return ParsedPacket.consumed();
 			}
 		}
-		// Classic finite level stream: buffer startWorldData/worldChunk and wait for worldDataEnd,
-		// which carries the dimensions, before asking the subclass hook to build target packets.
-		if (sourceVer != null && targetVer != null && "classic".equals(sourceVer.networkType)
-				&& !"classic".equals(targetVer.networkType) && isClassicLevelPacket(sourcePacket)) {
-			return handleClassicLevelPacket(source, sourceVer, targetVer, state, flow);
+		if (applyWorldTransforms && sourceVer != null && targetVer != null) {
+			boolean sourceClassic = "classic".equals(sourceVer.networkType);
+			boolean targetClassic = "classic".equals(targetVer.networkType);
+			// Infinite legacy (alpha/beta/1.0-1.2) server -> finite classic client.
+			if (Packet.CLIENTBOUND.equals(flow) && targetClassic && !sourceClassic) {
+				ParsedPacket reverse = handleInfiniteToClassicPacket(source, sourceVer, targetVer, state, flow);
+				if (reverse != null) return reverse;
+			}
+			if (sourceClassic && !targetClassic) {
+				// Classic client -> infinite server: the classic self position packet becomes the
+				// server's player position/movement packet.
+				if (Packet.SERVERBOUND.equals(flow) && sourcePacket.packetType == PacketType.entityTeleport) {
+					ParsedPacket selfMove = bridgeClassicSelfMoveToServer(source, sourceVer, targetVer, state, flow);
+					if (selfMove != null) return selfMove;
+				}
+				// Classic server -> infinite client: self addPlayer/entityTeleport becomes a client teleport.
+				if (Packet.CLIENTBOUND.equals(flow)
+						&& (sourcePacket.packetType == PacketType.addPlayer || sourcePacket.packetType == PacketType.entityTeleport)) {
+					ParsedPacket selfSpawn = bridgeClassicServerSelfToClient(source, sourceVer, targetVer, state, flow);
+					if (selfSpawn != null) return selfSpawn;
+				}
+				// Classic finite level stream: buffer startWorldData/worldChunk and wait for
+				// worldDataEnd, which carries the dimensions, before asking the hook to build packets.
+				if (isClassicLevelPacket(sourcePacket)) {
+					return handleClassicLevelPacket(source, sourceVer, targetVer, state, flow);
+				}
+			}
 		}
 
 		Packet targetPacket = findTarget(targetVer, sourcePacket, state, flow);
@@ -799,8 +868,10 @@ public class Proxy {
 		applySpecialConversions(source, sourceVer, targetVer, targetPacket, fields, overrides, flow);
 		// Per-connection world session: track/normalize player movement, clamp to world limits and
 		// apply server<->client coordinate offsets to absolute positions.
-		PlayerMovement playerMovement = applyWorldSessionConversions(source, sourceVer, targetVer, sourcePacket,
-				targetPacket, fields, overrides, flow, state);
+		PlayerMovement playerMovement = applyWorldTransforms
+				? applyWorldSessionConversions(source, sourceVer, targetVer, sourcePacket, targetPacket, fields,
+						overrides, flow, state)
+				: null;
 
 		List<Object> targetValues = new ArrayList<Object>();
 		// If we don't need to remap at all, still go through the normal mapping path: same-version
@@ -2704,20 +2775,811 @@ public class Proxy {
 	}
 
 	/**
-	 * Extension point for classic -&gt; alpha+ world transport. Called when a classic level stream
-	 * ends (the classic {@code worldDataEnd} packet): the buffered level holds the raw gzip
+	 * Converts a classic finite level into chunks for an alpha+ client. Called when a classic level
+	 * stream ends (the classic {@code worldDataEnd} packet): the buffered level holds the raw gzip
 	 * payloads from every classic {@code worldChunk} packet plus the width/height/depth that only
 	 * arrive in {@code worldDataEnd}.
 	 *
-	 * <p>The returned packets must already be shaped for the target (client) version and state, and
-	 * must use client-visible coordinates (use {@link WorldSession#serverToClientX(double)} and
-	 * friends, or {@link WorldSession#serverToClientChunkX(int)} for chunk coordinates). The first
-	 * returned packet becomes the translation result and the rest are sent as follow-ups; returning
-	 * {@code null} or an empty list consumes {@code worldDataEnd} silently. The default returns null.
+	 * <p>The classic block array is gzip-decompressed (4-byte block count prefix + blocks in
+	 * {@code index = x + z*width + y*width*depth} order), placed into target chunks at
+	 * {@code client = classic + offset}, and surrounded by a bedrock border wall at the old map
+	 * edges so an infinite-world client cannot simply walk off the converted map. Alpha/beta/
+	 * 1.0-1.2 targets receive native full-column MapChunk packets; 12w07a+/modern targets are built
+	 * as legacy section chunks and run through the normal chunk translators.
+	 *
+	 * <p>Override to customise or replace the conversion; the first returned packet becomes the
+	 * translation result and the rest are sent as follow-ups.
 	 */
 	protected List<ParsedPacket> buildClassicLevelPackets(WorldSession.ClassicLevel level, Versions sourceVer,
 			Versions targetVer, String targetState, String flow) {
+		if (level == null || targetVer == null) return null;
+		ClassicWorld world = decodeClassicWorld(level);
+		if (world == null) return null;
+		if (!worldSession.hasLimits()) worldSession.setClassicLimits(world.width, world.height, world.depth);
+		return buildClassicWorldPackets(world, sourceVer, targetVer, targetState != null ? targetState : Packet.UNKNOWN,
+				flow != null ? flow : Packet.CLIENTBOUND);
+	}
+
+	/** Decoded classic level: block array indexed {@code x + z*width + y*width*depth}. */
+	private static final class ClassicWorld {
+		final int width;
+		final int height;
+		final int depth;
+		final byte[] blocks;
+
+		ClassicWorld(int width, int height, int depth, byte[] blocks) {
+			this.width = width;
+			this.height = height;
+			this.depth = depth;
+			this.blocks = blocks;
+		}
+
+		int blockId(int x, int y, int z) {
+			if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= depth) return 0;
+			return blocks[x + z * width + y * width * depth] & 0xFF;
+		}
+	}
+
+	private static final int ALPHA_CHUNK_HEIGHT = 128;
+	private static final int SECTION_FORMAT_MAX_HEIGHT = 256;
+	private static final long MAX_CLASSIC_VOLUME = 16L * 1024L * 1024L;
+
+	/** Classic cloth ids 21..36 (red, orange, ... white) to wool metadata values 0..15. */
+	private static final int[] CLASSIC_CLOTH_TO_META = new int[] { 14, 1, 4, 5, 13, 3, 9, 3, 11, 10, 2, 2, 6, 7, 8, 0 };
+	/** Alpha/beta wool metadata (0 white .. 15 black) back to classic cloth ids 21..36. */
+	private static final int[] CLASSIC_CLOTH_FROM_META = new int[] { 36, 22, 32, 28, 23, 24, 33, 34, 35, 27, 30, 29, 31, 25, 21, 34 };
+
+	private static byte[] gunzipBytes(byte[] compressed, int maxBytes) {
+		if (compressed == null || compressed.length == 0) return null;
+		try {
+			InputStream in = new GZIPInputStream(new ByteArrayInputStream(compressed));
+			try {
+				ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(Math.max(1024, maxBytes / 4), 1 << 20));
+				byte[] buf = new byte[8192];
+				int total = 0;
+				int n;
+				while ((n = in.read(buf)) > 0) {
+					total += n;
+					if (total > maxBytes) return null;
+					out.write(buf, 0, n);
+				}
+				return out.toByteArray();
+			} finally {
+				in.close();
+			}
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
+	private static byte[] gzipClassicLevel(byte[] blocks) {
+		try {
+			ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, blocks.length / 8));
+			GZIPOutputStream gzip = new GZIPOutputStream(out);
+			DataOutputStream dos = new DataOutputStream(gzip);
+			dos.writeInt(blocks.length);
+			dos.write(blocks);
+			dos.close();
+			return out.toByteArray();
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
+	/** Inflates and decodes the raw classic gzip level payloads collected by the world session. */
+	private static ClassicWorld decodeClassicWorld(WorldSession.ClassicLevel level) {
+		int width = level.getWidth();
+		int height = level.getHeight();
+		int depth = level.getDepth();
+		if (width <= 0 || height <= 0 || depth <= 0) return null;
+		long volumeLong = (long) width * (long) height * (long) depth;
+		if (volumeLong > MAX_CLASSIC_VOLUME) return null;
+		int volume = (int) volumeLong;
+		ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+		for (byte[] chunk : level.getChunks()) {
+			if (chunk != null) compressed.write(chunk, 0, chunk.length);
+		}
+		// 4-byte block-count prefix + block array, plus a little slack for gzip trailers.
+		byte[] inflated = gunzipBytes(compressed.toByteArray(), volume + 64);
+		if (inflated == null || inflated.length < 4) return null;
+		int declared = ((inflated[0] & 0xFF) << 24) | ((inflated[1] & 0xFF) << 16)
+				| ((inflated[2] & 0xFF) << 8) | (inflated[3] & 0xFF);
+		int available = inflated.length - 4;
+		int copy = Math.min(volume, available);
+		if (declared >= 0) copy = Math.min(copy, declared);
+		byte[] blocks = new byte[volume];
+		if (copy > 0) System.arraycopy(inflated, 4, blocks, 0, copy);
+		return new ClassicWorld(width, height, depth, blocks);
+	}
+
+	/** Classic block id + metadata -> target alpha+ legacy block id/metadata (full mode maps cloth). */
+	private static int mapClassicBlockToTarget(int classicId, int[] metaOut) {
+		metaOut[0] = 0;
+		int id = classicId & 0xFF;
+		if (id >= 21 && id <= 36) {
+			metaOut[0] = CLASSIC_CLOTH_TO_META[id - 21];
+			return 35; // alpha/beta wool block
+		}
+		return id;
+	}
+
+	/** Classic block at client-space coordinates, including the generated bedrock border walls. */
+	private static int classicClientBlock(ClassicWorld world, int offsetX, int offsetY, int offsetZ, int wallMinY,
+			int wallMaxY, int clientX, int clientY, int clientZ) {
+		int x = clientX - offsetX;
+		int y = clientY - offsetY;
+		int z = clientZ - offsetZ;
+		if (x >= 0 && y >= 0 && z >= 0 && x < world.width && y < world.height && z < world.depth) {
+			return world.blocks[x + z * world.width + y * world.width * world.depth] & 0xFF;
+		}
+		if (clientY >= wallMinY && clientY <= wallMaxY) {
+			boolean xWall = (clientX == offsetX - 1 || clientX == offsetX + world.width)
+					&& clientZ >= offsetZ - 1 && clientZ <= offsetZ + world.depth;
+			boolean zWall = (clientZ == offsetZ - 1 || clientZ == offsetZ + world.depth)
+					&& clientX >= offsetX - 1 && clientX <= offsetX + world.width;
+			if (xWall || zWall) return 7; // bedrock border mimicking classic's finite map edge
+		}
+		return 0;
+	}
+
+	/**
+	 * Builds target chunks for a decoded classic level. Full-column alpha/beta/1.0-1.2 targets get
+	 * native MapChunk packets; all section-format targets (12w07a+ and modern) get a synthetic
+	 * legacy 1.3.2 section chunk translated through the existing chunk conversion pipeline.
+	 */
+	private List<ParsedPacket> buildClassicWorldPackets(ClassicWorld world, Versions sourceVer, Versions targetVer,
+			String targetState, String flow) {
+		Packet targetChunk = targetVer.getPacket(PacketType.worldChunk, targetState, flow);
+		if (targetChunk == null) targetChunk = targetVer.getPacket(PacketType.worldChunk);
+		if (targetChunk == null) return null;
+		int[] targetIds = new int[256];
+		int[] targetMeta = new int[256];
+		for (int id = 0; id < 256; id++) {
+			int[] meta = new int[1];
+			if (directTranslation) {
+				targetIds[id] = id;
+			} else {
+				targetIds[id] = mapClassicBlockToTarget(id, meta);
+			}
+			targetMeta[id] = meta[0];
+		}
+		int offsetX = worldSession.getBlockOffsetX();
+		int offsetY = worldSession.getBlockOffsetY();
+		int offsetZ = worldSession.getBlockOffsetZ();
+		boolean fullColumn = hasField(targetChunk, "sizeX") && hasField(targetChunk, "sizeY")
+				&& hasField(targetChunk, "sizeZ");
+		int capacity = fullColumn ? ALPHA_CHUNK_HEIGHT : SECTION_FORMAT_MAX_HEIGHT;
+		// Classic's Y is blocks 0..height-1; border walls extend a couple blocks above the top.
+		int wallMinY = Math.max(0, offsetY);
+		int wallMaxY = Math.min(capacity - 1, offsetY + Math.max(world.height, 1) + 2);
+		int wallTop = Math.max(offsetY + world.height - 1, wallMaxY);
+		int chunkMinX = Math.floorDiv(offsetX - 1, 16);
+		int chunkMaxX = Math.floorDiv(offsetX + world.width, 16);
+		int chunkMinZ = Math.floorDiv(offsetZ - 1, 16);
+		int chunkMaxZ = Math.floorDiv(offsetZ + world.depth, 16);
+		Versions sectionBase = Utils.getVersionByName("1.3.2");
+		Versions v1132 = targetVer.protocolNumber >= 440 ? Utils.getVersionByName("1.13.2") : null;
+		Packet preChunk = targetVer.getPacket(PacketType.preChunk, targetState, flow);
+		List<ParsedPacket> out = new ArrayList<ParsedPacket>();
+		for (int cz = chunkMinZ; cz <= chunkMaxZ; cz++) {
+			for (int cx = chunkMinX; cx <= chunkMaxX; cx++) {
+				ParsedPacket chunkPacket;
+				if (fullColumn) {
+					chunkPacket = buildClassicFullColumnChunk(world, targetChunk, cx, cz, offsetX, offsetY, offsetZ,
+							wallMinY, wallMaxY, targetIds, targetMeta, featureHasChunkLight(targetVer));
+				} else {
+					chunkPacket = buildClassicSectionChunk(world, sourceVer, targetVer, targetState, flow, cx, cz,
+							offsetX, offsetY, offsetZ, wallMinY, wallTop, targetIds, targetMeta, sectionBase, v1132);
+				}
+				if (chunkPacket == null) continue;
+				if (preChunk != null) {
+					Map<String, Object> pre = new LinkedHashMap<String, Object>();
+					pre.put("chunkX", Integer.valueOf(cx));
+					pre.put("chunkZ", Integer.valueOf(cz));
+					pre.put("load", Byte.valueOf((byte) 1));
+					out.add(makePacket(preChunk, buildTargetValues(preChunk, new LinkedHashMap<String, List<Object>>(), pre),
+							"preChunk"));
+				}
+				out.add(chunkPacket);
+			}
+		}
+		return out;
+	}
+
+	private boolean featureHasChunkLight(Versions targetVer) {
+		// ProtocolFeatures defaults mark a1.0.10+ as carrying client light arrays; honour config too.
+		return features.has(targetVer, ProtocolFeatures.CHUNK_LIGHT);
+	}
+
+	/** Native alpha/beta/full-column MapChunk packet (16x128x16 column, zlib blocks+meta+optional light). */
+	private ParsedPacket buildClassicFullColumnChunk(ClassicWorld world, Packet targetChunk, int chunkX, int chunkZ,
+			int offsetX, int offsetY, int offsetZ, int wallMinY, int wallMaxY, int[] targetIds, int[] targetMeta,
+			boolean includeLight) {
+		final int blockCount = 16 * 128 * 16;
+		byte[] blocks = new byte[blockCount];
+		byte[] meta = new byte[blockCount / 2];
+		byte[] blockLight = new byte[blockCount / 2];
+		byte[] skyLight = new byte[blockCount / 2];
+		int baseX = chunkX * 16;
+		int baseZ = chunkZ * 16;
+		for (int lx = 0; lx < 16; lx++) {
+			for (int lz = 0; lz < 16; lz++) {
+				int top = -1;
+				for (int y = 0; y < 128; y++) {
+					int classicId = classicClientBlock(world, offsetX, offsetY, offsetZ, wallMinY, wallMaxY,
+							baseX + lx, y, baseZ + lz);
+					int mapped = classicId == 0 ? 0 : targetIds[classicId] & 0xFF;
+					int index = (lx << 11) | (lz << 7) | y;
+					blocks[index] = (byte) mapped;
+					if (mapped != 0) {
+						top = y;
+						int m = targetMeta[classicId] & 0xF;
+						if (m != 0) putNibble(meta, 0, index, m);
+					}
+				}
+				// Alpha light arrays: full sky light above each column's highest block, none below.
+				for (int y = top + 1; y < 128; y++) {
+					putNibble(skyLight, 0, (lx << 11) | (lz << 7) | y, 15);
+				}
+			}
+		}
+		int payloadLen = blockCount + meta.length + (includeLight ? blockLight.length + skyLight.length : 0);
+		byte[] payload = new byte[payloadLen];
+		int p = 0;
+		System.arraycopy(blocks, 0, payload, p, blocks.length);
+		p += blocks.length;
+		System.arraycopy(meta, 0, payload, p, meta.length);
+		p += meta.length;
+		if (includeLight) {
+			System.arraycopy(blockLight, 0, payload, p, blockLight.length);
+			p += blockLight.length;
+			System.arraycopy(skyLight, 0, payload, p, skyLight.length);
+		}
+		byte[] compressed = deflateZlib(payload);
+		if (compressed == null) return null;
+		Map<String, List<Object>> fields = new LinkedHashMap<String, List<Object>>();
+		addValue(fields, "chunkX", Integer.valueOf(baseX)); // legacy MapChunk X/Z are block-space origins
+		addValue(fields, "chunkY", Short.valueOf((short) 0));
+		addValue(fields, "chunkZ", Integer.valueOf(baseZ));
+		addValue(fields, "sizeX", Byte.valueOf((byte) 15));
+		addValue(fields, "sizeY", Byte.valueOf((byte) 127));
+		addValue(fields, "sizeZ", Byte.valueOf((byte) 15));
+		addValue(fields, "compressedSize", Integer.valueOf(compressed.length));
+		addValue(fields, "data", compressed);
+		return buildTranslatedPacket(targetChunk, fields, new LinkedHashMap<String, Object>());
+	}
+
+	/**
+	 * Builds a legacy 1.3.2 section-format chunk for one 16-column (Y up to target capacity), then
+	 * translates it through the normal Proxy chunk converters to reach 12w07a+/modern targets.
+	 */
+	private ParsedPacket buildClassicSectionChunk(ClassicWorld world, Versions sourceVer, Versions targetVer,
+			String targetState, String flow, int chunkX, int chunkZ, int offsetX, int offsetY, int offsetZ,
+			int wallMinY, int wallTop, int[] targetIds, int[] targetMeta, Versions sectionBase, Versions v1132) {
+		if (sectionBase == null) return null;
+		Packet baseChunk = sectionBase.getPacket(PacketType.worldChunk);
+		if (baseChunk == null) return null;
+		int capacity = SECTION_FORMAT_MAX_HEIGHT;
+		int maxY = Math.min(capacity - 1, Math.max(offsetY + world.height - 1, wallTop));
+		int sections = Math.max(1, Math.min(capacity / 16, maxY / 16 + 1));
+		int mask = sections >= 16 ? 0xFFFF : ((1 << sections) - 1);
+		int perSection = 4096;
+		byte[] ids = new byte[sections * perSection];
+		byte[] meta = new byte[sections * 2048];
+		byte[] blockLight = new byte[sections * 2048];
+		byte[] skyLight = new byte[sections * 2048];
+		int baseX = chunkX * 16;
+		int baseZ = chunkZ * 16;
+		for (int lx = 0; lx < 16; lx++) {
+			for (int lz = 0; lz < 16; lz++) {
+				int top = -1;
+				for (int y = 0; y < sections * 16; y++) {
+					int classicId = classicClientBlock(world, offsetX, offsetY, offsetZ, wallMinY, wallTop,
+							baseX + lx, y, baseZ + lz);
+					int mapped = classicId == 0 ? 0 : targetIds[classicId] & 0xFF;
+					if (mapped != 0) top = y;
+					if (mapped == 0) continue;
+					int section = y >> 4;
+					int local = (y & 15) * 256 + lz * 16 + lx;
+					ids[section * perSection + local] = (byte) mapped;
+					int m = targetMeta[classicId] & 0xF;
+					if (m != 0) putNibble(meta, section * 2048, local, m);
+				}
+				for (int y = top + 1; y < sections * 16; y++) {
+					int section = y >> 4;
+					int local = (y & 15) * 256 + lz * 16 + lx;
+					putNibble(skyLight, section * 2048, local, 15);
+				}
+			}
+		}
+		int payloadLen = sections * (perSection + 2048 + 2048 + 2048) + 256;
+		byte[] payload = new byte[payloadLen];
+		int p = 0;
+		System.arraycopy(ids, 0, payload, p, ids.length);
+		p += ids.length;
+		System.arraycopy(meta, 0, payload, p, meta.length);
+		p += meta.length;
+		System.arraycopy(blockLight, 0, payload, p, blockLight.length);
+		p += blockLight.length;
+		System.arraycopy(skyLight, 0, payload, p, skyLight.length);
+		p += skyLight.length;
+		for (int i = 0; i < 256; i++) payload[p + i] = 1; // plains biome
+		byte[] compressed = deflateZlib(payload);
+		if (compressed == null) return null;
+		Map<String, List<Object>> baseFields = new LinkedHashMap<String, List<Object>>();
+		addValue(baseFields, "chunkX", Integer.valueOf(chunkX));
+		addValue(baseFields, "chunkZ", Integer.valueOf(chunkZ));
+		addValue(baseFields, "full", Boolean.TRUE);
+		addValue(baseFields, "sectionsWithData", Short.valueOf((short) mask));
+		addValue(baseFields, "sectionsWithBlockIdsUpper", Short.valueOf((short) 0));
+		addValue(baseFields, "compressedSize", Integer.valueOf(compressed.length));
+		addValue(baseFields, "data", compressed);
+		ParsedPacket synthetic = makePacket(baseChunk,
+				buildTargetValues(baseChunk, baseFields, new LinkedHashMap<String, Object>()), "classicSourceChunk");
+		// Synthetic chunk coordinates are already client-space chunk indices; bypass world transforms.
+		ParsedPacket converted;
+		if (v1132 != null && PacketCodec.isModernVersion(targetVer)) {
+			ParsedPacket mid = translateInternal(synthetic, sectionBase, v1132, PacketSession.PLAY, flow, false);
+			if (mid == null) return null;
+			converted = translateInternal(mid, v1132, targetVer, targetState, flow, false);
+		} else {
+			converted = translateInternal(synthetic, sectionBase, targetVer, targetState, flow, false);
+		}
+		return converted;
+	}
+
+	// ------------------------------------------------------------------ reverse bridge: infinite legacy server -> finite classic client
+
+	/** Decoded alpha/beta full-column source chunk (blocks + metadata nibbles, no lighting). */
+	private static final class LegacySourceChunk {
+		final byte[] blocks; // 32768 bytes, index = (x << 11) | (z << 7) | y
+		final byte[] meta; // 16384 bytes, 4-bit nibbles with the same block index
+
+		LegacySourceChunk(byte[] blocks, byte[] meta) {
+			this.blocks = blocks;
+			this.meta = meta;
+		}
+	}
+
+	private static long chunkKey(int cx, int cz) {
+		return (((long) cx) << 32) | (cz & 0xFFFFFFFFL);
+	}
+
+	private static Object packetField(ParsedPacket source, String name) {
+		if (source == null || source.packet == null || source.packet.argsDesc == null) return null;
+		int idx = source.packet.argsDesc.indexOf(name);
+		return idx >= 0 && idx < source.values.size() ? source.values.get(idx) : null;
+	}
+
+	private static int packetInt(ParsedPacket source, String name, int fallback) {
+		Object v = packetField(source, name);
+		return v instanceof Number ? ((Number) v).intValue() : fallback;
+	}
+
+	private static float classicAngleToDegrees(int angle) {
+		return ((angle & 0xFF) * 360.0F) / 256.0F;
+	}
+
+	private static byte degreesToClassicAngle(float degrees) {
+		return (byte) (Math.round(degrees * 256.0D / 360.0D) & 0xFF);
+	}
+
+	private static ParsedPacket asFollowUpResult(List<ParsedPacket> packets) {
+		if (packets == null || packets.isEmpty()) return ParsedPacket.consumed();
+		ParsedPacket first = null;
+		List<ParsedPacket> extra = new ArrayList<ParsedPacket>();
+		for (ParsedPacket p : packets) {
+			if (p == null || p.packet == null) continue;
+			if (first == null) first = p;
+			else extra.add(p);
+		}
+		if (first == null) return ParsedPacket.consumed();
+		if (!extra.isEmpty()) {
+			if (first.followUps == null) first.followUps = new ArrayList<ParsedPacket>();
+			first.followUps.addAll(extra);
+		}
+		return first;
+	}
+
+	/** Intercepts clientbound packets from an infinite alpha/beta server for a finite classic client. */
+	private ParsedPacket handleInfiniteToClassicPacket(ParsedPacket source, Versions sourceVer, Versions targetVer,
+			String state, String flow) {
+		PacketType type = source.packet.packetType;
+		if (type == PacketType.worldChunk) {
+			LegacySourceChunk chunk = decodeLegacySourceChunk(source, sourceVer);
+			if (chunk != null) {
+				int cx = Math.floorDiv(packetInt(source, "chunkX", 0), 16);
+				int cz = Math.floorDiv(packetInt(source, "chunkZ", 0), 16);
+				classicSourceChunks.put(Long.valueOf(chunkKey(cx, cz)), chunk);
+				synchronized (classicViewLock) {
+					if (classicViewBuilt && chunkInsideCurrentView(cx, cz)) {
+						classicViewSourceVer = sourceVer;
+						scheduleClassicViewResend();
+					}
+				}
+			}
+			return ParsedPacket.consumed();
+		}
+		if (type == PacketType.preChunk || type == PacketType.worldChunks) return ParsedPacket.consumed();
+		if (isMovementPacketType(type)) {
+			if (!MovementSlots.of(source.packet).hasPosition()) return ParsedPacket.consumed();
+			PlayerMovement movement = applyPlayerMovement(source, sourceVer, targetVer, source.packet, null, flow,
+					state);
+			if (movement == null || movement.state == null || !movement.state.hasPosition) {
+				return ParsedPacket.consumed();
+			}
+			WorldSession.PlayerState snapshot = movement.state;
+			synchronized (classicViewLock) {
+				int pcx = Math.floorDiv((int) Math.floor(snapshot.x), 16);
+				int pcz = Math.floorDiv((int) Math.floor(snapshot.z), 16);
+				int radius = Math.max(1, worldSession.getClassicViewRadius());
+				boolean recenter = !classicViewBuilt || Math.abs(pcx - classicViewCenterChunkX) >= radius
+						|| Math.abs(pcz - classicViewCenterChunkZ) >= radius;
+				List<ParsedPacket> stream = null;
+				if (recenter) stream = recenterClassicViewLocked(targetVer, state, snapshot.x, snapshot.z, sourceVer);
+				ParsedPacket self = buildClassicSelfPacket(targetVer, state, snapshot, recenter);
+				if (stream != null && !stream.isEmpty()) {
+					if (self != null) stream.add(self);
+					return asFollowUpResult(stream);
+				}
+				return self != null ? self : ParsedPacket.consumed();
+			}
+		}
+		if (type == PacketType.blockUpdate || type == PacketType.blocksUpdate) {
+			return handleBlockChangeToClassic(source, sourceVer, targetVer, state, type);
+		}
 		return null;
+	}
+
+	/** Decodes an alpha/beta full-column MapChunk (block-space X/Z origin) into a cached source chunk. */
+	private LegacySourceChunk decodeLegacySourceChunk(ParsedPacket source, Versions sourceVer) {
+		if (sourceVer == null || sourceVer.networkType == null || "classic".equals(sourceVer.networkType)) return null;
+		if (PacketCodec.isModernVersion(sourceVer)) return null;
+		Packet p = source.packet;
+		if (!hasField(p, "sizeX") || !hasField(p, "sizeY") || !hasField(p, "sizeZ")) return null;
+		if (packetInt(source, "sizeX", -1) != 15 || packetInt(source, "sizeY", -1) != 127
+				|| packetInt(source, "sizeZ", -1) != 15) return null;
+		Object raw = packetField(source, "data");
+		if (!(raw instanceof byte[])) return null;
+		boolean hasLight = features.has(sourceVer, ProtocolFeatures.CHUNK_LIGHT);
+		int expected = 32768 + 16384 + (hasLight ? 16384 + 16384 : 0);
+		byte[] inflated = inflateZlib((byte[]) raw, expected);
+		if (inflated == null || inflated.length < expected) return null;
+		byte[] blocks = Arrays.copyOfRange(inflated, 0, 32768);
+		byte[] meta = Arrays.copyOfRange(inflated, 32768, 32768 + 16384);
+		return new LegacySourceChunk(blocks, meta);
+	}
+
+	private boolean chunkInsideCurrentView(int cx, int cz) {
+		if (!classicViewBuilt) return false;
+		int minCx = Math.floorDiv(classicViewOriginX, 16);
+		int minCz = Math.floorDiv(classicViewOriginZ, 16);
+		int chunksX = (classicViewWidth + 15) / 16;
+		int chunksZ = (classicViewDepth + 15) / 16;
+		return cx >= minCx && cx < minCx + chunksX && cz >= minCz && cz < minCz + chunksZ;
+	}
+
+	/** Re-centers the finite classic view on the player's current chunk and returns the level stream. */
+	private List<ParsedPacket> recenterClassicViewLocked(Versions classicClient, String clientState, double serverX,
+			double serverZ, Versions sourceVer) {
+		int radius = worldSession.getClassicViewRadius();
+		int height = worldSession.getClassicViewHeight();
+		int pcx = Math.floorDiv((int) Math.floor(serverX), 16);
+		int pcz = Math.floorDiv((int) Math.floor(serverZ), 16);
+		int chunks = 2 * radius + 1;
+		classicViewOriginX = (pcx - radius) * 16;
+		classicViewOriginY = 0;
+		classicViewOriginZ = (pcz - radius) * 16;
+		classicViewCenterChunkX = pcx;
+		classicViewCenterChunkZ = pcz;
+		classicViewWidth = chunks * 16;
+		classicViewHeight = height;
+		classicViewDepth = chunks * 16;
+		classicViewSourceVer = sourceVer;
+		classicViewClientVer = classicClient;
+		classicViewClientState = clientState;
+		classicViewBuilt = true;
+		// client = server - view origin, so classic block/player coordinates become level-local.
+		worldSession.setOffset(-classicViewOriginX, -classicViewOriginY, -classicViewOriginZ);
+		return buildClassicViewLevelPacketsLocked(classicClient, clientState);
+	}
+
+	private void scheduleClassicViewResend() {
+		if (!classicResendScheduled.compareAndSet(false, true)) return;
+		final Versions clientVer = classicViewClientVer;
+		final String clientState = classicViewClientState;
+		if (clientVer == null) {
+			classicResendScheduled.set(false);
+			return;
+		}
+		CLASSIC_RESEND_EXECUTOR.schedule(new Runnable() {
+			@Override
+			public void run() {
+				classicResendScheduled.set(false);
+				List<ParsedPacket> packets;
+				synchronized (classicViewLock) {
+					if (!classicViewBuilt) return;
+					packets = buildClassicViewLevelPacketsLocked(clientVer, clientState);
+				}
+				if (packets != null) {
+					for (ParsedPacket packet : packets) queueToClient(packet);
+				}
+			}
+		}, 250L, TimeUnit.MILLISECONDS);
+	}
+
+	/** Builds a classic LevelInit + LevelData chunks + LevelEnd stream for the current view window. */
+	private List<ParsedPacket> buildClassicViewLevelPacketsLocked(Versions classicClient, String clientState) {
+		if (classicClient == null) return null;
+		Packet startPkt = classicClient.getPacket(PacketType.startWorldData, clientState, Packet.CLIENTBOUND);
+		Packet chunkPkt = classicClient.getPacket(PacketType.worldChunk, clientState, Packet.CLIENTBOUND);
+		Packet endPkt = classicClient.getPacket(PacketType.worldDataEnd, clientState, Packet.CLIENTBOUND);
+		if (startPkt == null || chunkPkt == null || endPkt == null) return null;
+		int width = classicViewWidth;
+		int height = classicViewHeight;
+		int depth = classicViewDepth;
+		long volumeLong = (long) width * (long) height * (long) depth;
+		if (volumeLong <= 0 || volumeLong > MAX_CLASSIC_VOLUME) return null;
+		int volume = (int) volumeLong;
+		byte[] blocks = new byte[volume];
+		Versions sourceVer = classicViewSourceVer;
+		Map<Integer, Integer> mapCache = new HashMap<Integer, Integer>();
+		for (int j = 0; j < depth; j++) {
+			int serverZ = classicViewOriginZ + j;
+			int cz = Math.floorDiv(serverZ, 16);
+			int lz = Math.floorMod(serverZ, 16);
+			for (int i = 0; i < width; i++) {
+				int serverX = classicViewOriginX + i;
+				int cx = Math.floorDiv(serverX, 16);
+				int lx = Math.floorMod(serverX, 16);
+				LegacySourceChunk chunk = classicSourceChunks.get(Long.valueOf(chunkKey(cx, cz)));
+				if (chunk == null) continue;
+				int columnBase = i + j * width;
+				int sourceBase = (lx << 11) | (lz << 7);
+				for (int ly = 0; ly < height; ly++) {
+					int serverY = classicViewOriginY + ly;
+					if (serverY < 0 || serverY >= 128) continue;
+					int idx = sourceBase | serverY;
+					int sourceId = chunk.blocks[idx] & 0xFF;
+					if (sourceId == 0) continue;
+					int meta = nibbleAt(chunk.meta, 0, idx);
+					int classicId = classicBlockFromSource(sourceVer, classicClient, sourceId, meta, mapCache);
+					if (classicId != 0) blocks[columnBase + ly * width * depth] = (byte) classicId;
+				}
+			}
+		}
+		byte[] compressed = gzipClassicLevel(blocks);
+		if (compressed == null) return null;
+		List<ParsedPacket> out = new ArrayList<ParsedPacket>();
+		Map<String, List<Object>> noFields = new LinkedHashMap<String, List<Object>>();
+		out.add(makePacket(startPkt, buildTargetValues(startPkt, noFields, new LinkedHashMap<String, Object>()),
+				"classicLevelInit"));
+		int total = compressed.length;
+		for (int off = 0; off < total; off += 1024) {
+			int len = Math.min(1024, total - off);
+			byte[] data = new byte[1024];
+			System.arraycopy(compressed, off, data, 0, len);
+			int percent = (int) Math.min(100L, ((long) (off + len) * 100L) / total);
+			Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+			overrides.put("dataLength", Short.valueOf((short) len));
+			overrides.put("data", data);
+			overrides.put("progress", Byte.valueOf((byte) percent));
+			out.add(makePacket(chunkPkt, buildTargetValues(chunkPkt, noFields, overrides), "classicLevelData"));
+		}
+		Map<String, Object> end = new LinkedHashMap<String, Object>();
+		end.put("width", Short.valueOf((short) width));
+		end.put("height", Short.valueOf((short) height));
+		end.put("depth", Short.valueOf((short) depth));
+		out.add(makePacket(endPkt, buildTargetValues(endPkt, noFields, end), "classicLevelEnd"));
+		return out;
+	}
+
+	/** Maps a source alpha/beta block+metadata to the classic client's block registry. */
+	private int classicBlockFromSource(Versions sourceVer, Versions classicClient, int sourceId, int meta,
+			Map<Integer, Integer> cache) {
+		int key = ((sourceId & 0xFFF) << 4) | (meta & 0xF);
+		Integer cached = cache.get(Integer.valueOf(key));
+		if (cached != null) return cached.intValue();
+		int out;
+		if (directTranslation) {
+			out = sourceId & 0xFF;
+		} else if (sourceId == 35) {
+			out = CLASSIC_CLOTH_FROM_META[meta & 0xF];
+		} else if ((sourceId >= 0 && sourceId <= 20) || (sourceId >= 37 && sourceId <= 49)) {
+			out = sourceId;
+		} else {
+			Block mapped = remapBlockByWireId(sourceId, meta, sourceVer, classicClient);
+			out = mapped != null ? (int) (mapped.blockId & 0xFF) : 1; // fallback: stone
+		}
+		cache.put(Integer.valueOf(key), Integer.valueOf(out));
+		return out;
+	}
+
+	/** Builds a classic self spawn/teleport packet from a server-space player state. */
+	private ParsedPacket buildClassicSelfPacket(Versions classicClient, String state, WorldSession.PlayerState snapshot,
+			boolean spawn) {
+		if (classicClient == null || snapshot == null || !snapshot.hasPosition) return null;
+		double clientX = worldSession.serverToClientX(snapshot.x);
+		double clientFeetY = worldSession.serverToClientY(snapshot.feetY);
+		double clientZ = worldSession.serverToClientZ(snapshot.z);
+		int fx = (int) Math.round(clientX * 32.0D);
+		int fy = (int) Math.round(clientFeetY * 32.0D + 51.0D); // classic position is viewport centre (feet + 51/32)
+		int fz = (int) Math.round(clientZ * 32.0D);
+		float yaw = snapshot.hasAngles ? snapshot.yaw : 0.0F;
+		float pitch = snapshot.hasAngles ? snapshot.pitch : 0.0F;
+		Packet packet = null;
+		if (spawn) packet = classicClient.getPacket(PacketType.addPlayer, state, Packet.CLIENTBOUND);
+		if (packet == null) packet = classicClient.getPacket(PacketType.entityTeleport, state, Packet.CLIENTBOUND);
+		if (packet == null && spawn) packet = classicClient.getPacket(PacketType.addPlayer, state, Packet.CLIENTBOUND);
+		if (packet == null) return null;
+		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+		overrides.put("id", Byte.valueOf((byte) -1));
+		if (hasField(packet, "name")) overrides.put("name", loginUsername != null ? loginUsername : "player");
+		overrides.put("x", Short.valueOf((short) fx));
+		overrides.put("y", Short.valueOf((short) fy));
+		overrides.put("z", Short.valueOf((short) fz));
+		overrides.put("yaw", Byte.valueOf(degreesToClassicAngle(yaw)));
+		overrides.put("pitch", Byte.valueOf(degreesToClassicAngle(pitch)));
+		return makePacket(packet, buildTargetValues(packet, new LinkedHashMap<String, List<Object>>(), overrides),
+				spawn ? "classicSelfSpawn" : "classicSelfTeleport");
+	}
+
+	/** C2S: classic self Position and Orientation -> target server player position/movement packet. */
+	private ParsedPacket bridgeClassicSelfMoveToServer(ParsedPacket source, Versions classicVer, Versions serverVer,
+			String state, String flow) {
+		int id = packetInt(source, "id", 0);
+		if (id != -1 && id != 255) return null;
+		double clientX = packetInt(source, "x", 0) / 32.0D;
+		double centerY = packetInt(source, "y", 0) / 32.0D;
+		double clientZ = packetInt(source, "z", 0) / 32.0D;
+		float yaw = classicAngleToDegrees(packetInt(source, "yaw", 0));
+		float pitch = classicAngleToDegrees(packetInt(source, "pitch", 0));
+		double serverX = worldSession.clientToServerX(clientX);
+		double serverFeetY = worldSession.clientToServerY(centerY - WorldSession.CLASSIC_PLAYER_CENTER_HEIGHT);
+		double serverZ = worldSession.clientToServerZ(clientZ);
+		WorldSession.PlayerState snapshot;
+		synchronized (worldSession) {
+			WorldSession.PlayerState st = worldSession.getPlayerState();
+			st.hasPosition = true;
+			st.x = serverX;
+			st.feetY = serverFeetY;
+			st.z = serverZ;
+			st.hasAngles = true;
+			st.yaw = yaw;
+			st.pitch = pitch;
+			st.hasOnGround = true;
+			st.onGround = true;
+			worldSession.setPlayerState(st);
+			snapshot = st.copy();
+		}
+		ParsedPacket move = buildServerboundMovePacket(serverVer, state, snapshot);
+		List<ParsedPacket> resend = null;
+		synchronized (classicViewLock) {
+			if (classicViewBuilt) {
+				int pcx = Math.floorDiv((int) Math.floor(serverX), 16);
+				int pcz = Math.floorDiv((int) Math.floor(serverZ), 16);
+				int radius = Math.max(1, worldSession.getClassicViewRadius());
+				if (Math.abs(pcx - classicViewCenterChunkX) >= radius
+						|| Math.abs(pcz - classicViewCenterChunkZ) >= radius) {
+					resend = recenterClassicViewLocked(classicVer, state, serverX, serverZ, serverVer);
+				}
+				if (resend != null) {
+					ParsedPacket self = buildClassicSelfPacket(classicVer, state, snapshot, true);
+					if (self != null) resend.add(self);
+				}
+			}
+		}
+		if (resend != null) {
+			for (ParsedPacket packet : resend) queueToClient(packet);
+		}
+		return move != null ? move : ParsedPacket.consumed();
+	}
+
+	private ParsedPacket buildServerboundMovePacket(Versions serverVer, String state, WorldSession.PlayerState snapshot) {
+		Packet target = serverVer.getPacket(PacketType.playerMovePositionAndAngles, state, Packet.SERVERBOUND);
+		if (target == null) {
+			target = serverVer.getPacket(PacketType.playerMovePositionAndAngles, PacketSession.PLAY,
+					Packet.SERVERBOUND);
+		}
+		if (target == null) target = serverVer.getPacket(PacketType.playerMovePosition, state, Packet.SERVERBOUND);
+		if (target == null) return null;
+		List<Object> values = buildTargetValues(target, new LinkedHashMap<String, List<Object>>(),
+				new LinkedHashMap<String, Object>());
+		PlayerMovement movement = new PlayerMovement();
+		movement.state = snapshot;
+		movement.serverbound = true;
+		writePlayerMovementTarget(target, values, movement, Packet.SERVERBOUND);
+		return makePacket(target, values, "proxyPlayerMove");
+	}
+
+	/** S2C: classic server self addPlayer/entityTeleport -> alpha+ client teleport packet. */
+	private ParsedPacket bridgeClassicServerSelfToClient(ParsedPacket source, Versions classicServer,
+			Versions clientVer, String state, String flow) {
+		int id = packetInt(source, "id", 0);
+		if (id != -1 && id != 255) return null;
+		double serverX = packetInt(source, "x", 0) / 32.0D;
+		double centerY = packetInt(source, "y", 0) / 32.0D;
+		double serverZ = packetInt(source, "z", 0) / 32.0D;
+		double feetY = centerY - WorldSession.CLASSIC_PLAYER_CENTER_HEIGHT;
+		float yaw = classicAngleToDegrees(packetInt(source, "yaw", 0));
+		float pitch = classicAngleToDegrees(packetInt(source, "pitch", 0));
+		synchronized (worldSession) {
+			WorldSession.PlayerState st = worldSession.getPlayerState();
+			st.hasPosition = true;
+			st.x = serverX;
+			st.feetY = feetY;
+			st.z = serverZ;
+			st.hasAngles = true;
+			st.yaw = yaw;
+			st.pitch = pitch;
+			worldSession.setPlayerState(st);
+		}
+		return buildClientTeleportPacket(clientVer, state, worldSession.serverToClientX(serverX),
+				worldSession.serverToClientY(feetY), worldSession.serverToClientZ(serverZ), yaw, pitch, false);
+	}
+
+	private ParsedPacket handleBlockChangeToClassic(ParsedPacket source, Versions sourceVer, Versions classicVer,
+			String state, PacketType type) {
+		synchronized (classicViewLock) {
+			if (!classicViewBuilt) return ParsedPacket.consumed();
+			Packet setBlock = classicVer.getPacket(PacketType.blockUpdate, state, Packet.CLIENTBOUND);
+			if (setBlock == null) return ParsedPacket.consumed();
+			Map<Integer, Integer> mapCache = new HashMap<Integer, Integer>();
+			List<ParsedPacket> updates = new ArrayList<ParsedPacket>();
+			if (type == PacketType.blockUpdate) {
+				int x = packetInt(source, "x", 0);
+				int y = packetInt(source, "y", 0);
+				int z = packetInt(source, "z", 0);
+				int blockId = packetInt(source, "blockId", 0);
+				int meta = packetInt(source, "metadata", 0);
+				ParsedPacket one = classicSetBlockPacket(setBlock, classicVer, sourceVer, x, y, z, blockId, meta,
+						mapCache);
+				if (one != null) updates.add(one);
+			} else {
+				int chunkX = packetInt(source, "chunkX", 0);
+				int chunkZ = packetInt(source, "chunkZ", 0);
+				Object posObj = packetField(source, "positions");
+				Object idsObj = packetField(source, "blockIds");
+				Object metaObj = packetField(source, "metadata");
+				if (posObj instanceof short[] && idsObj instanceof byte[]) {
+					short[] positions = (short[]) posObj;
+					byte[] ids = (byte[]) idsObj;
+					byte[] metas = metaObj instanceof byte[] ? (byte[]) metaObj : new byte[ids.length];
+					int n = Math.min(positions.length, ids.length);
+					for (int i = 0; i < n; i++) {
+						int packed = positions[i] & 0xFFFF;
+						int lx = (packed >> 12) & 0xF;
+						int lz = (packed >> 8) & 0xF;
+						int y = packed & 0xFF;
+						int blockId = ids[i] & 0xFF;
+						int meta = i < metas.length ? metas[i] & 0xF : 0;
+						ParsedPacket one = classicSetBlockPacket(setBlock, classicVer, sourceVer,
+								chunkX * 16 + lx, y, chunkZ * 16 + lz, blockId, meta, mapCache);
+						if (one != null) updates.add(one);
+					}
+				}
+			}
+			return updates.isEmpty() ? ParsedPacket.consumed() : asFollowUpResult(updates);
+		}
+	}
+
+	private ParsedPacket classicSetBlockPacket(Packet setBlock, Versions classicVer, Versions sourceVer,
+			int serverX, int serverY, int serverZ, int blockId, int meta, Map<Integer, Integer> mapCache) {
+		int clientX = worldSession.serverToClientBlockX(serverX);
+		int clientY = worldSession.serverToClientBlockY(serverY);
+		int clientZ = worldSession.serverToClientBlockZ(serverZ);
+		if (clientX < 0 || clientY < 0 || clientZ < 0 || clientX >= classicViewWidth
+				|| clientY >= classicViewHeight || clientZ >= classicViewDepth) {
+			return null;
+		}
+		int classicId = classicBlockFromSource(sourceVer, classicVer, blockId, meta, mapCache);
+		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+		overrides.put("x", Short.valueOf((short) clientX));
+		overrides.put("y", Short.valueOf((short) clientY));
+		overrides.put("z", Short.valueOf((short) clientZ));
+		overrides.put("blockId", Byte.valueOf((byte) classicId));
+		return makePacket(setBlock, buildTargetValues(setBlock, new LinkedHashMap<String, List<Object>>(), overrides),
+				"classicSetBlock");
 	}
 
 	/**
@@ -2737,6 +3599,9 @@ public class Proxy {
 		if (packet.packetType == PacketType.worldChunk) {
 			Object data = fieldValue(source, "data");
 			byte[] payload = data instanceof byte[] ? (byte[]) data : new byte[0];
+			// Only the first dataLength bytes of the fixed 1024-byte classic array are part of the stream.
+			int length = valueInt(source, 0, "dataLength");
+			if (length >= 0 && length <= payload.length) payload = Arrays.copyOf(payload, length);
 			int progress = valueInt(source, 2, "progress");
 			worldSession.appendClassicChunk(payload, progress);
 			return ParsedPacket.consumed();
@@ -2787,8 +3652,66 @@ public class Proxy {
 					+ "\\where - show server/client position, yaw/pitch, offset and world limits\n"
 					+ "\\offset [x y z | reset] - show or set the offset (client coordinate = server coordinate + offset)\n"
 					+ "\\limit [minX minY minZ maxX maxY maxZ | clear] - show or set server-space world limits\n"
+					+ "\\view [radius [height] | reset] - finite view size for limited (classic) clients\n"
 					+ "\\center - teleport to the center of the configured world limits\n"
 					+ "\\tp <x> <y> <z> [yaw pitch] - teleport to server-space coordinates");
+			return true;
+		}
+		if ("view".equals(cmd) || "size".equals(cmd)) {
+			if (parts.length == 1 || "show".equalsIgnoreCase(parts[1])) {
+				reply(clientVer, state, describeClassicView(session));
+				return true;
+			}
+			if (parts.length == 2 && "reset".equalsIgnoreCase(parts[1])) {
+				session.resetClassicView();
+			} else {
+				if (parts.length < 2 || parts.length > 3) {
+					reply(clientVer, state, "Usage: \\view [radius [height] | reset]");
+					return true;
+				}
+				int radius;
+				int height = session.getClassicViewHeight();
+				try {
+					radius = Integer.parseInt(parts[1]);
+					if (parts.length == 3) height = Integer.parseInt(parts[2]);
+				} catch (NumberFormatException e) {
+					reply(clientVer, state, "Usage: \\view [radius [height] | reset]");
+					return true;
+				}
+				if (radius < 0 || radius > WorldSession.MAX_CLASSIC_VIEW_RADIUS) {
+					reply(clientVer, state, "View radius must be between 0 and " + WorldSession.MAX_CLASSIC_VIEW_RADIUS
+							+ " chunks.");
+					return true;
+				}
+				if (height < WorldSession.MIN_CLASSIC_VIEW_HEIGHT || height > WorldSession.MAX_CLASSIC_VIEW_HEIGHT
+						|| height % 16 != 0) {
+					reply(clientVer, state, "View height must be a multiple of 16 between "
+							+ WorldSession.MIN_CLASSIC_VIEW_HEIGHT + " and " + WorldSession.MAX_CLASSIC_VIEW_HEIGHT
+							+ " blocks.");
+					return true;
+				}
+				session.setClassicViewRadius(radius);
+				session.setClassicViewHeight(height);
+			}
+			onWorldTransformChanged(session, clientVer, serverVer, state);
+			WorldSession.PlayerState st = session.getPlayerState();
+			List<ParsedPacket> rebuilt = null;
+			if ("classic".equals(clientVer.networkType) && !"classic".equals(serverVer.networkType)
+					&& st.hasPosition) {
+				Versions mapSource = classicViewSourceVer != null ? classicViewSourceVer : serverVer;
+				synchronized (classicViewLock) {
+					rebuilt = recenterClassicViewLocked(clientVer, state, st.x, st.z, mapSource);
+					if (rebuilt != null) {
+						ParsedPacket self = buildClassicSelfPacket(clientVer, state, st, true);
+						if (self != null) rebuilt.add(self);
+					}
+				}
+				if (rebuilt != null) {
+					for (ParsedPacket packet : rebuilt) queueToClient(packet);
+				}
+			}
+			reply(clientVer, state, describeClassicView(session)
+					+ (rebuilt != null ? " Rebuilding the finite level." : ""));
 			return true;
 		}
 		if ("where".equals(cmd)) {
@@ -2903,6 +3826,12 @@ public class Proxy {
 		}
 		reply(clientVer, state, "Unknown proxy command \\" + cmd + ". Try \\help.");
 		return true;
+	}
+
+	private static String describeClassicView(WorldSession session) {
+		return "Finite view for limited clients: radius " + session.getClassicViewRadius() + " chunk(s), "
+				+ session.getClassicViewWidth() + "x" + session.getClassicViewHeight() + "x"
+				+ session.getClassicViewWidth() + " blocks (height " + session.getClassicViewHeight() + ")";
 	}
 
 	private static String describeLimits(WorldSession session) {
@@ -3028,6 +3957,22 @@ public class Proxy {
 	public ParsedPacket buildClientTeleportPacket(Versions clientVer, String state, double clientX,
 			double clientFeetY, double clientZ, float yaw, float pitch, boolean onGround) {
 		if (clientVer == null) return null;
+		if ("classic".equals(clientVer.networkType)) {
+			Packet classic = clientboundPacket(clientVer, PacketType.entityTeleport, state);
+			if (classic == null) classic = clientboundPacket(clientVer, PacketType.addPlayer, state);
+			if (classic == null || !hasField(classic, "x")) return null;
+			Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+			overrides.put("id", Byte.valueOf((byte) -1));
+			if (hasField(classic, "name")) overrides.put("name", loginUsername != null ? loginUsername : "player");
+			overrides.put("x", Short.valueOf((short) Math.round(clientX * 32.0D)));
+			// Classic player coordinates are the viewport centre: feet + 51 fixed-point units (1.59375 blocks).
+			overrides.put("y", Short.valueOf((short) Math.round(clientFeetY * 32.0D + 51.0D)));
+			overrides.put("z", Short.valueOf((short) Math.round(clientZ * 32.0D)));
+			overrides.put("yaw", Byte.valueOf(degreesToClassicAngle(yaw)));
+			overrides.put("pitch", Byte.valueOf(degreesToClassicAngle(pitch)));
+			return makePacket(classic, buildTargetValues(classic, new LinkedHashMap<String, List<Object>>(), overrides),
+					"classicClientTeleport");
+		}
 		Packet p = null;
 		if (PacketCodec.isModernVersion(clientVer)) {
 			p = clientboundPacket(clientVer, PacketType.playerMove, state);
@@ -3440,7 +4385,11 @@ public class Proxy {
 			int chunkSign = clientbound ? 1 : -1;
 			int cbx = worldSession.getChunkOffsetX() * chunkSign;
 			int cbz = worldSession.getChunkOffsetZ() * chunkSign;
-			if (cbx != 0 || cbz != 0) shiftChunkCoordinates(targetPacket, fields, overrides, cbx, cbz);
+			int blockDx = (int) Math.round(dx);
+			int blockDz = (int) Math.round(dz);
+			if (cbx != 0 || cbz != 0) {
+				shiftChunkCoordinates(targetPacket, fields, overrides, cbx, cbz, blockDx, blockDz);
+			}
 		}
 	}
 
@@ -3572,13 +4521,18 @@ public class Proxy {
 	}
 
 	private static void shiftChunkCoordinates(Packet targetPacket, Map<String, List<Object>> fields,
-			Map<String, Object> overrides, int cbx, int cbz) {
+			Map<String, Object> overrides, int cbx, int cbz, int blockDx, int blockDz) {
+		// Legacy full-column MapChunk packets (alpha/beta/1.0-1.2) store block-space X/Z origins;
+		// 12w07a+ MapChunk and preChunk packets store chunk indices.
+		boolean fullColumn = hasField(targetPacket, "sizeX") && hasField(targetPacket, "sizeZ");
+		int shiftX = fullColumn ? blockDx : cbx;
+		int shiftZ = fullColumn ? blockDz : cbz;
 		if (hasField(targetPacket, "chunkX") && hasField(targetPacket, "chunkZ")) {
-			shiftIntField(fields, overrides, "chunkX", cbx);
-			shiftIntField(fields, overrides, "chunkZ", cbz);
+			shiftIntField(fields, overrides, "chunkX", shiftX);
+			shiftIntField(fields, overrides, "chunkZ", shiftZ);
 		} else if (hasField(targetPacket, "x") && hasField(targetPacket, "z")) {
-			shiftIntField(fields, overrides, "x", cbx);
-			shiftIntField(fields, overrides, "z", cbz);
+			shiftIntField(fields, overrides, "x", shiftX);
+			shiftIntField(fields, overrides, "z", shiftZ);
 		}
 	}
 
@@ -3929,11 +4883,30 @@ public class Proxy {
 				serverbound = existing == null || isProtocolNumber(existing, sourceVer);
 			}
 			if (serverbound) {
+				Object rawUser = firstValue(fields, "username");
+				if (rawUser == null) rawUser = firstValue(fields, "name");
+				if (rawUser instanceof String && !((String) rawUser).isEmpty()) loginUsername = (String) rawUser;
 				if (hasField(targetPacket, "protocolOrPlayerId")) {
 					overrides.put("protocolOrPlayerId", targetVer.protocolNumber);
 				}
 				if (hasField(targetPacket, "protocol")) {
 					overrides.put("protocol", targetVer.protocolNumber);
+				}
+			} else if (Packet.CLIENTBOUND.equals(flow)) {
+				if ("classic".equals(targetVer.networkType)) {
+					// Classic Server Identification: protocol version, server name, MOTD, user type.
+					Object rawUser = firstValue(fields, "username");
+					String serverName = loginUsername != null && !loginUsername.isEmpty() ? loginUsername
+							: rawUser instanceof String && !((String) rawUser).isEmpty() ? (String) rawUser : "NetMapp";
+					overrides.put("protocol", Byte.valueOf((byte) (targetVer.protocolNumber > 0 ? targetVer.protocolNumber : 0)));
+					if (hasField(targetPacket, "username")) overrides.put("username", serverName);
+					if (hasField(targetPacket, "mppass")) overrides.put("mppass", "");
+					if (hasField(targetPacket, "unused")) overrides.put("unused", Byte.valueOf((byte) 0));
+				} else if ("alpha".equals(targetVer.networkType)) {
+					// Alpha clients expect the server login reply to confirm with {0, "", ""}.
+					if (hasField(targetPacket, "protocolOrPlayerId")) overrides.put("protocolOrPlayerId", Integer.valueOf(0));
+					if (hasField(targetPacket, "username")) overrides.put("username", "");
+					if (hasField(targetPacket, "password")) overrides.put("password", "");
 				}
 			}
 		}
@@ -4428,6 +5401,15 @@ public class Proxy {
 		// Both are converted to 1.8's 16-bit per-section block states + block/sky light + biomes.
 		if (targetPacket.packetType == PacketType.worldChunk && targetPacket.isModern() && !source.packet.isModern()
 				&& isModernChunkTarget(targetPacket)) {
+			// Legacy full-column MapChunk X/Z are block-space origins; modern chunks use chunk indices.
+			if (hasField(source.packet, "sizeX") && !hasField(targetPacket, "sizeX")) {
+				Object srcX = firstValue(fields, "chunkX");
+				Object srcZ = firstValue(fields, "chunkZ");
+				if (srcX instanceof Number && srcZ instanceof Number) {
+					overrides.put("chunkX", Integer.valueOf(Math.floorDiv(((Number) srcX).intValue(), 16)));
+					overrides.put("chunkZ", Integer.valueOf(Math.floorDiv(((Number) srcZ).intValue(), 16)));
+				}
+			}
 			Object raw = firstValue(fields, "data");
 			if (raw instanceof byte[] && fields.containsKey("sectionsWithData") && fields.containsKey("full")) {
 				Object fullVal = firstValue(fields, "full");

@@ -64,23 +64,64 @@ shared by both pumps. It provides the cross-packet state needed for finite/class
   packets that are intentionally handled locally (proxy commands, buffered classic level packets);
   `NetMapp.pumpProxy` skips the "no target packet" warning for them.
 
-### Classic level hook
+### Classic finite world -> alpha+ world
 
 Classic servers send `startWorldData`, then gzip-compressed `worldChunk` payloads, then
 `worldDataEnd` carrying width/height/depth. For a non-classic target, the proxy buffers those three
-packet types in `WorldSession` (`getClassicLevel()` exposes raw payloads and dimensions) and calls:
+packet types in `WorldSession` (`getClassicLevel()` exposes the raw payload stream and dimensions)
+and calls the hook on `worldDataEnd`:
 
 ```java
 protected List<ParsedPacket> buildClassicLevelPackets(WorldSession.ClassicLevel level, Versions sourceVer,
         Versions targetVer, String targetState, String flow)
 ```
 
-The default returns `null` (the stream is consumed with no output). Override it in a `Proxy`
-subclass to decompress `level.getChunk(i)`, map classic block ids and return target-schema packets
-(e.g. `preChunk` + `worldChunk`); the first returned packet becomes the translation result and the
-rest become `followUps`. Build them in client-visible coordinates with the `WorldSession` helpers.
-Classic -> classic streams pass through normally. To plug a custom proxy into the server, subclass
-`NetMapp` and override `createProxy(boolean directTranslation)` to return it.
+The default implementation now does the full conversion:
+
+- concatenates the level payloads, gzip-decompresses the classic `int blockCount + blocks` array
+  (`index = x + z*width + y*width*depth`) and splits it into client-space 16x16 chunk columns at
+  `classic + offset`;
+- adds a bedrock **border wall** one block outside the classic map bounds (extending a couple blocks
+  above the map top) so infinite-world clients cannot walk off the converted finite map, and sets
+  `WorldSession` server-space limits to the classic dimensions;
+- for alpha/beta/1.0-1.2 full-column targets writes native `preChunk` + `worldChunk` packets
+  (with sky light; block light 0; no light arrays before a1.0.10), using the legacy MapChunk
+  block-space `chunkX/chunkZ` origins;
+- for 12w07a+/modern targets builds a synthetic 1.3.2 section chunk and runs it through the normal
+  Proxy chunk translators (1.7/1.8/1.9-1.12.2 work directly; 1.14+ converts in full mode, subject to
+  the existing chunk-payload-range limitations); world height is capped at 128 for full-column
+  targets and 256 for section-format targets;
+- in full mode maps classic cloth ids 21-36 to wool id 35 + colour metadata (classic numeric ids
+  are passed through unchanged in direct mode).
+
+Classic self `addPlayer`/`entityTeleport` (id -1) packets become a client teleport packet for the
+alpha+ client. Classic -> classic streams pass through normally. Override `buildClassicLevelPackets`
+to customise the conversion; the first returned packet becomes the translation result and the rest
+become `followUps`.
+
+### Infinite alpha/beta world -> classic finite view
+
+For a legacy (alpha/beta/1.0-1.2 full-column) server feeding a classic client, the proxy:
+
+- buffers/decodes the server's full-column `worldChunk` payloads and drops `preChunk`;
+- builds a finite classic level (`startWorldData` + `worldChunk` data chunks + `worldDataEnd` +
+  self `addPlayer`) around the player's chunk when the server teleports the player;
+- sets the session offset to `-viewOrigin` so block updates, commands and the classic client's own
+  `Position and Orientation` packets map between world coordinates and classic level-local
+  coordinates;
+- translates in-view single/multi block updates to classic `SetBlock` packets, maps classic self
+  movement (id -1) to the server's player-move packet with fixed-point/centre-height and angle
+  conversion, and recenters/resends the level when the player leaves the central chunk band;
+- resends the level (debounced 250 ms) when a new source chunk arrives inside an already-built view.
+
+The finite view defaults to radius 3 chunks (7x7 chunks = 112x112 blocks) and height 64, changeable
+with `\view` (or `WorldSession.setClassicViewRadius/setClassicViewHeight`; radius 0-8 chunks,
+height 16-128 in steps of 16). Modern 1.7+ source chunks are not decoded into classic levels yet
+(they are dropped rather than corrupting the classic client), and classic entity/player id mapping
+beyond self placement is minimal.
+
+To plug a custom proxy into the server, subclass `NetMapp` and override
+`createProxy(boolean directTranslation)` to return it.
 
 ### Local proxy commands
 
@@ -93,6 +134,7 @@ Client chat messages starting with `\` are handled inside `Proxy` and never forw
 | `\where` | Show server/client position, yaw/pitch, offset, limits and classic level state |
 | `\offset [x y z \| reset]` | Show/set/reset the server-to-client offset |
 | `\limit [minX minY minZ maxX maxY maxZ \| clear]` | Show/set/clear server-space limits |
+| `\view [radius [height] \| reset]` | Finite view radius (chunks) / height for limited (classic) clients; resizes/rebuilds a live classic view |
 | `\center` | Teleport to the center of the current limits |
 | `\tp <x> <y> <z> [yaw pitch]` | Teleport to server-space coordinates (offset applied for the client) |
 
