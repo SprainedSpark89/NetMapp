@@ -40,10 +40,10 @@ public class r22w19a extends r22w18a {
 		reg("PLAY", "CLIENTBOUND", PacketType.openInventoryMenu, 28, "byte containerId, VarInt size, int entityId");
 		reg("PLAY", "CLIENTBOUND", PacketType.initializeBorder, 29, "double newCenterX, double newCenterZ, double oldSize, double newSize, VarLong lerpTime, VarInt newAbsoluteMaxSize, VarInt warningBlocks, VarInt warningTime");
 		reg("PLAY", "CLIENTBOUND", PacketType.keepAlive, 30, "long id");
-		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 31, "int x, int z");
+		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 31, "int chunkX, int chunkZ, NBT heightmaps, VarInt dataLength, Bytes(dataLength) data, VarInt blockEntityCount, blockEntityCount * [byte blockEntityXZ, short blockEntityY, VarInt blockEntityType, NBT blockEntityTag], byte trustEdges, long[] skyYMask, long[] blockYMask, long[] emptySkyYMask, long[] emptyBlockYMask, VarInt skyUpdateCount, skyUpdateCount * [byte[] skyUpdate], VarInt blockUpdateCount, blockUpdateCount * [byte[] blockUpdate]");
 		reg("PLAY", "CLIENTBOUND", PacketType.worldEvent, 32, "int type, long pos, int data, byte globalEvent");
 		reg("PLAY", "CLIENTBOUND", PacketType.particle, 33, "VarInt, byte overrideLimiter, double x, double y, double z, float xDist, float yDist, float zDist, float maxSpeed, int count").needsReview("NOTE(helper readParticle() consumes stream data)");
-		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 34, "VarInt x, VarInt z");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 34, "VarInt x, VarInt z, byte trustEdges, long[] skyYMask, long[] blockYMask, long[] emptySkyYMask, long[] emptyBlockYMask, VarInt skyUpdateCount, skyUpdateCount * [byte[] skyUpdate], VarInt blockUpdateCount, blockUpdateCount * [byte[] blockUpdate]");
 		reg("PLAY", "CLIENTBOUND", PacketType.login, 35, "int i, byte b, byte b2, byte b3, VarInt varInt, varInt * [String string], NBT nbt, String string2, String string3, long l, VarInt varInt2, VarInt varInt3, VarInt varInt4, byte b4, byte b5, byte b6, byte b7");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 36, "VarInt mapId, byte scale, byte locked, byte flag, if (flag) != 0 [VarInt varInt, varInt * [VarInt varInt2, byte b, byte b2, byte b3, byte flag2, if (flag2) != 0 [String string]]], byte b4, if (b4 > 0) [byte b5, byte b6, byte b7, byte[] bytes]");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 37, "VarInt containerId, VarInt villagerLevel, VarInt villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(helper MerchantOffers.b() consumes stream data)");

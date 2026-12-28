@@ -21,6 +21,6 @@ public class r1_16_2_pre2 extends r1_16_2_pre1 {
 		this.protocolNumber = 746;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 32, "int x, int z, byte fullChunk, VarInt availableSections, NBT heightmaps, if (fullChunk) != 0 [int[] biomes], VarInt varInt, Bytes(varInt) buffer, VarInt varInt2, varInt2 * [NBT nbt]");
+		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 32, "int chunkX, int chunkZ, byte full, VarInt sections, NBT heightmaps, if (full != 0) [int[] biomes], VarInt dataLength, Bytes(dataLength) data, VarInt blockEntityCount, blockEntityCount * [NBT blockEntity]");
 	}
 }

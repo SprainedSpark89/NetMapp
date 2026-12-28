@@ -641,6 +641,29 @@ public class Proxy {
 				return accept;
 			}
 		}
+		// 1.15 clients only move their ClientChunkCache view center when the server sends
+		// SetChunkCacheCenter (unknownC20420733, VarInt chunkX/chunkZ). 18w43a and earlier
+		// servers predate that packet, so the client would keep reading chunks as if its
+		// center were (0,0) and drop every chunk around a far-away spawn. Synthesize it from
+		// the server teleport position whenever the source table lacks the packet.
+		if (targetPacket.packetType == PacketType.playerMove && targetPacket.isModern()
+				&& sourcePacket.isModern() && targetVer != null && sourceVer != null
+				&& Packet.CLIENTBOUND.equals(flow)
+				&& targetVer.getPacket(PacketType.unknownC20420733, state, flow) != null
+				&& sourceVer.getPacket(PacketType.unknownC20420733, state, flow) == null) {
+			Object x = firstValue(fields, "x");
+			Object z = firstValue(fields, "z");
+			if (x instanceof Number && z instanceof Number) {
+				Packet center = targetVer.getPacket(PacketType.unknownC20420733, state, flow);
+				ParsedPacket cp = new ParsedPacket();
+				cp.packet = center;
+				cp.values.add(Integer.valueOf((int) Math.floor(((Number) x).doubleValue() / 16.0)));
+				cp.values.add(Integer.valueOf((int) Math.floor(((Number) z).doubleValue() / 16.0)));
+				List<ParsedPacket> extra = new ArrayList<ParsedPacket>();
+				extra.add(cp);
+				out.followUps = extra;
+			}
+		}
 		return out;
 	}
 
@@ -746,7 +769,7 @@ public class Proxy {
 				int role = canonicalSerializerRole(rawSer, sourceShifted);
 				if (role < 0) return null;
 				int outSer = encodeSerializerRole(role, targetShifted);
-				int outId = remapMetadataSlot(id, sourceNewSlots, targetNewSlots, living);
+				int outId = remapMetadataSlot(id, sourceProtocol, targetProtocol, living);
 				// Always parse the value (even for a dropped entry) so the following entries stay aligned.
 				ByteArrayOutputStream valBos = new ByteArrayOutputStream(16);
 				DataOutputStream valOut = new DataOutputStream(valBos);
@@ -820,23 +843,193 @@ public class Proxy {
 		}
 	}
 
+	/** Chunk biome container representation: 0 = embedded in data (18w43a..1.14.4), 1 = raw 1024 ints, 2 = VarInt int[]. */
+	private static int biomeContainerKind(Packet packet) {
+		if (packet == null || !hasField(packet, "biomes")) return 0;
+		Class<?> t = fieldType(packet, "biomes");
+		if (t == int[].class) return 2;
+		if (t == DefinedPacket.Bytes.class || t == byte[].class) return 1;
+		return 0;
+	}
+
+	private static boolean truthyValue(Object v) {
+		return v instanceof Boolean ? ((Boolean) v).booleanValue()
+				: v instanceof Number && ((Number) v).intValue() != 0;
+	}
+
+	private static int[] defaultIntBiomes() {
+		int[] out = new int[1024];
+		java.util.Arrays.fill(out, 1);
+		return out;
+	}
+
+	private static byte[] defaultRawBiomes() {
+		ByteBuffer out = ByteBuffer.allocate(4096).order(java.nio.ByteOrder.BIG_ENDIAN);
+		for (int i = 0; i < 1024; i++) out.putInt(1);
+		return out.array();
+	}
+
+	private static int[] readOldBiomes(byte[] data, int offset) {
+		int[] old = new int[256];
+		ByteBuffer.wrap(data, offset, 1024).order(java.nio.ByteOrder.BIG_ENDIAN).asIntBuffer().get(old);
+		return old;
+	}
+
+	private static int[] parseOldBiomes(byte[] data, int offset) {
+		return readOldBiomes(data, offset);
+	}
+
+	private static int[] parseRawBiomes(byte[] raw) {
+		if (raw == null || raw.length != 4096) return null;
+		int[] out = new int[1024];
+		ByteBuffer.wrap(raw).order(java.nio.ByteOrder.BIG_ENDIAN).asIntBuffer().get(out);
+		return out;
+	}
+
+	private static byte[] writeRawBiomes(int[] biomes) {
+		ByteBuffer out = ByteBuffer.allocate(4096).order(java.nio.ByteOrder.BIG_ENDIAN);
+		for (int i = 0; i < 1024; i++) out.putInt(biomes[i]);
+		return out.array();
+	}
+
+	private static int[] expandOldBiomesTo3D(int[] old) {
+		int[] out = new int[1024];
+		int p = 0;
+		for (int y = 0; y < 64; y++) {
+			for (int z4 = 0; z4 < 4; z4++) {
+				for (int x4 = 0; x4 < 4; x4++) {
+					out[p++] = old[((z4 << 2) << 4) | (x4 << 2)];
+				}
+			}
+		}
+		return out;
+	}
+
+	private static int[] sample3DToOldBiomes(int[] biomes) {
+		int[] old = new int[256];
+		for (int z = 0; z < 16; z++) {
+			for (int x = 0; x < 16; x++) {
+				old[(z << 4) | x] = biomes[(z >> 2) << 2 | (x >> 2)];
+			}
+		}
+		return old;
+	}
+
+	private static byte[] writeOldBiomes(int[] old) {
+		ByteBuffer out = ByteBuffer.allocate(1024).order(java.nio.ByteOrder.BIG_ENDIAN);
+		for (int i = 0; i < 256; i++) out.putInt(old[i]);
+		return out.array();
+	}
+
+	private static long[] lightMaskWords(Object value) {
+		if (value instanceof long[]) return (long[]) value;
+		if (value instanceof byte[]) return java.util.BitSet.valueOf((byte[]) value).toLongArray();
+		if (value instanceof Number) {
+			long n = ((Number) value).longValue();
+			return n == 0L ? new long[0] : new long[] { n };
+		}
+		return new long[0];
+	}
+
+	private static long lightMaskLong(long[] words) {
+		return words != null && words.length > 0 ? words[0] : 0L;
+	}
+
+	private static List<Object> lightUpdateList(Map<String, List<Object>> fields, String listName,
+			String conditionalPrefix, long[] maskWords) {
+		List<Object> existing = fields.get(listName);
+		if (existing != null) return new ArrayList<Object>(existing);
+		List<Object> out = new ArrayList<Object>();
+		long mask = lightMaskLong(maskWords);
+		for (int i = 0; i < 18; i++) {
+			if ((mask & (1L << i)) == 0L) continue;
+			Object v = firstValue(fields, conditionalPrefix + i);
+			if (v instanceof byte[]) out.add(v);
+		}
+		return out;
+	}
+
+	private static void convertLightFields(Packet sourcePacket, Packet targetPacket,
+			Map<String, List<Object>> fields, Map<String, Object> overrides) {
+		if (!hasField(sourcePacket, "skyYMask") || !hasField(targetPacket, "skyYMask")) return;
+		String[] maskNames = { "skyYMask", "blockYMask", "emptySkyYMask", "emptyBlockYMask" };
+		long[][] words = new long[4][];
+		for (int i = 0; i < 4; i++) words[i] = lightMaskWords(firstValue(fields, maskNames[i]));
+		List<Object> sky = lightUpdateList(fields, "skyUpdate", "sky", words[0]);
+		List<Object> block = lightUpdateList(fields, "blockUpdate", "block", words[1]);
+		if (hasField(targetPacket, "skyUpdate") && hasField(targetPacket, "skyUpdateCount")) {
+			fields.put("skyUpdate", new ArrayList<Object>(sky));
+			overrides.put("skyUpdateCount", Integer.valueOf(sky.size()));
+		}
+		if (hasField(targetPacket, "blockUpdate") && hasField(targetPacket, "blockUpdateCount")) {
+			fields.put("blockUpdate", new ArrayList<Object>(block));
+			overrides.put("blockUpdateCount", Integer.valueOf(block.size()));
+		}
+		if (hasField(targetPacket, "sky0")) {
+			long mask = lightMaskLong(words[0]);
+			int idx = 0;
+			for (int i = 0; i < 18; i++) {
+				if ((mask & (1L << i)) != 0L) {
+					overrides.put("sky" + i, idx < sky.size() ? sky.get(idx) : new byte[0]);
+					idx++;
+				}
+			}
+		}
+		if (hasField(targetPacket, "block0")) {
+			long mask = lightMaskLong(words[1]);
+			int idx = 0;
+			for (int i = 0; i < 18; i++) {
+				if ((mask & (1L << i)) != 0L) {
+					overrides.put("block" + i, idx < block.size() ? block.get(idx) : new byte[0]);
+					idx++;
+				}
+			}
+		}
+		for (int i = 0; i < 4; i++) {
+			String name = maskNames[i];
+			if (!hasField(targetPacket, name)) continue;
+			Class<?> t = fieldType(targetPacket, name);
+			if (t == long[].class) {
+				overrides.put(name, words[i]);
+			} else if (t == byte[].class) {
+				overrides.put(name, java.util.BitSet.valueOf(words[i]).toByteArray());
+			} else if (t == DefinedPacket.VarLong.class) {
+				overrides.put(name, Long.valueOf(lightMaskLong(words[i])));
+			} else {
+				overrides.put(name, Integer.valueOf((int) lightMaskLong(words[i])));
+			}
+		}
+	}
+
 	/**
 	 * Maps SyncedData metadata slot ids across the 19w08a (protocol 461) layout change,
 	 * which inserted Entity.POSE at id 6 and LivingEntity's sleeping position at id 12.
 	 */
-	private static int remapMetadataSlot(int id, boolean sourceNewSlots, boolean targetNewSlots, boolean living) {
-		if (sourceNewSlots == targetNewSlots) return id;
-		if (!sourceNewSlots) { // old -> new
-			if (id <= 5) return id;
-			if (id <= 10) return id + 1;
-			return id + (living ? 2 : 1);
+	private static int remapMetadataSlot(int id, int sourceProtocol, int targetProtocol, boolean living) {
+		int slot = id;
+		// Normalize the source slot into the 19w08a (protocol 461..549) layout:
+		// Entity added POSE (6), LivingEntity added SLEEPING_POS (12).
+		if (sourceProtocol >= 461) {
+			if (sourceProtocol >= 550 && living) {
+				if (slot == 12) return -1; // 1.15 added STINGER_COUNT at LivingEntity slot 12
+				if (slot >= 13) slot -= 1; // sleeping pos 13->12, player 14..->13..
+			}
+		} else if (slot > 5) {
+			if (slot <= 10) slot += 1;
+			else slot += living ? 2 : 1;
 		}
-		// new -> old
-		if (id <= 5) return id;
-		if (id == 6) return -1; // Entity.POSE
-		if (id <= 11) return id - 1;
-		if (id == 12) return living ? -1 : 11; // LivingEntity sleeping position (living only)
-		return id - (living ? 2 : 1);
+		// Convert from the 461 layout to the target layout.
+		if (targetProtocol >= 550 && living && slot >= 12) {
+			slot += 1; // 1.15 inserted STINGER_COUNT at LivingEntity slot 12
+		}
+		if (targetProtocol < 461) {
+			if (slot <= 5) return slot;
+			if (slot == 6) return -1; // Entity.POSE
+			if (slot <= 11) return slot - 1;
+			if (slot == 12) return living ? -1 : slot - 1; // SLEEPING_POS (living only)
+			return slot - (living ? 2 : 1);
+		}
+		return slot;
 	}
 
 	/**
@@ -2706,8 +2899,8 @@ public class Proxy {
 		// changes), so it is full-translation only: direct mode leaves chunk data untouched.
 		if (!directTranslation && targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
 				&& targetPacket.isModern() && sourceVer != null && targetVer != null
-				&& sourceVer.protocolNumber >= 352 && sourceVer.protocolNumber < 441
-				&& targetVer.protocolNumber >= 441) {
+				&& sourceVer.protocolNumber >= 352 && sourceVer.protocolNumber < 440
+				&& targetVer.protocolNumber >= 440) {
 			Object rawChunk = firstValue(fields, "data");
 			Object sectionsVal = firstValue(fields, "sections");
 			Object fullVal = firstValue(fields, "full");
@@ -2723,6 +2916,119 @@ public class Proxy {
 						overrides.put("dataLength", Integer.valueOf(converted.length));
 					}
 				}
+			}
+		}
+
+		// 1.15/1.16/1.17 chunk biomes and section masks changed several times:
+		//   1.15..1.16-pre6  full-chunk 4x4x64 biomes as 1024 raw big-endian ints (4096 bytes)
+		//   1.16-pre7..20w27a same, plus forgetOldData
+		//   20w28a..1.16.2-pre1  same, biomes as VarInt-length int[]; 1.16.2-pre2 drops forgetOldData
+		//   20w45a..20w51a  VarInt sections + int[] biomes (no full flag)
+		//   21w03a..1.17.1  long[] sections bitset + int[] biomes
+		// The biome/container representation conversions are payload conversions and stay
+		// full-translation-only; direct mode only fills a missing biome container with a safe
+		// plains default where required to keep the target packet layout decodable.
+		if (targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
+				&& targetPacket.isModern() && sourceVer != null && targetVer != null
+				&& hasField(source.packet, "sections") && hasField(targetPacket, "sections")) {
+			int srcKind = biomeContainerKind(source.packet);
+			int tgtKind = biomeContainerKind(targetPacket);
+			Object fullVal = firstValue(fields, "full");
+			boolean srcFull = hasField(source.packet, "full") ? truthyValue(fullVal) : true;
+			Object rawData = firstValue(fields, "data");
+			if (srcKind != tgtKind) {
+				if (directTranslation) {
+					if (tgtKind == 1) overrides.put("biomes", defaultRawBiomes());
+					else if (tgtKind == 2) overrides.put("biomes", defaultIntBiomes());
+				} else {
+					int[] biomes3d = null;
+					if (srcKind == 2) {
+						Object v = firstValue(fields, "biomes");
+						if (v instanceof int[]) biomes3d = (int[]) v;
+					} else if (srcKind == 1) {
+						Object v = firstValue(fields, "biomes");
+						if (v instanceof byte[]) biomes3d = parseRawBiomes((byte[]) v);
+					} else if (srcFull && rawData instanceof byte[] && ((byte[]) rawData).length >= 1024) {
+						byte[] data = (byte[]) rawData;
+						biomes3d = expandOldBiomesTo3D(parseOldBiomes(data, data.length - 1024));
+					}
+					if (biomes3d == null || biomes3d.length != 1024) biomes3d = defaultIntBiomes();
+					if (tgtKind == 1) {
+						overrides.put("biomes", writeRawBiomes(biomes3d));
+					} else if (tgtKind == 2) {
+						overrides.put("biomes", biomes3d);
+					} else if (srcFull) {
+						// Target 18w43a..1.14.4 keeps the old 256 2D biome ints inside chunk data.
+						if (rawData instanceof byte[]) {
+							byte[] oldTail = writeOldBiomes(sample3DToOldBiomes(biomes3d));
+							byte[] data = (byte[]) rawData;
+							byte[] combined = Arrays.copyOf(data, data.length + oldTail.length);
+							System.arraycopy(oldTail, 0, combined, data.length, oldTail.length);
+							overrides.put("data", combined);
+							overrides.put("dataLength", Integer.valueOf(combined.length));
+							if (hasField(targetPacket, "full")) overrides.put("full", Byte.valueOf((byte) 1));
+						}
+					}
+					// Source 18w43a..1.14.4 carried the old tail in data; remove it when the target
+					// stores biomes in its own field.
+					if (srcKind == 0 && tgtKind != 0 && srcFull && rawData instanceof byte[]
+							&& ((byte[]) rawData).length >= 1024) {
+						byte[] data = (byte[]) rawData;
+						byte[] stripped = Arrays.copyOf(data, data.length - 1024);
+						overrides.put("data", stripped);
+						overrides.put("dataLength", Integer.valueOf(stripped.length));
+					}
+				}
+			}
+			// Sections bitmask switched from VarInt to a BitSet long[] in 1.17.
+			Class<?> srcSec = fieldType(source.packet, "sections");
+			Class<?> tgtSec = fieldType(targetPacket, "sections");
+			if (srcSec != null && tgtSec != null && srcSec != tgtSec) {
+				boolean srcLong = srcSec == long[].class;
+				boolean tgtLong = tgtSec == long[].class;
+				if (!srcLong && tgtLong) {
+					Object v = firstValue(fields, "sections");
+					long mask = v instanceof Number ? ((Number) v).longValue() & 0x3FFFFL : 0L;
+					overrides.put("sections", mask == 0L ? new long[0] : new long[] { mask });
+				} else if (srcLong && !tgtLong) {
+					Object v = firstValue(fields, "sections");
+					long mask = v instanceof long[] && ((long[]) v).length > 0 ? ((long[]) v)[0] & 0x3FFFFL : 0L;
+					overrides.put("sections", Integer.valueOf((int) mask));
+				}
+			}
+			// 1.17 dropped the full-chunk byte because every 1.17 chunk packet is full.
+			if (hasField(targetPacket, "full") && !hasField(source.packet, "full")) {
+				overrides.put("full", Byte.valueOf((byte) 1));
+			}
+		}
+
+		// 1.18 replaced the per-chunk block-entity NBT list with BlockEntityInfo entries
+		// (packed XZ, Y, registry type id, nullable tag). The two representations are not
+		// interchangeable without registry/position conversion, so drop the list when crossing
+		// that boundary instead of writing bogus zero-type entries.
+		if (targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
+				&& targetPacket.isModern() && hasField(targetPacket, "blockEntityCount")
+				&& hasField(source.packet, "blockEntityXZ") != hasField(targetPacket, "blockEntityXZ")) {
+			overrides.put("blockEntityCount", Integer.valueOf(0));
+		}
+
+		// Standalone light updates and embedded 1.18+ chunk lighting use the same three mask
+		// encodings: VarInt/VarLong bitmask (1.15/1.16), long[] BitSet (1.17..26.2), and byte[]
+		// BitSet (26.3+). 1.17 also changed update arrays from conditional sky0..17 fields to
+		// VarInt-prefixed lists. Translate the packet field representation structurally.
+		if (targetPacket.isModern() && source.packet.isModern()
+				&& (targetPacket.packetType == PacketType.worldChunk
+						|| targetPacket.packetType == PacketType.unknownC08834914)) {
+			convertLightFields(source.packet, targetPacket, fields, overrides);
+		}
+
+		if (targetPacket.packetType == PacketType.worldChunk && targetPacket.isModern()
+				&& hasField(targetPacket, "biomes")) {
+			int tgtKind = biomeContainerKind(targetPacket);
+			int srcKind = source.packet.isModern() ? biomeContainerKind(source.packet) : -1;
+			if (srcKind != tgtKind && !overrides.containsKey("biomes")) {
+				if (tgtKind == 1) overrides.put("biomes", defaultRawBiomes());
+				else if (tgtKind == 2) overrides.put("biomes", defaultIntBiomes());
 			}
 		}
 

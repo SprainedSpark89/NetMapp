@@ -98,10 +98,10 @@ public class r26_1_snapshot_3 extends r26_1_snapshot_2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.hurtAnimation, 42, "VarInt, float");
 		reg("PLAY", "CLIENTBOUND", PacketType.initializeBorder, 43, "double newCenterX, double newCenterZ, double oldSize, double newSize, VarLong lerpTime, VarInt newAbsoluteMaxSize, VarInt warningBlocks, VarInt warningTime");
 		reg("PLAY", "CLIENTBOUND", PacketType.keepAlive, 44, "long id");
-		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 45, "int x, int z");
+		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 45, "int chunkX, int chunkZ, VarInt heightmapCount, heightmapCount * [VarInt heightmapType, long[] heightmapData], VarInt dataLength, Bytes(dataLength) data, VarInt blockEntityCount, blockEntityCount * [byte blockEntityXZ, short blockEntityY, VarInt blockEntityType, NBT blockEntityTag], long[] skyYMask, long[] blockYMask, long[] emptySkyYMask, long[] emptyBlockYMask, VarInt skyUpdateCount, skyUpdateCount * [byte[] skyUpdate], VarInt blockUpdateCount, blockUpdateCount * [byte[] blockUpdate]");
 		reg("PLAY", "CLIENTBOUND", PacketType.worldEvent, 46, "int type, long pos, int data, byte globalEvent");
 		reg("PLAY", "CLIENTBOUND", PacketType.particle, 47, "byte overrideLimiter, byte alwaysShow, double x, double y, double z, float xDist, float yDist, float zDist, float maxSpeed, int count").needsReview("NOTE(helper decode() consumes stream data)");
-		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 48, "VarInt x, VarInt z");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 48, "VarInt x, VarInt z, long[] skyYMask, long[] blockYMask, long[] emptySkyYMask, long[] emptyBlockYMask, VarInt skyUpdateCount, skyUpdateCount * [byte[] skyUpdate], VarInt blockUpdateCount, blockUpdateCount * [byte[] blockUpdate]");
 		reg("PLAY", "CLIENTBOUND", PacketType.login, 49, "int i, byte b, VarInt varInt, varInt * [String string], VarInt varInt2, VarInt varInt3, VarInt varInt4, byte b2, byte b3, byte b4, byte b5");
 		reg("PLAY", "CLIENTBOUND", PacketType.lowDiskSpaceWarning, 50, "");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 51, "TODO mapId, byte scale, byte locked, TODO decorations, TODO colorPatch").needsReview("NOTE(unmapped codec MapId.STREAM_CODEC); NOTE(unmapped codec MapDecoration.STREAM_CODEC.apply(ByteBufCodecs.list()).apply(ByteBufCodecs::optional)); NOTE(unmapped codec MapPatch.STREAM_CODEC); unresolved field in args");

@@ -204,6 +204,7 @@ public final class PacketFieldNames {
 		alias(PacketType.customPayload, "short", "dataLength");
 		alias(PacketType.customPayload, "size", "dataLength");
 		alias(PacketType.customPayload, "text", "channel");
+		alias(PacketType.customPayload, "identifier", "channel");
 		alias(PacketType.difficulty);
 		alias(PacketType.difficulty, "byte", "difficulty");
 		alias(PacketType.difficulty, "byte#1", "difficulty");
@@ -354,6 +355,9 @@ public final class PacketFieldNames {
 		alias(PacketType.inventoryMenuContent, "itemnbtlenght", "nbtLengths");
 		alias(PacketType.inventoryMenuContent, "short", "count");
 		alias(PacketType.inventoryMenuContent, "short#1", "count");
+		alias(PacketType.inventoryMenuContent, "containerid", "menuId");
+		alias(PacketType.inventoryMenuContent, "s", "count");
+		alias(PacketType.inventoryMenuContent, "itemstack", "item");
 		alias(PacketType.inventoryMenuData);
 		alias(PacketType.inventoryMenuData, "dataid", "dataId");
 		alias(PacketType.inventoryMenuData, "invid", "menuId");
@@ -366,6 +370,8 @@ public final class PacketFieldNames {
 		alias(PacketType.inventoryMenuSlotContent, "nbtdata", "nbt");
 		alias(PacketType.inventoryMenuSlotContent, "nbtdatalength", "nbtLength");
 		alias(PacketType.inventoryMenuSlotContent, "short", "slot");
+		alias(PacketType.inventoryMenuSlotContent, "containerid", "menuId");
+		alias(PacketType.inventoryMenuSlotContent, "itemstack", "item");
 		alias(PacketType.itemCooldown);
 		alias(PacketType.itemCooldown, "varint", "itemId");
 		alias(PacketType.itemCooldown, "varint#1", "itemId");
@@ -393,7 +399,9 @@ public final class PacketFieldNames {
 		alias(PacketType.login);
 		alias(PacketType.login, "blockid", "blockId");
 		alias(PacketType.login, "byte", "difficulty");
+		alias(PacketType.login, "chunkradius", "viewDistance");
 		alias(PacketType.login, "f18641261", "viewDistance");
+		alias(PacketType.login, "maxplayers", "maxPlayerCount");
 		alias(PacketType.login, "gamemode", "gameMode");
 		alias(PacketType.login, "gamemodehardcore", "gameMode");
 		alias(PacketType.login, "gameversion", "id");
@@ -783,6 +791,10 @@ public final class PacketFieldNames {
 		alias(PacketType.unknownC08834914, "f35274636", "value4");
 		alias(PacketType.unknownC08834914, "f96034083", "value1");
 		alias(PacketType.unknownC08834914, "f96146383", "value3");
+		alias(PacketType.unknownC08834914, "skymask", "skyYMask");
+		alias(PacketType.unknownC08834914, "blockmask", "blockYMask");
+		alias(PacketType.unknownC08834914, "emptyskymask", "emptySkyYMask");
+		alias(PacketType.unknownC08834914, "emptyblockmask", "emptyBlockYMask");
 		alias(PacketType.unknownC20420733);
 		alias(PacketType.unknownC20420733, "f32598306", "value2");
 		alias(PacketType.unknownC20420733, "f56063566", "value1");
@@ -835,6 +847,7 @@ public final class PacketFieldNames {
 		alias(PacketType.worldBorder, "warningtime2", "warningTime");
 		alias(PacketType.worldChunk);
 		alias(PacketType.worldChunk, "blockarraysizelenthenumberofbytestowrite", "dataLength");
+		alias(PacketType.worldChunk, "availablesections", "sections");
 		alias(PacketType.worldChunk, "byte", "data");
 		alias(PacketType.worldChunk, "bytes", "data");
 		alias(PacketType.worldChunk, "chunkdata", "data");

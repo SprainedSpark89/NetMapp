@@ -28,6 +28,8 @@ public class r1_20 extends r1_19_4 {
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 65, "String dimensionType, String dimension, long seed, byte playerGameType, byte previousPlayerGameType, byte isDebug, byte isFlat, byte dataToKeep, byte flag, if (flag) != 0 [String string, long l], VarInt portalCooldown");
 		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 67, "long sectionPos, VarInt varInt, varInt * [VarLong varLong]");
 
+		reg("PLAY", "CLIENTBOUND", PacketType.worldChunk, 36, "int chunkX, int chunkZ, NBT heightmaps, VarInt dataLength, Bytes(dataLength) data, VarInt blockEntityCount, blockEntityCount * [byte blockEntityXZ, short blockEntityY, VarInt blockEntityType, NBT blockEntityTag], long[] skyYMask, long[] blockYMask, long[] emptySkyYMask, long[] emptyBlockYMask, VarInt skyUpdateCount, skyUpdateCount * [byte[] skyUpdate], VarInt blockUpdateCount, blockUpdateCount * [byte[] blockUpdate]");
+		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 39, "VarInt x, VarInt z, long[] skyYMask, long[] blockYMask, long[] emptySkyYMask, long[] emptyBlockYMask, VarInt skyUpdateCount, skyUpdateCount * [byte[] skyUpdate], VarInt blockUpdateCount, blockUpdateCount * [byte[] blockUpdate]");
 		// PLAY / SERVERBOUND
 		reg("PLAY", "SERVERBOUND", PacketType.signUpdate, 46, "long pos, byte isFrontText, String lines0, String lines1, String lines2, String lines3");
 	
