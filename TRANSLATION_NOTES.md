@@ -2,7 +2,7 @@
 
 Running notes from direct-proxy (`directTranslation=true`) testing. Direct translation only reshapes
 wire formats (field names/types/order, protocol numbers, string encodings, raw chunk framing); it does
-**not** remap registries/content. In full-translation mode (`directTranslation=false`, `Proxy(features, false)`) the proxy additionally applies content-compatibility remaps such as `BlockRemapper`; direct mode leaves ids untouched. The temporary `ServerSimulator` is still used by non-direct listeners until the full proxy path is wired in.
+**not** remap registries/content. In full-translation mode (`directTranslation=false`, `Proxy(features, false)`) the proxy additionally applies content-compatibility remaps such as `BlockRemapper`; direct mode leaves ids untouched. Both modes forward to the target server configured by `proxyHost`/`proxyPort`/`proxyVersion`: `directTranslation=true` uses the structural-only direct proxy, while `directTranslation=false` uses the full translation proxy (content/registry mappings live behind the full-mode checks in `Proxy` and `BlockRemapper`).
 
 ## Registry / content mappings needed for full translation
 

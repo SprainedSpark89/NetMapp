@@ -10,9 +10,8 @@ import io.github.SprainedSpark89.netmapp.version.base.Utils;
 import io.github.SprainedSpark89.netmapp.version.base.Versions;
 
 /**
- * Block-id compatibility mapping for older targets, intended for the full translation path
- * (NOT the direct proxy, which must leave block ids untouched). Kept here for when that path
- * exists.
+ * Block-id compatibility mapping for older targets, used by the full translation path
+ * (directTranslation=false). The direct proxy skips it so block ids stay untouched.
  *
  * <p>Alpha 1.2.0 added blocks 86..91 (pumpkin, bloodStone/netherrack, slowSand/soul sand,
  * lightStone/glowstone, portal, pumpkinLantern/jack-o-lantern). Older clients have {@code null} in

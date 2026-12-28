@@ -37,9 +37,11 @@ import io.github.SprainedSpark89.netmapp.version.base.Versions;
 import io.github.SprainedSpark89.netmapp.version.translation.Proxy;
 
 /**
- * NetMapp's packet-handling server. One unified connection loop handles classic, alpha, beta and
- * 1.7+ clients: it detects the version from the first login/handshake packet, then reads packets
- * through {@link PacketSession} / {@link PacketCodec} and forwards them to a {@link PacketHandler}.
+ * NetMapp's proxy server. One unified connection loop handles classic, alpha, beta and 1.7+
+ * clients: it detects the client version from the first login/handshake packet, then translates
+ * packets through {@link PacketSession} / {@link Proxy} to the configured target server.
+ * {@code directTranslation=true} selects the structural-only direct proxy, while
+ * {@code directTranslation=false} selects the full content/registry translation proxy.
  * Listeners (ports, bind addresses, protocols and allowed network types) come from
  * {@link NetMappConfig}.
  */
@@ -90,9 +92,8 @@ public class NetMapp {
 		serverChannels.add(server);
 		log.info("Listener " + listener.name + ": " + listener.bindAddress + ":" + listener.port + " ("
 				+ listener.protocol + ", types=" + (listener.networkTypes.isEmpty() ? "all" : listener.networkTypes)
-				+ (listener.directTranslation
-						? ", directProxy -> " + listener.proxyHost + ":" + listener.proxyPort + " as " + listener.proxyVersion
-						: "")
+				+ ", " + (listener.directTranslation ? "direct" : "full") + " proxy -> "
+				+ listener.proxyHost + ":" + listener.proxyPort + " as " + listener.proxyVersion
 				+ ")");
 
 		isRunning = true;
@@ -153,85 +154,13 @@ public class NetMapp {
 		return new Proxy(config.protocolFeatures, directTranslation);
 	}
 
-	/** Handles one client connection from version detection through dispatch. */
+	/**
+	 * Handles one client connection. Every listener goes through the proxy pipeline:
+	 * {@code directTranslation=true} uses the structural-only direct proxy, while
+	 * {@code directTranslation=false} uses the full translation proxy (content/registry mappings).
+	 */
 	protected void handleClient(final SocketChannel channel, final NetMappConfig.Listener listener) {
-		if (listener.directTranslation) {
-			handleProxyClient(channel, listener);
-			return;
-		}
-		final PacketHandler packetHandler = createPacketHandler();
-		ByteBuffer stream = ByteBuffer.allocate(65536).order(ByteOrder.BIG_ENDIAN);
-		ByteBuffer readBuffer = ByteBuffer.allocate(8192).order(ByteOrder.BIG_ENDIAN);
-		PacketSession session = null;
-		try {
-			log.info("Handling client " + channel.getRemoteAddress() + " on " + listener.name);
-			while (channel.isOpen()) {
-				int read = channel.read(readBuffer);
-				if (read > 0) {
-					readBuffer.flip();
-					if (stream.remaining() < readBuffer.remaining()) {
-						stream = grow(stream, readBuffer.remaining());
-					}
-					stream.put(readBuffer);
-					readBuffer.clear();
-					stream.flip();
-					try {
-						boolean progressed = true;
-						while (progressed && stream.hasRemaining()) {
-							progressed = false;
-							if (session == null) {
-								VersionDetector.Detection detection = VersionDetector.detect(stream, listener.networkTypes, listener.protocolVersions);
-								if (detection == null) {
-									// Legacy pre-version handshake (id 2, username): answer it and wait for login.
-									VersionDetector.LegacyHandshake handshake = VersionDetector.detectLegacyHandshake(stream, listener.networkTypes);
-									if (handshake != null) {
-										packetHandler.handleHandshake(stream.duplicate(), channel);
-										stream.position(stream.position() + handshake.length);
-										progressed = true;
-										continue;
-									}
-									break; // incomplete or not enough bytes yet
-								}
-								session = new PacketSession(detection.version, createListener(packetHandler, channel));
-								if (detection.modern) session.state = detection.state;
-								log.info("Detected version " + detection.version.version + " (" + detection.version.networkType
-										+ ") on listener " + listener.name);
-							}
-							int handled;
-							try {
-								handled = session.handle(stream, Packet.SERVERBOUND);
-							} catch (IllegalArgumentException e) {
-								log.log(Level.WARNING, "Bad packet from " + channel.getRemoteAddress() + " on " + listener.name + ": " + e.getMessage());
-								return;
-							}
-							if (handled > 0) progressed = true;
-						}
-					} finally {
-						stream.compact();
-					}
-				} else if (read == -1) {
-					log.info("Client closed connection: " + channel.getRemoteAddress());
-					break;
-				} else {
-					// no data available; avoid busy spin
-					try {
-						Thread.sleep(20);
-					} catch (InterruptedException e) {
-						Thread.currentThread().interrupt();
-						break;
-					}
-				}
-			}
-		} catch (IOException e) {
-			log.log(Level.WARNING, "Connection handler IO error: " + e, e);
-		} catch (RuntimeException e) {
-			log.log(Level.WARNING, "Connection handler error: " + e, e);
-		} finally {
-			try {
-				channel.close();
-			} catch (IOException ignored) {
-			}
-		}
+		handleProxyClient(channel, listener);
 	}
 
 	private PacketListener createListener(final PacketHandler handler, final SocketChannel channel) {
@@ -250,12 +179,12 @@ public class NetMapp {
 		};
 	}
 
-	// ------------------------------------------------------------------ direct value-only proxy
+	// ------------------------------------------------------------------ proxy pipeline (direct and full translation)
 
 	/**
-	 * Proxies one client connection to the listener's {@code proxyHost:proxyPort} target server,
-	 * remapping packet values by canonical field names in both directions (dangerous; no semantic
-	 * translation or filtering).
+	 * Proxies one client connection to the listener's {@code proxyHost:proxyPort} target server.
+	 * Packet values are mapped by canonical field names in both directions; with
+	 * {@code directTranslation=false} the full content/registry translation path is active.
 	 */
 	protected void handleProxyClient(final SocketChannel client, final NetMappConfig.Listener listener) {
 		final Versions targetVersion = Utils.getVersionByName(listener.proxyVersion);
@@ -288,8 +217,9 @@ public class NetMapp {
 		final AtomicBoolean rawPing = new AtomicBoolean(false);
 		final LinkState link = new LinkState();
 		final String suffix = listener.name + "-" + clientIds.incrementAndGet();
-		log.info("Direct proxy " + listener.name + ": forwarding to " + listener.proxyHost + ":" + listener.proxyPort
-				+ " as " + targetVersion.version + " (value-only remap)");
+		log.info((listener.directTranslation ? "Direct proxy " : "Full translation proxy ") + listener.name
+				+ ": forwarding to " + listener.proxyHost + ":" + listener.proxyPort + " as " + targetVersion.version
+				+ (listener.directTranslation ? " (structural-only remap)" : " (full content translation)"));
 		Thread c2s = new Thread(() -> pumpProxy(client, server, listener, true, proxy, clientSessionRef, serverSession,
 				targetVersion, rawPing, link), "NetMapp-Proxy-C2S-" + suffix);
 		Thread s2c = new Thread(() -> pumpProxy(server, client, listener, false, proxy, clientSessionRef, serverSession,

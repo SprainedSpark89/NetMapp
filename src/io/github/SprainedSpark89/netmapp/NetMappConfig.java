@@ -51,9 +51,9 @@ public class NetMappConfig {
 		public String bindAddress = DEFAULT_BIND;
 		public int port = DEFAULT_PORT;
 		public String protocol = DEFAULT_PROTOCOL;
-		/** Direct value-only proxy toggle (dangerous; no semantic translation/filtering). */
+		/** True = structural-only direct proxy; false = full translation proxy with content/registry mappings. */
 		public boolean directTranslation = DIRECT_TRANSLATION;
-		/** Target server host/port and target protocol version used when directTranslation is on. */
+		/** Target server host/port and target protocol version used by both proxy modes. */
 		public String proxyHost = DEFAULT_PROXY_HOST;
 		public int proxyPort = DEFAULT_PROXY_PORT;
 		public String proxyVersion = DEFAULT_PROXY_VERSION;
@@ -302,9 +302,7 @@ public class NetMappConfig {
 		if (l.bindAddress == null || l.bindAddress.trim().isEmpty()) throw new IllegalArgumentException("Listener " + l.name + " has no bind address");
 		if (l.port < 1 || l.port > 65535) throw new IllegalArgumentException("Listener " + l.name + " has invalid port " + l.port);
 		if (l.protocol == null || l.protocol.trim().isEmpty()) throw new IllegalArgumentException("Listener " + l.name + " has no protocol");
-		if (l.directTranslation) {
-			if (l.proxyHost == null || l.proxyHost.trim().isEmpty()) throw new IllegalArgumentException("Listener " + l.name + " has directTranslation enabled but no proxyHost");
-			if (l.proxyVersion == null || l.proxyVersion.trim().isEmpty()) throw new IllegalArgumentException("Listener " + l.name + " has directTranslation enabled but no proxyVersion");
-		}
+		if (l.proxyHost == null || l.proxyHost.trim().isEmpty()) throw new IllegalArgumentException("Listener " + l.name + " has no proxyHost");
+		if (l.proxyVersion == null || l.proxyVersion.trim().isEmpty()) throw new IllegalArgumentException("Listener " + l.name + " has no proxyVersion");
 	}
 }
