@@ -59,6 +59,8 @@ public class NetMappConfig {
 		public String proxyVersion = DEFAULT_PROXY_VERSION;
 		/** Allowed {@code Versions.networkType} patterns; empty = all versions. */
 		public Set<String> networkTypes = new LinkedHashSet<String>();
+		/** When true, log each proxied source/translated packet with version, named fields and raw bytes. */
+		public boolean dumpPackets = false;
 		/** Version overrides keyed by {@code networkType:protocolNumber} (e.g. {@code alpha:10}). */
 		public Map<String, String> protocolVersions = new LinkedHashMap<String, String>();
 
@@ -103,6 +105,7 @@ public class NetMappConfig {
 		String cliBind = null;
 		String cliProtocol = null;
 		Boolean cliDirect = null;
+		Boolean cliDumpPackets = null;
 		String cliProxyHost = null;
 		Integer cliProxyPort = null;
 		String cliProxyVersion = null;
@@ -119,6 +122,8 @@ public class NetMappConfig {
 					cliProtocol = nextValue(args, ++i, arg);
 				} else if ("--direct-translation".equals(arg)) {
 					cliDirect = Boolean.valueOf(parseBoolean(nextValue(args, ++i, arg), "--direct-translation"));
+				} else if ("--dump-packets".equals(arg)) {
+					cliDumpPackets = Boolean.valueOf(parseBoolean(nextValue(args, ++i, arg), "--dump-packets"));
 				} else if ("--proxy-host".equals(arg)) {
 					cliProxyHost = nextValue(args, ++i, arg);
 				} else if ("--proxy-port".equals(arg)) {
@@ -126,7 +131,7 @@ public class NetMappConfig {
 				} else if ("--proxy-version".equals(arg)) {
 					cliProxyVersion = nextValue(args, ++i, arg);
 				} else {
-					throw new IllegalArgumentException("Unknown argument '" + arg + "' (supported: --config <file>, --port <port>, --bind <address>, --protocol <tcp>, --direct-translation <bool>, --proxy-host <host>, --proxy-port <port>, --proxy-version <version>)");
+					throw new IllegalArgumentException("Unknown argument '" + arg + "' (supported: --config <file>, --port <port>, --bind <address>, --protocol <tcp>, --direct-translation <bool>, --dump-packets <bool>, --proxy-host <host>, --proxy-port <port>, --proxy-version <version>)");
 				}
 			}
 		}
@@ -150,6 +155,8 @@ public class NetMappConfig {
 		int proxyPort = cliProxyPort != null ? cliProxyPort.intValue()
 				: parsePort(props.getProperty("proxyPort", String.valueOf(DEFAULT_PROXY_PORT)).trim(), "proxyPort");
 		String proxyVersion = cliProxyVersion != null ? cliProxyVersion : props.getProperty("proxyVersion", DEFAULT_PROXY_VERSION).trim();
+		boolean dumpPackets = cliDumpPackets != null ? cliDumpPackets.booleanValue()
+				: parseBoolean(props.getProperty("dumpPackets", "false").trim(), "dumpPackets");
 
 		NetMappConfig config = new NetMappConfig();
 		config.protocolVersions.putAll(parseVersionOverrides(props, "protocol.version."));
@@ -158,7 +165,7 @@ public class NetMappConfig {
 			Listener listener = new Listener("main", bind, port, protocol, parseTypes(types));
 			listener.protocolVersions.putAll(config.protocolVersions);
 			listener.protocolVersions.putAll(parseVersionOverrides(props, "listener.main.protocol.version."));
-			applyProxySettings(listener, props, "listener.main.", directTranslation, proxyHost, proxyPort, proxyVersion);
+			applyProxySettings(listener, props, "listener.main.", directTranslation, dumpPackets, proxyHost, proxyPort, proxyVersion);
 			config.listeners.add(listener);
 		} else {
 			for (String rawName : listenersProp.split(",")) {
@@ -172,7 +179,7 @@ public class NetMappConfig {
 				Listener listener = new Listener(name, lBind, lPort, lProtocol, parseTypes(lTypes));
 				listener.protocolVersions.putAll(config.protocolVersions);
 				listener.protocolVersions.putAll(parseVersionOverrides(props, prefix + "protocol.version."));
-				applyProxySettings(listener, props, prefix, directTranslation, proxyHost, proxyPort, proxyVersion);
+				applyProxySettings(listener, props, prefix, directTranslation, dumpPackets, proxyHost, proxyPort, proxyVersion);
 				config.listeners.add(listener);
 			}
 		}
@@ -184,12 +191,15 @@ public class NetMappConfig {
 		return config;
 	}
 
-	/** Applies global defaults plus per-listener {@code <prefix>directTranslation/proxyHost/proxyPort/proxyVersion}. */
+	/** Applies global defaults plus per-listener {@code <prefix>directTranslation/dumpPackets/proxyHost/proxyPort/proxyVersion}. */
 	private static void applyProxySettings(Listener listener, Properties props, String prefix,
-			boolean directTranslation, String proxyHost, int proxyPort, String proxyVersion) {
+			boolean directTranslation, boolean dumpPackets, String proxyHost, int proxyPort, String proxyVersion) {
 		listener.directTranslation = parseBoolean(
 				props.getProperty(prefix + "directTranslation", String.valueOf(directTranslation)).trim(),
 				prefix + "directTranslation");
+		listener.dumpPackets = parseBoolean(
+				props.getProperty(prefix + "dumpPackets", String.valueOf(dumpPackets)).trim(),
+				prefix + "dumpPackets");
 		listener.proxyHost = props.getProperty(prefix + "proxyHost", proxyHost).trim();
 		listener.proxyPort = parsePort(props.getProperty(prefix + "proxyPort", String.valueOf(proxyPort)).trim(),
 				prefix + "proxyPort");

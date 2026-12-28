@@ -19,12 +19,15 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
+import io.github.SprainedSpark89.netmapp.version.base.Block;
 import io.github.SprainedSpark89.netmapp.version.base.DefinedPacket;
+import io.github.SprainedSpark89.netmapp.version.base.Item;
 import io.github.SprainedSpark89.netmapp.version.base.ItemStackData;
 import io.github.SprainedSpark89.netmapp.version.base.Nbt;
 import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketCodec;
 import io.github.SprainedSpark89.netmapp.version.base.PacketLayout;
+import io.github.SprainedSpark89.netmapp.version.base.PacketQueue;
 import io.github.SprainedSpark89.netmapp.version.base.PacketSession;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
@@ -57,6 +60,10 @@ public class Proxy {
 	private volatile String loginUsername;
 	private final ProtocolFeatures features;
 	private final boolean directTranslation;
+	/** Similarity-based block/item remapper used only in full translation mode. */
+	private final ContentRemapper contentRemapper = new ContentRemapper();
+	/** Outgoing packets queued through {@link #queueToClient}/{@link #queueToServer}. */
+	private final PacketQueue packetQueue = new PacketQueue();
 	/** Sky-light flag for chunks sent to a modern client, from the legacy server's current dimension. */
 	private volatile boolean targetHasSkyLight = true;
 	/** Pending modern server teleport id awaiting an acceptTeleport from a pre-1.9 target client. */
@@ -91,6 +98,36 @@ public class Proxy {
 		return directTranslation;
 	}
 
+	/** Queue used to inject extra packets into the live proxy connection. */
+	public PacketQueue getPacketQueue() {
+		return packetQueue;
+	}
+
+	/** Queues a packet (already shaped for the target client session) to be sent to the client. */
+	public void queueToClient(ParsedPacket packet) {
+		packetQueue.queueToClient(packet);
+	}
+
+	/** Queues a packet (already shaped for the target server session) to be sent to the server. */
+	public void queueToServer(ParsedPacket packet) {
+		packetQueue.queueToServer(packet);
+	}
+
+	/** Drains all queued clientbound packets; called by the server-to-client proxy pump. */
+	public List<ParsedPacket> drainQueuedForClient() {
+		return packetQueue.drainToClient();
+	}
+
+	/** Drains all queued serverbound packets; called by the client-to-server proxy pump. */
+	public List<ParsedPacket> drainQueuedForServer() {
+		return packetQueue.drainToServer();
+	}
+
+	/** Auto-detects block/item remapping as part of full translation mode. */
+	public ContentRemapper getContentRemapper() {
+		return contentRemapper;
+	}
+
 	/** True when the target client can resolve this item id in its own Item.itemsList. */
 	private boolean legacyItemSupported(Versions targetVer, int itemId) {
 		if (directTranslation || itemId < 0) return true;
@@ -112,6 +149,135 @@ public class Proxy {
 		default:
 			return false;
 		}
+	}
+
+	// ------------------------------------------------------------------ automated content remapping
+
+	private boolean hasBlockContent(Versions sourceVer, Versions targetVer) {
+		if (directTranslation || sourceVer == null || targetVer == null) return false;
+		ContentRemapper.BlockTable table = contentRemapper.blockTable(sourceVer, targetVer);
+		return !table.sources.isEmpty() && !table.targets.isEmpty();
+	}
+
+	private boolean hasItemContent(Versions sourceVer, Versions targetVer) {
+		if (directTranslation || sourceVer == null || targetVer == null) return false;
+		ContentRemapper.ItemTable table = contentRemapper.itemTable(sourceVer, targetVer);
+		return !table.sources.isEmpty() && !table.targets.isEmpty();
+	}
+
+	/** Remaps an embedded ItemStack id/damage in full mode using the per-version item lists. */
+	private ItemStackData remapItemStack(ItemStackData stack, Versions sourceVer, Versions targetVer) {
+		if (directTranslation || stack == null || stack.isEmpty() || sourceVer == null || targetVer == null) return stack;
+		ContentRemapper.ItemTable table = contentRemapper.itemTable(sourceVer, targetVer);
+		if (table.sources.isEmpty() || table.targets.isEmpty()) return stack;
+		Item sourceItem = table.findSourceByWireId(stack.id, stack.damage);
+		if (sourceItem == null) return stack;
+		ContentRemapper.Match<Item> match = table.match(sourceItem);
+		if (!match.isMapped()) return stack;
+		long targetWire = ContentRemapper.itemWireId(match.target, targetVer);
+		if (targetWire < 0L || targetWire > Integer.MAX_VALUE) return stack;
+		int newId = (int) targetWire;
+		int newDamage = newId == stack.id ? stack.damage : match.target.damage;
+		if (newId == stack.id && newDamage == stack.damage) return stack;
+		return new ItemStackData(newId, stack.amount, newDamage, stack.nbt);
+	}
+
+	/** Remaps a legacy split item id in full mode; returns the source id when no content data applies. */
+	private int remapItemId(int sourceId, int sourceDamage, Versions sourceVer, Versions targetVer) {
+		if (directTranslation || sourceVer == null || targetVer == null) return sourceId;
+		ContentRemapper.ItemTable table = contentRemapper.itemTable(sourceVer, targetVer);
+		if (table.sources.isEmpty() || table.targets.isEmpty()) return sourceId;
+		Item sourceItem = table.findSourceByWireId(sourceId, sourceDamage);
+		if (sourceItem == null) return sourceId;
+		ContentRemapper.Match<Item> match = table.match(sourceItem);
+		if (!match.isMapped()) return sourceId;
+		long targetWire = ContentRemapper.itemWireId(match.target, targetVer);
+		if (targetWire < 0L || targetWire > Integer.MAX_VALUE) return sourceId;
+		return (int) targetWire;
+	}
+
+	private void remapItemStacksInFields(Map<String, List<Object>> fields, Versions sourceVer, Versions targetVer) {
+		if (!hasItemContent(sourceVer, targetVer)) return;
+		for (Map.Entry<String, List<Object>> entry : fields.entrySet()) {
+			List<Object> values = entry.getValue();
+			if (values == null || values.isEmpty()) continue;
+			List<Object> mapped = null;
+			for (int i = 0; i < values.size(); i++) {
+				Object value = values.get(i);
+				if (!(value instanceof ItemStackData)) continue;
+				ItemStackData mappedStack = remapItemStack((ItemStackData) value, sourceVer, targetVer);
+				if (mappedStack != value) {
+					if (mapped == null) mapped = new ArrayList<Object>(values);
+					mapped.set(i, mappedStack);
+				}
+			}
+			if (mapped != null) entry.setValue(mapped);
+		}
+	}
+
+	/** Looks up a source block by flattened state id (or legacy id+metadata) and returns its target block. */
+	private Block remapBlockByWireId(long wireId, long damageValue, Versions sourceVer, Versions targetVer) {
+		if (directTranslation || sourceVer == null || targetVer == null) return null;
+		ContentRemapper.BlockTable table = contentRemapper.blockTable(sourceVer, targetVer);
+		if (table.sources.isEmpty() || table.targets.isEmpty()) return null;
+		Block source = table.findSourceByWireId(wireId, damageValue);
+		if (source == null) return null;
+		ContentRemapper.Match<Block> match = table.match(source);
+		return match.isMapped() ? match.target : null;
+	}
+
+	/** Target wire value for a target block: flattened state id or packed legacy (id << 4) | metadata. */
+	private static int targetBlockWireValue(Block target, Versions targetVer) {
+		if (target == null) return -1;
+		if (targetVer != null && targetVer.protocolNumber >= 346) {
+			long wire = ContentRemapper.blockWireId(target, targetVer);
+			return wire >= 0L && wire <= Integer.MAX_VALUE ? (int) wire : -1;
+		}
+		int meta = ContentRemapper.legacyMetadata(target);
+		return (((int) target.blockId & 0xFF) << 4) | (meta & 0xF);
+	}
+
+	/** Target state/damage byte for a target block; for legacy targets returns the legacy block id. */
+	private static int targetLegacyBlockId(Block target) {
+		return target == null ? -1 : (int) (target.blockId & 0xFF);
+	}
+
+	private int remapSourceBlockState(int sourceState, Versions sourceVer, Versions targetVer) {
+		if (directTranslation || sourceVer == null || targetVer == null) return sourceState;
+		if (sourceVer.protocolNumber >= 346) {
+			Block target = remapBlockByWireId(sourceState, 0L, sourceVer, targetVer);
+			if (target == null) return sourceState;
+			int mapped = targetBlockWireValue(target, targetVer);
+			return mapped >= 0 ? mapped : sourceState;
+		}
+		// 1.8 block states are packed (blockId << 4) | metadata.
+		int sourceId = (sourceState >> 4) & 0xFFF;
+		int sourceMeta = sourceState & 0xF;
+		Block target = remapBlockByWireId(sourceId, sourceMeta, sourceVer, targetVer);
+		if (target == null) return sourceState;
+		int mapped = targetBlockWireValue(target, targetVer);
+		return mapped >= 0 ? mapped : sourceState;
+	}
+
+	/**
+	 * Replaces the repeated blockState list of a blocksUpdate packet with directly remapped state
+	 * values. Returns true when content data handled this packet (callers then skip legacy fallback
+	 * remapping so mappings are never compounded).
+	 */
+	private boolean remapBlockStatesInFields(Map<String, List<Object>> fields, Versions sourceVer, Versions targetVer) {
+		if (!hasBlockContent(sourceVer, targetVer)) return false;
+		List<Object> states = fields.get("blockState");
+		if (states == null || states.isEmpty()) return false;
+		List<Object> mapped = new ArrayList<Object>(states.size());
+		for (Object state : states) {
+			if (state instanceof Number) {
+				mapped.add(Integer.valueOf(remapSourceBlockState(((Number) state).intValue(), sourceVer, targetVer)));
+			} else {
+				mapped.add(state);
+			}
+		}
+		fields.put("blockState", mapped);
+		return true;
 	}
 
 	private static void appendDefaultLayoutValues(List<PacketLayout.Item> items, List<Object> out,
@@ -733,9 +899,10 @@ public class Proxy {
 		copyRaw(in, out, len);
 	}
 
-	private static void writeItemForProtocol(DataOutputStream out, ByteBuffer in, int sourceProtocol,
-			int targetProtocol) throws IOException {
+	private void writeItemForProtocol(DataOutputStream out, ByteBuffer in, int sourceProtocol,
+			int targetProtocol, Versions sourceVer, Versions targetVer, boolean remapItems) throws IOException {
 		ItemStackData item = ItemStackData.read(in, sourceProtocol);
+		if (remapItems) item = remapItemStack(item, sourceVer, targetVer);
 		ByteBuffer tmp = ByteBuffer.allocate(1 << 20);
 		ItemStackData.write(tmp, item, targetProtocol);
 		out.write(tmp.array(), 0, tmp.position());
@@ -748,8 +915,8 @@ public class Proxy {
 	 * differs. All other serializer payloads are copied verbatim. Returns null if the metadata
 	 * cannot be parsed safely (caller then keeps the original bytes).
 	 */
-	private static byte[] convertModernMetadata(byte[] metadata, int sourceProtocol, int targetProtocol,
-			boolean mapContentIds, boolean living) {
+	private byte[] convertModernMetadata(byte[] metadata, int sourceProtocol, int targetProtocol,
+			boolean mapContentIds, boolean living, Versions sourceVer, Versions targetVer, boolean remapItems) {
 		try {
 			ByteBuffer in = ByteBuffer.wrap(metadata);
 			ByteArrayOutputStream bos = new ByteArrayOutputStream(metadata.length + 32);
@@ -784,7 +951,7 @@ public class Proxy {
 					if (present != 0) copyString(in, valOut);
 					break;
 				}
-				case 6: writeItemForProtocol(valOut, in, sourceProtocol, targetProtocol); break; // ITEM_STACK
+				case 6: writeItemForProtocol(valOut, in, sourceProtocol, targetProtocol, sourceVer, targetVer, remapItems); break; // ITEM_STACK
 				case 7: copyRaw(in, valOut, 1); break; // BOOLEAN
 				case 8: copyRaw(in, valOut, 12); break; // ROTATION (3 floats)
 				case 9: copyRaw(in, valOut, 8); break; // BLOCK_POS (packed long)
@@ -818,7 +985,7 @@ public class Proxy {
 					} else if (particleType == 11) {
 						copyRaw(in, valOut, 16); // dust RGBA floats
 					} else if (particleType == 27) {
-						writeItemForProtocol(valOut, in, sourceProtocol, targetProtocol); // item particle
+						writeItemForProtocol(valOut, in, sourceProtocol, targetProtocol, sourceVer, targetVer, remapItems); // item particle
 					}
 					break;
 				}
@@ -1615,15 +1782,22 @@ public class Proxy {
 		return out;
 	}
 
+	/** Optional block-state remap callback used while rewriting chunk palettes. */
+	private interface StateRemapper {
+		int remap(int state);
+	}
+
 	/**
 	 * Converts an 18w01a..1.13.2 paletted chunk data blob into the 1.14+ chunk data format:
 	 * each present section becomes [short nonAirBlockCount, paletted container bytes]
 	 * (payload/light arrays removed) and the full-chunk biome tail becomes 256 big-endian ints.
-	 * Parses the paletted container prefix only to locate the light arrays and to count non-air
-	 * blocks for the new section header; block-state ids/content are left untouched.
+	 * Parses each paletted container to locate the light arrays and count non-air blocks. When
+	 * {@code stateRemapper} is non-null (full translation with loaded block lists), palette state
+	 * ids are rewritten to the target version's block-state ids; without it they are copied
+	 * verbatim (direct mode).
 	 */
 	private static byte[] convertModernChunkTo114(byte[] data, int sectionsMask, boolean full,
-			boolean includeSkyLight, boolean intBiomes) {
+			boolean includeSkyLight, boolean intBiomes, StateRemapper stateRemapper) {
 		try {
 			ByteBuffer in = ByteBuffer.wrap(data);
 			ByteArrayOutputStream out = new ByteArrayOutputStream(data.length + 6144);
@@ -1637,7 +1811,10 @@ public class Proxy {
 					paletteSize = Utils.readVarInt(in);
 					if (paletteSize < 0 || paletteSize > 4096) return null;
 					palette = new int[paletteSize];
-					for (int k = 0; k < paletteSize; k++) palette[k] = Utils.readVarInt(in);
+					for (int k = 0; k < paletteSize; k++) {
+						int state = Utils.readVarInt(in);
+						palette[k] = stateRemapper == null ? state : stateRemapper.remap(state);
+					}
 				}
 				int longCount = Utils.readVarInt(in);
 				int expectedLongs = bits == 0 ? 0 : 64 * bits;
@@ -1646,20 +1823,45 @@ public class Proxy {
 				for (int k = 0; k < longCount; k++) storage[k] = in.getLong();
 				int end = in.position();
 				int nonAir = 0;
+				int[] states = null;
 				if (bits > 0) {
 					boolean global = bits >= 9;
 					long mask = (1L << bits) - 1L;
+					states = new int[4096];
 					for (int idx = 0; idx < 4096; idx++) {
 						int val = bitStorageGet(storage, bits, mask, idx);
 						int state = global ? val : (val < paletteSize ? palette[val] : 0);
+						if (global && stateRemapper != null) state = stateRemapper.remap(state);
+						states[idx] = state;
 						if (state != 0) nonAir++;
 					}
+				} else if (paletteSize > 0 && palette[0] != 0) {
+					nonAir = 4096;
 				}
 				out.write((nonAir >>> 8) & 0xFF);
 				out.write(nonAir & 0xFF);
-				out.write(data, start, end - start);
-				in.position(end + 2048); // block light nibble array
-				if (includeSkyLight) in.position(in.position() + 2048); // sky light nibble array
+				if (stateRemapper == null) {
+					out.write(data, start, end - start);
+				} else if (bits <= 8) {
+					out.write(bits);
+					writeVarIntBytes(out, paletteSize);
+					for (int k = 0; k < paletteSize; k++) writeVarIntBytes(out, palette[k]);
+					writeVarIntBytes(out, longCount);
+					for (int k = 0; k < longCount; k++) writeLongBE(out, storage[k]);
+				} else {
+					int maxState = 0;
+					for (int state : states) {
+						if (state > maxState) maxState = state;
+					}
+					int newBits = bits;
+					while (newBits < 31 && (1L << newBits) <= maxState) newBits++;
+					long[] packed = new long[64 * newBits];
+					for (int idx = 0; idx < 4096; idx++) bitStorageSet(packed, newBits, idx, states[idx]);
+					out.write(newBits);
+					writeVarIntBytes(out, packed.length);
+					for (int k = 0; k < packed.length; k++) writeLongBE(out, packed[k]);
+				}
+				in.position(end + 2048 + (includeSkyLight ? 2048 : 0));
 			}
 			if (full) {
 				byte[] biomes = new byte[1024];
@@ -1681,6 +1883,40 @@ public class Proxy {
 		} catch (RuntimeException e) {
 			return null;
 		}
+	}
+
+	private static void writeVarIntBytes(ByteArrayOutputStream out, int value) {
+		while ((value & ~0x7F) != 0) {
+			out.write((value & 0x7F) | 0x80);
+			value >>>= 7;
+		}
+		out.write(value);
+	}
+
+	private static void writeLongBE(ByteArrayOutputStream out, long value) {
+		for (int shift = 56; shift >= 0; shift -= 8) out.write((int) (value >>> shift) & 0xFF);
+	}
+
+	/** Sets entry {@code index} in a {@code BitStorage} packed long array (inverse of bitStorageGet). */
+	private static void bitStorageSet(long[] data, int bits, int index, int value) {
+		if (bits <= 0 || index < 0 || index >= 4096) return;
+		long mask = (1L << bits) - 1L;
+		long v = ((long) value) & mask;
+		int bitIndex = index * bits;
+		int startLong = bitIndex >> 6;
+		int endLong = ((index + 1) * bits - 1) >> 6;
+		int offset = bitIndex & 63;
+		if (startLong == endLong) {
+			long m = mask << offset;
+			data[startLong] = (data[startLong] & ~m) | ((v << offset) & m);
+			return;
+		}
+		int lowBits = 64 - offset;
+		long lowMask = (1L << lowBits) - 1L;
+		data[startLong] = (data[startLong] & ~(lowMask << offset)) | ((v << offset) & (lowMask << offset));
+		int highBits = bits - lowBits;
+		long highMask = (1L << highBits) - 1L;
+		data[endLong] = (data[endLong] & ~highMask) | ((v >>> lowBits) & highMask);
 	}
 
 	/** Reads entry {@code index} from a {@code BitStorage} packed long array (same layout as BitStorage.get). */
@@ -2670,6 +2906,11 @@ public class Proxy {
 	 */
 	protected void applySpecialConversions(ParsedPacket source, Versions sourceVer, Versions targetVer,
 			Packet targetPacket, Map<String, List<Object>> fields, Map<String, Object> overrides, String flow) {
+		// Full-translation content mapping: remap every embedded ItemStack in the source fields
+		// before any structural item-stack conversion below runs. Direct mode leaves them untouched.
+		if (!directTranslation && sourceVer != null && targetVer != null) {
+			remapItemStacksInFields(fields, sourceVer, targetVer);
+		}
 		// Modern 1.7+ "login" PLAY packet is Join Game, while the legacy "login" packet is the
 		// login response (entity id, username, seed, game mode, dimension, difficulty, world
 		// height, max players). Fill the legacy-only fields that Join Game does not carry.
@@ -2908,8 +3149,13 @@ public class Proxy {
 					: fullVal instanceof Number && ((Number) fullVal).intValue() != 0;
 			int sectionsMask = sectionsVal instanceof Number ? ((Number) sectionsVal).intValue() : 0;
 			if (rawChunk instanceof byte[]) {
+				StateRemapper stateRemapper = null;
+				ContentRemapper.BlockTable blockTable = contentRemapper.blockTable(sourceVer, targetVer);
+				if (!blockTable.sources.isEmpty() && !blockTable.targets.isEmpty()) {
+					stateRemapper = state -> remapSourceBlockState(state, sourceVer, targetVer);
+				}
 				byte[] converted = convertModernChunkTo114((byte[]) rawChunk, sectionsMask, full,
-						targetHasSkyLight, sourceVer.protocolNumber >= 393);
+						targetHasSkyLight, sourceVer.protocolNumber >= 393, stateRemapper);
 				if (converted != null) {
 					overrides.put("data", converted);
 					if (hasField(targetPacket, "dataLength")) {
@@ -2941,6 +3187,12 @@ public class Proxy {
 					if (tgtKind == 1) overrides.put("biomes", defaultRawBiomes());
 					else if (tgtKind == 2) overrides.put("biomes", defaultIntBiomes());
 				} else {
+					// Block-state conversion earlier in this method may already have replaced the
+					// chunk payload (e.g. 1.13.2 -> 1.14+ sections); strip/append the embedded biome
+					// tail on that effective payload rather than on the original source bytes.
+					byte[] effectiveData = overrides.containsKey("data") && overrides.get("data") instanceof byte[]
+							? (byte[]) overrides.get("data")
+							: (rawData instanceof byte[] ? (byte[]) rawData : null);
 					int[] biomes3d = null;
 					if (srcKind == 2) {
 						Object v = firstValue(fields, "biomes");
@@ -2959,9 +3211,9 @@ public class Proxy {
 						overrides.put("biomes", biomes3d);
 					} else if (srcFull) {
 						// Target 18w43a..1.14.4 keeps the old 256 2D biome ints inside chunk data.
-						if (rawData instanceof byte[]) {
+						if (effectiveData != null) {
 							byte[] oldTail = writeOldBiomes(sample3DToOldBiomes(biomes3d));
-							byte[] data = (byte[]) rawData;
+							byte[] data = effectiveData;
 							byte[] combined = Arrays.copyOf(data, data.length + oldTail.length);
 							System.arraycopy(oldTail, 0, combined, data.length, oldTail.length);
 							overrides.put("data", combined);
@@ -2971,10 +3223,9 @@ public class Proxy {
 					}
 					// Source 18w43a..1.14.4 carried the old tail in data; remove it when the target
 					// stores biomes in its own field.
-					if (srcKind == 0 && tgtKind != 0 && srcFull && rawData instanceof byte[]
-							&& ((byte[]) rawData).length >= 1024) {
-						byte[] data = (byte[]) rawData;
-						byte[] stripped = Arrays.copyOf(data, data.length - 1024);
+					if (srcKind == 0 && tgtKind != 0 && srcFull && effectiveData != null
+							&& effectiveData.length >= 1024) {
+						byte[] stripped = Arrays.copyOf(effectiveData, effectiveData.length - 1024);
 						overrides.put("data", stripped);
 						overrides.put("dataLength", Integer.valueOf(stripped.length));
 					}
@@ -3121,12 +3372,15 @@ public class Proxy {
 		// etc.). When the two versions use different item wire formats, DataSerializer id
 		// layouts or metadata slot layouts (19w08a inserted POSE / sleeping position slots),
 		// re-encode the metadata entries while keeping untouched serializer payloads verbatim.
+		boolean remapMetadataItems = sourceVer != null && targetVer != null && sourceVer != targetVer
+				&& !directTranslation && hasItemContent(sourceVer, targetVer);
 		if (source.packet.isModern() && targetPacket.isModern() && hasField(targetPacket, "metadata")
 				&& sourceVer != null && targetVer != null
 				&& sourceVer.protocolNumber >= 107 && targetVer.protocolNumber >= 107
 				&& (itemWireFormat(sourceVer.protocolNumber) != itemWireFormat(targetVer.protocolNumber)
 						|| (sourceVer.protocolNumber >= 352) != (targetVer.protocolNumber >= 352)
-						|| (sourceVer.protocolNumber >= 461) != (targetVer.protocolNumber >= 461))) {
+						|| (sourceVer.protocolNumber >= 461) != (targetVer.protocolNumber >= 461)
+						|| remapMetadataItems)) {
 			Object rawMeta = firstValue(fields, "metadata");
 			if (rawMeta instanceof byte[]) {
 				Object metaId = firstValue(fields, "id");
@@ -3134,7 +3388,7 @@ public class Proxy {
 						? modernEntityLiving.get(Integer.valueOf(((Number) metaId).intValue())) : null;
 				boolean living = knownLiving == null || knownLiving.booleanValue();
 				byte[] conv = convertModernMetadata((byte[]) rawMeta, sourceVer.protocolNumber,
-						targetVer.protocolNumber, !directTranslation, living);
+						targetVer.protocolNumber, !directTranslation, living, sourceVer, targetVer, remapMetadataItems);
 				if (conv != null) overrides.put("metadata", conv);
 			}
 		}
@@ -3418,9 +3672,24 @@ public class Proxy {
 				Object damageVal = firstValue(fields, "damage");
 				int amount = countVal instanceof Number ? ((Number) countVal).intValue() : 1;
 				int damage = damageVal instanceof Number ? ((Number) damageVal).intValue() : 0;
+				if (id >= 0 && !directTranslation) {
+					id = remapItemId(id, damage, sourceVer, targetVer);
+				}
 				ItemStackData stack = id < 0 ? ItemStackData.EMPTY : new ItemStackData(id, amount, damage, null);
 				if (hasField(targetPacket, "item")) overrides.put("item", stack);
 				if (hasField(targetPacket, "itemInHand")) overrides.put("itemInHand", stack);
+			}
+		}
+		// Legacy target with split itemId/count/damage fields: remap the id in place when no
+		// ItemStack object was present on the source side.
+		if (!directTranslation && !(sourceStack instanceof ItemStackData) && hasField(targetPacket, "itemId")) {
+			Object outId = overrides.containsKey("itemId") ? overrides.get("itemId") : firstValue(fields, "itemId");
+			Object outDamage = overrides.containsKey("damage") ? overrides.get("damage") : firstValue(fields, "damage");
+			if (outId instanceof Number && ((Number) outId).intValue() >= 0) {
+				int oldId = ((Number) outId).intValue();
+				int oldDamage = outDamage instanceof Number ? ((Number) outDamage).intValue() : 0;
+				int newId = remapItemId(oldId, oldDamage, sourceVer, targetVer);
+				if (newId != oldId) overrides.put("itemId", Integer.valueOf(newId));
 			}
 		}
 
@@ -3450,6 +3719,12 @@ public class Proxy {
 			}
 		}
 
+		// Full translation: map every repeated blockState directly to the target version's block
+		// state id (or packed legacy state) before any legacy/bulk representation consumes the list.
+		boolean autoBlockStateRemap = false;
+		if (targetPacket.packetType == PacketType.blocksUpdate && !directTranslation) {
+			autoBlockStateRemap = remapBlockStatesInFields(fields, sourceVer, targetVer);
+		}
 		// blocksUpdate for 1.5.x/1.7.x targets: wire form is [int chunkX, int chunkZ,
 		// short count, int updatesLength, byte[] updates] where each update entry is two
 		// shorts: [packed x/z/y position, (blockId << 4) | metadata]. Modern (1.8+) sources
@@ -3550,8 +3825,9 @@ public class Proxy {
 				}
 			}
 		}
-		// Full-translation mode: remap the (possibly just-built) legacy blockIds array.
-		if (!directTranslation && Packet.CLIENTBOUND.equals(flow) && targetVer != null
+		// Full-translation mode legacy fallback. Skip when the direct content remapper already
+		// produced the target-state list, so legacy rules never compound a second mapping on it.
+		if (!directTranslation && !autoBlockStateRemap && Packet.CLIENTBOUND.equals(flow) && targetVer != null
 				&& targetPacket.packetType == PacketType.blocksUpdate && hasField(targetPacket, "blockIds")) {
 			Object rawIds = overrides.containsKey("blockIds") ? overrides.get("blockIds") : firstValue(fields, "blockIds");
 			if (rawIds instanceof byte[]) {
@@ -3575,9 +3851,53 @@ public class Proxy {
 				overrides.put("blockId", (state >> 4) & 0xFF);
 				if (metadata == null) overrides.put("metadata", state & 0xF);
 			}
-			// Full-translation mode remaps unsupported block ids for pre-1.2.0 targets; direct mode
-			// leaves them untouched so the client sees the server's actual block.
-			if (!directTranslation && hasField(targetPacket, "blockId") && targetVer != null) {
+			// Automated content remapping (full mode) always reads the ORIGINAL source values and
+			// maps them directly to the target version's Block list. Legacy BlockRemapper is only
+			// used as a fallback when direct content remapping has no target block, so mappings
+			// are never compounded source -> intermediate -> target.
+			boolean sourceFlattened = sourceVer != null && sourceVer.protocolNumber >= 346;
+			boolean autoBlockApplied = false;
+			if (!directTranslation && sourceVer != null && targetVer != null) {
+				if (hasField(targetPacket, "blockState")) {
+					int oldState = overrides.containsKey("blockState") && overrides.get("blockState") instanceof Number
+							? ((Number) overrides.get("blockState")).intValue()
+							: (blockState instanceof Number ? ((Number) blockState).intValue() : 0);
+					int newState = oldState;
+					if (sourceFlattened && blockState instanceof Number) {
+						newState = remapSourceBlockState(((Number) blockState).intValue(), sourceVer, targetVer);
+						if (hasBlockContent(sourceVer, targetVer)) autoBlockApplied = true;
+					} else if (!sourceFlattened && blockId instanceof Number) {
+						int srcId = ((Number) blockId).intValue() & 0xFF;
+						int srcMeta = metadata instanceof Number ? ((Number) metadata).intValue() & 0xF : 0;
+						Block targetBlock = remapBlockByWireId(srcId, srcMeta, sourceVer, targetVer);
+						if (targetBlock != null) {
+							int mapped = targetBlockWireValue(targetBlock, targetVer);
+							if (mapped >= 0) newState = mapped;
+							autoBlockApplied = true;
+						}
+					}
+					if (newState != oldState) overrides.put("blockState", Integer.valueOf(newState));
+				} else if (hasField(targetPacket, "blockId") && (blockId != null || blockState != null)) {
+					Block targetBlock = null;
+					if (sourceFlattened && blockState instanceof Number) {
+						targetBlock = remapBlockByWireId(((Number) blockState).intValue(), 0L, sourceVer, targetVer);
+					} else if (!sourceFlattened && blockId instanceof Number) {
+						int srcId = ((Number) blockId).intValue() & 0xFF;
+						int srcMeta = metadata instanceof Number ? ((Number) metadata).intValue() & 0xF : 0;
+						targetBlock = remapBlockByWireId(srcId, srcMeta, sourceVer, targetVer);
+					}
+					if (targetBlock != null) {
+						overrides.put("blockId", Integer.valueOf(targetLegacyBlockId(targetBlock)));
+						if (hasField(targetPacket, "metadata")) {
+							overrides.put("metadata", Integer.valueOf(ContentRemapper.legacyMetadata(targetBlock)));
+						}
+						autoBlockApplied = true;
+					}
+				}
+			}
+			// Legacy fallback for pre-1.2.0 targets when no direct content mapping was produced.
+			if (!directTranslation && !autoBlockApplied && !sourceFlattened
+					&& hasField(targetPacket, "blockId") && targetVer != null) {
 				Object rawBlockId = overrides.containsKey("blockId") ? overrides.get("blockId") : blockId;
 				if (rawBlockId instanceof Number) {
 					int id = ((Number) rawBlockId).intValue() & 0xFF;

@@ -25,6 +25,7 @@ import io.github.SprainedSpark89.netmapp.version.base.LegacyEncryption;
 import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketCodec;
 import io.github.SprainedSpark89.netmapp.version.base.PacketHandler;
+import io.github.SprainedSpark89.netmapp.version.base.PacketInspector;
 import io.github.SprainedSpark89.netmapp.version.base.PacketListener;
 import io.github.SprainedSpark89.netmapp.version.base.PacketSession;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
@@ -266,6 +267,13 @@ public class NetMapp {
 					Thread.sleep(10);
 					continue;
 				}
+				// Send packets injected through proxy.queueToClient(...) / queueToServer(...).
+				if (clientToServer) {
+					flushQueuedPackets(proxy, serverSession, out, false, link);
+				} else {
+					PacketSession clientSession = clientSessionRef.get();
+					if (clientSession != null) flushQueuedPackets(proxy, clientSession, out, true, link);
+				}
 				int read = in.read(readBuffer);
 				if (read > 0) {
 					readBuffer.flip();
@@ -363,6 +371,10 @@ public class NetMapp {
 								parsed = src.read(stream, flow);
 							}
 							if (parsed == null) break;
+							if (listener.dumpPackets) {
+								log.info("Proxy packet (" + (clientToServer ? "C2S" : "S2C") + "):\n"
+										+ PacketInspector.dump(parsed));
+							}
 							// Legacy pre-1.3/1.5 clients got their handshake reply locally (the server's
 							// key is always "-" in offline mode); a legacy target server still expects
 							// its own handshake packet before the login packet, so synthesize it once.
@@ -616,6 +628,10 @@ public class NetMapp {
 										+ dst.version.version + " (" + dst.state + "/" + flow + ")");
 								continue;
 							}
+							if (listener.dumpPackets) {
+								log.info("Proxy translated packet (" + (clientToServer ? "C2S" : "S2C") + "):\n"
+										+ PacketInspector.dump(translated));
+							}
 							byte[] bytes;
 							try {
 								synchronized (dst) {
@@ -668,6 +684,41 @@ public class NetMapp {
 					&& PacketSession.STATUS.equals(clientSessionRef.get().state);
 			closeQuietly(in);
 			if (!keepClientForStatus) closeQuietly(out);
+		}
+	}
+
+	/**
+	 * Encodes and writes every packet queued for one side of the connection. The destination
+	 * session supplies version/state/compression; queued packets are expected to already match
+	 * that destination schema.
+	 */
+	private void flushQueuedPackets(Proxy proxy, PacketSession destination, SocketChannel out, boolean toClient,
+			LinkState link) throws IOException, InterruptedException {
+		List<ParsedPacket> queued = toClient ? proxy.drainQueuedForClient() : proxy.drainQueuedForServer();
+		for (ParsedPacket packet : queued) {
+			if (packet != null) writeQueuedPacket(packet, destination, out, toClient, link);
+		}
+	}
+
+	private void writeQueuedPacket(ParsedPacket packet, PacketSession destination, SocketChannel out,
+			boolean toClient, LinkState link) throws IOException, InterruptedException {
+		if (packet == null || packet.packet == null) return;
+		try {
+			byte[] bytes;
+			synchronized (destination) {
+				bytes = destination.encode(packet.packet, packet.values);
+			}
+			if (toClient) writeClient(out, bytes, link);
+			else writeAll(out, bytes);
+			log.info("Proxy: sent queued packet " + packet.packet.packetType + " (" + destination.version.version + ")");
+		} catch (RuntimeException e) {
+			log.log(Level.WARNING, "Proxy: could not encode queued packet " + packet.packet.packetType
+					+ " for " + destination.version.version, e);
+		}
+		if (packet.followUps != null) {
+			for (ParsedPacket followUp : packet.followUps) {
+				writeQueuedPacket(followUp, destination, out, toClient, link);
+			}
 		}
 	}
 

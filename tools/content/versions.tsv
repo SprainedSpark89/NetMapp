@@ -1,0 +1,801 @@
+# version	networkType	protocol	aliases
+c0.0.15a	classic	0	
+c0.0.16a	classic	3	
+c0.0.17a	classic	4	
+c0.0.19a	classic	5	
+c0.0.20a	classic	6	
+c0.30	classic	7	
+a1.0.5	alpha	10	
+a1.0.5_01	alpha	10	
+a1.0.6	alpha	10	
+a1.0.7	alpha	10	
+a1.0.9	alpha	10	
+a1.0.10	alpha	10	
+a1.0.12	alpha	11	
+a1.0.13	alpha	12	
+a1.0.15	alpha	13	
+a1.0.16	alpha	14	
+a1.0.17	alpha	1	
+a1.1.0	alpha	2	a1.1.1,a1.1.2,a1.1.2_01
+a1.2.0	alpha	3	a1.2.1,a1.2.1_01
+a1.2.2	alpha	4	
+a1.2.3	alpha	5	
+a1.2.3_05	alpha	6	a1.2.4,a1.2.4_01,a1.2.5,a1.2.6
+b1.0	beta	7	
+b1.1_02	beta	8	b1.1,b1.1_01
+b1.2	beta	8	b1.2_01,b1.2_02
+b1.3	beta	9	b1.3_01
+b1.4	beta	10	b1.4_01
+b1.5	beta	11	b1.5_01,b1.5_02
+b1.6-preview	beta preview	11	
+b1.7-preview	beta preview	13	
+b1.6-tb3	beta test build	12	
+b1.6	beta	13	b1.6_01,b1.6.2,b1.6.3,b1.6.4,b1.6.5,b1.6.6
+b1.7	beta	14	b1.7_01,b1.7.2,b1.7.3
+b1.8 pre1	beta prerelease	15	b1.8-pre1
+b1.8 pre2	beta prerelease	16	b1.8-pre2
+b1.9-pre1	beta prerelease	18	
+b1.9-pre2	beta prerelease	19	
+b1.9-pre3	beta prerelease	19	
+b1.9-pre4	beta prerelease	20	
+b1.9-pre5	beta prerelease	21	
+b1.9-pre6	beta prerelease	22	
+b1.8	beta	17	b1.8.1
+11w49	release snapshot	22	11w47a,11w48a,11w49a,11w50a,1.0,1.0.0,1.0.1
+12w01a	release snapshot	23	
+12w03a	release snapshot	24	
+12w04a	release snapshot	24	12w05a,12w05b
+12w06a	release snapshot	25	
+12w07a	release snapshot	27	12w07b
+12w08a	release snapshot	28	1.2,1.2.1,1.2.2,1.2.3
+12w16a	release snapshot	30	
+12w17a	release snapshot	31	
+12w18a	release snapshot	32	12w18c
+12w19a	release snapshot	32	
+12w21a	release snapshot	33	12w21b
+12w22a	release snapshot	34	
+12w23a	release snapshot	35	12w23b
+12w24a	release snapshot	36	
+12w25a	release snapshot	37	12w26a
+12w27a	release snapshot	38	
+12w30a	release snapshot	38	12w30b
+12w30c	release snapshot	39	1.3,1.3.1,1.3.2
+12w32a	release snapshot	40	
+12w34a	release snapshot	41	
+12w34b	release snapshot	42	
+12w36a	release snapshot	42	
+12w37a	release snapshot	42	
+12w38a	release snapshot	43	12w38b,12w39a
+12w39b	release snapshot	43	
+12w40a	release snapshot	44	
+12w40b	release snapshot	45	
+12w41a	release snapshot	46	12w41b,12w42a
+12w42b	release snapshot	47	1.4,1.4.1,1.4.2
+12w49a	release snapshot	50	
+12w50a	release snapshot	51	1.4.6,1.4.7
+13w01a	release snapshot	52	13w01b
+13w02a	release snapshot	53	13w02b
+13w05a	release snapshot	56	13w05b
+13w06a	release snapshot	58	13w07a
+13w09a	release snapshot	59	13w09b
+13w09c	release snapshot	60	1.5,1.5.1
+13w16a	release snapshot	62	
+13w16b	release snapshot	63	
+13w17a	release snapshot	64	
+13w18a	release snapshot	65	13w18b,13w18c
+13w19a	release snapshot	66	
+13w21a	release snapshot	67	13w21b,13w22a,13w23a
+13w23b	release snapshot	68	
+13w24a	release snapshot	69	
+13w24b	release snapshot	70	
+13w25a	release snapshot	71	13w25b,13w25c
+13w26a	release snapshot	72	1.6
+13w36a	release snapshot	75	13w36b
+13w37a	release snapshot	76	13w37b
+13w38a	release snapshot	79	13w38b,13w38c
+13w39a	release snapshot	80	
+13w39b	release snapshot	80	
+1.1	release	23	
+1.2.4	release	29	1.2.5,12w15a
+1.4.3	release	48	
+1.4.4	release	49	1.4.5
+1.5.2	release	61	
+1.6.1	release	73	
+1.6.2	release	74	
+1.6.3	release	77	
+1.6.4	release	78	
+13w41a	modern	0	
+13w41b	modern	0	
+13w42a	modern	1	13w42b
+13w43a	modern	2	
+1.7	modern	3	1.7.1
+1.7.2	modern	4	1.7.4,1.7.4-pre,1.7.5,13w47a,13w47b,13w47c,13w47d,13w47e,13w48a,13w48b,13w49a
+1.7.6	modern	5	1.7.6-pre1,1.7.6-pre2,1.7.7,1.7.8,1.7.9,1.7.10,1.7.10-pre1,1.7.10-pre2,1.7.10-pre3,1.7.10-pre4
+14w02a	modern	5	14w02b,14w02c
+14w03a	modern	6	14w03b
+14w04a	modern	7	
+14w04b	modern	8	
+14w05a	modern	9	14w05b
+14w06a	modern	10	14w06b
+14w07a	modern	11	
+14w08a	modern	12	
+14w10a	modern	13	14w10b,14w10c
+14w11a	modern	14	14w11b
+14w17a	modern	15	
+14w18a	modern	16	14w18b
+14w19a	modern	17	
+14w20a	modern	18	14w20b
+14w21a	modern	19	
+14w21b	modern	20	
+14w25a	modern	21	
+14w25b	modern	22	
+14w26a	modern	23	
+14w26b	modern	24	
+14w26c	modern	25	
+14w27a	modern	26	14w27b
+14w28a	modern	27	
+14w28b	modern	28	
+14w29a	modern	29	14w29b
+14w30a	modern	30	14w30b
+14w30c	modern	31	
+14w31a	modern	32	
+14w32a	modern	33	
+14w32b	modern	34	
+14w32c	modern	35	
+14w32d	modern	36	
+14w33a	modern	37	
+14w33b	modern	38	
+14w33c	modern	39	
+14w34a	modern	40	
+14w34b	modern	41	
+14w34c	modern	42	
+14w34d	modern	43	
+1.8-pre1	modern	44	
+1.8-pre2	modern	45	
+1.8-pre3	modern	46	
+1.8	modern	47	1.8.1,1.8.1-pre1,1.8.1-pre2,1.8.1-pre3,1.8.1-pre4,1.8.1-pre5,1.8.2,1.8.2-pre1,1.8.2-pre2,1.8.2-pre3,1.8.2-pre4,1.8.2-pre5,1.8.2-pre6,1.8.2-pre7,1.8.3,1.8.4,1.8.5,1.8.6,1.8.7,1.8.8,1.8.9
+15w14a	modern	48	
+15w31a	modern	49	
+15w31b	modern	50	
+15w31c	modern	51	
+15w32a	modern	52	
+15w32b	modern	53	
+15w32c	modern	54	
+15w33a	modern	55	
+15w33b	modern	56	
+15w33c	modern	57	
+15w34a	modern	58	
+15w34b	modern	59	
+15w34c	modern	60	
+15w34d	modern	61	
+15w35a	modern	62	
+15w35b	modern	63	
+15w35c	modern	64	
+15w35d	modern	65	
+15w35e	modern	66	
+15w36a	modern	67	
+15w36b	modern	68	
+15w36c	modern	69	
+15w36d	modern	70	
+15w37a	modern	71	
+15w38a	modern	72	
+15w38b	modern	73	
+15w39a	modern	74	15w39b,15w39c
+15w40a	modern	75	
+15w40b	modern	76	
+15w41a	modern	77	
+15w41b	modern	78	
+15w42a	modern	79	
+15w43a	modern	80	
+15w43b	modern	81	
+15w43c	modern	82	
+15w44a	modern	83	
+15w44b	modern	84	
+15w45a	modern	85	
+15w46a	modern	86	
+15w47a	modern	87	
+15w47b	modern	88	
+15w47c	modern	89	
+15w49a	modern	90	
+15w49b	modern	91	
+15w50a	modern	92	
+15w51a	modern	93	
+15w51b	modern	94	
+16w02a	modern	95	
+16w03a	modern	96	
+16w04a	modern	97	
+16w05a	modern	98	
+16w05b	modern	99	
+16w06a	modern	100	
+16w07a	modern	101	
+16w07b	modern	102	
+1.9-pre1	modern	103	
+1.9-pre2	modern	104	
+1.9-pre3	modern	105	
+1.9-pre4	modern	106	
+1.9	modern	107	1.9.1-pre1
+1.9.1	modern	108	1.9.1-pre2,1.9.1-pre3
+1.9.2	modern	109	1.9.3-pre1,1.RV-Pre1,16w14a,16w15a,16w15b
+1.9.3	modern	110	1.9.3-pre2,1.9.3-pre3,1.9.4
+16w20a	modern	201	
+16w21a	modern	202	
+16w21b	modern	203	
+1.10-pre1	modern	204	
+1.10-pre2	modern	205	
+1.10	modern	210	1.10.1,1.10.2
+16w32a	modern	301	
+16w32b	modern	302	
+16w33a	modern	303	
+16w35a	modern	304	
+16w36a	modern	305	
+16w38a	modern	306	
+16w39a	modern	307	
+16w39b	modern	308	
+16w39c	modern	309	
+16w40a	modern	310	
+16w41a	modern	311	
+16w42a	modern	312	
+16w43a	modern	313	16w44a
+1.11-pre1	modern	314	
+1.11	modern	315	
+1.11.1	modern	316	1.11.1-pre,1.11.2,16w50a
+17w06a	modern	317	
+17w13a	modern	318	
+17w13b	modern	319	
+17w14a	modern	320	
+17w15a	modern	321	
+17w16a	modern	322	
+17w16b	modern	323	
+17w17a	modern	324	
+17w17b	modern	325	
+17w18a	modern	326	
+17w18b	modern	327	
+1.12-pre1	modern	328	
+1.12-pre2	modern	329	
+1.12-pre3	modern	330	
+1.12-pre4	modern	331	
+1.12-pre5	modern	332	
+1.12-pre6	modern	333	
+1.12-pre7	modern	334	
+17w31a	modern	336	
+1.12.1-pre1	modern	337	
+1.12.1	modern	338	
+1.12.2-pre1	modern	339	1.12.2-pre2
+1.12.2	modern	340	
+17w43a	modern	341	
+17w43b	modern	342	
+17w45a	modern	343	
+17w45b	modern	344	
+17w46a	modern	345	
+17w47a	modern	346	
+17w47b	modern	347	
+17w48a	modern	348	
+17w49a	modern	349	
+17w49b	modern	350	
+17w50a	modern	351	
+18w01a	modern	352	
+18w02a	modern	353	
+18w03a	modern	354	
+18w03b	modern	355	
+18w05a	modern	356	
+18w06a	modern	357	
+18w07a	modern	358	
+18w07b	modern	359	
+18w07c	modern	360	
+18w08a	modern	361	
+18w08b	modern	362	
+18w09a	modern	363	
+18w10a	modern	364	
+18w10b	modern	365	
+18w10c	modern	366	
+18w10d	modern	367	
+18w11a	modern	368	
+18w14a	modern	369	
+18w14b	modern	370	
+18w15a	modern	371	
+18w16a	modern	372	
+18w19a	modern	373	
+18w19b	modern	374	
+18w20a	modern	375	
+18w20b	modern	376	
+18w20c	modern	377	
+18w21a	modern	378	
+18w21b	modern	379	
+18w22a	modern	380	
+18w22b	modern	381	
+18w22c	modern	382	
+1.13-pre1	modern	383	
+1.13-pre2	modern	384	
+1.13-pre3	modern	385	
+1.13-pre4	modern	386	
+1.13-pre5	modern	387	
+1.13-pre6	modern	388	
+1.13-pre7	modern	389	
+1.13-pre8	modern	390	
+1.13-pre9	modern	391	
+1.13-pre10	modern	392	
+1.13	modern	393	
+18w30a	modern	394	
+18w30b	modern	395	
+18w31a	modern	396	
+18w32a	modern	397	
+18w33a	modern	398	
+1.13.1-pre1	modern	399	
+1.13.1-pre2	modern	400	
+1.13.1	modern	401	
+1.13.2-pre1	modern	402	
+1.13.2-pre2	modern	403	
+1.13.2	modern	404	
+18w43a	modern	440	
+18w43b	modern	441	
+18w43c	modern	442	
+18w44a	modern	443	
+18w45a	modern	444	
+18w46a	modern	445	
+18w47a	modern	446	
+18w47b	modern	447	
+18w48a	modern	448	
+18w48b	modern	449	
+18w49a	modern	450	
+18w50a	modern	451	
+19w02a	modern	452	
+19w03a	modern	453	
+19w03b	modern	454	
+19w03c	modern	455	
+19w04a	modern	456	
+19w04b	modern	457	
+19w05a	modern	458	
+19w06a	modern	459	
+19w07a	modern	460	
+19w08a	modern	461	
+19w08b	modern	462	
+19w09a	modern	463	
+19w11a	modern	464	
+19w11b	modern	465	
+19w12a	modern	466	
+19w12b	modern	467	
+19w13a	modern	468	
+19w13b	modern	469	
+19w14a	modern	470	
+19w14b	modern	471	
+1.14-pre1	modern	472	
+1.14-pre2	modern	473	
+1.14-pre3	modern	474	
+1.14-pre4	modern	475	
+1.14-pre5	modern	476	
+1.14	modern	477	
+1.14.1-pre1	modern	478	
+1.14.1-pre2	modern	479	
+1.14.1	modern	480	
+1.14.2-pre1	modern	481	
+1.14.2-pre2	modern	482	
+1.14.2-pre3	modern	483	
+1.14.2-pre4	modern	484	
+1.14.2	modern	485	
+1.14.3-pre1	modern	486	
+1.14.3-pre2	modern	487	
+1.14.3-pre3	modern	488	
+1.14.3-pre4	modern	489	
+1.14.3	modern	490	
+1.14.4-pre1	modern	491	
+1.14.4-pre2	modern	492	
+1.14.4-pre3	modern	493	
+1.14.4-pre4	modern	494	
+1.14.4-pre5	modern	495	
+1.14.4-pre6	modern	496	
+1.14.4-pre7	modern	497	
+1.14.4	modern	498	
+19w36a	modern	552	
+19w37a	modern	553	
+19w38a	modern	554	
+19w38b	modern	555	
+19w39a	modern	556	
+19w40a	modern	557	
+19w41a	modern	558	
+19w42a	modern	559	
+19w44a	modern	560	
+19w45a	modern	561	
+19w45b	modern	562	
+19w46a	modern	563	
+19w46b	modern	564	
+1.15-pre1	modern	565	
+1.15-pre2	modern	566	
+1.15-pre3	modern	567	
+1.15-pre4	modern	569	
+1.15-pre5	modern	570	
+1.15-pre6	modern	571	
+1.15-pre7	modern	572	
+1.15	modern	573	
+1.15.1-pre1	modern	574	
+1.15.1	modern	575	
+1.15.2-pre1	modern	576	
+1.15.2-pre2	modern	577	
+1.15.2	modern	578	
+20w06a	modern	701	
+20w07a	modern	702	
+20w08a	modern	703	
+20w09a	modern	704	
+20w10a	modern	705	
+20w11a	modern	706	
+20w12a	modern	707	
+20w13a	modern	708	
+20w13b	modern	709	20w14infinite
+20w14a	modern	710	
+20w15a	modern	711	
+20w16a	modern	712	
+20w17a	modern	713	
+20w18a	modern	714	
+20w19a	modern	715	
+20w20a	modern	716	
+20w20b	modern	717	
+20w21a	modern	718	
+20w22a	modern	719	
+1.16-pre1	modern	721	
+1.16-pre2	modern	722	
+1.16-pre3	modern	725	
+1.16-pre4	modern	727	
+1.16-pre5	modern	729	
+1.16-pre6	modern	730	
+1.16-pre7	modern	732	
+1.16-pre8	modern	733	
+1.16-rc1	modern	734	
+1.16	modern	735	
+1.16.1	modern	736	
+20w27a	modern	738	
+20w28a	modern	740	
+20w29a	modern	741	
+20w30a	modern	743	
+1.16.2-pre1	modern	744	
+1.16.2-pre2	modern	746	
+1.16.2-pre3	modern	748	
+1.16.2-rc1	modern	749	
+1.16.2-rc2	modern	750	
+1.16.2	modern	751	
+1.16.3-rc1	modern	752	
+1.16.3	modern	753	
+1.16.4	modern	754	1.16.5
+1.17	modern	755	
+1.17.1	modern	756	
+1.18	modern	757	1.18.1
+1.18.2	modern	758	
+1.19	modern	759	
+1.19.1	modern	760	1.19.2
+1.19.3	modern	761	
+1.19.4	modern	762	
+1.20	modern	763	1.20.1
+1.20.2	modern	764	
+1.20.3	modern	765	1.20.4
+1.20.5	modern	766	1.20.6
+1.21	modern	767	1.21.1
+1.21.2	modern	768	1.21.3
+1.21.4	modern	769	
+1.21.5	modern	770	
+1.21.6	modern	771	
+1.21.7	modern	772	1.21.8
+1.21.9	modern	773	1.21.10
+1.21.11	modern	774	
+26.1	modern	775	26.1.1,26.1.2
+26.2	modern	776	
+26.3	modern	777	
+26.4	modern	778	
+26.4.1	modern	779	
+1.16.4-pre1	modern	1073741825	
+1.16.4-pre2	modern	1073741826	
+1.16.4-rc1	modern	1073741827	
+20w45a	modern	1073741829	
+20w46a	modern	1073741830	
+20w48a	modern	1073741831	
+20w49a	modern	1073741832	
+20w51a	modern	1073741833	
+1.16.5-rc1	modern	1073741834	
+21w03a	modern	1073741835	
+21w05a	modern	1073741836	
+21w05b	modern	1073741837	
+21w06a	modern	1073741838	
+21w07a	modern	1073741839	
+21w08a	modern	1073741840	
+21w08b	modern	1073741841	
+21w10a	modern	1073741842	
+21w11a	modern	1073741843	
+21w13a	modern	1073741844	
+21w14a	modern	1073741845	
+21w15a	modern	1073741846	
+21w16a	modern	1073741847	
+21w17a	modern	1073741849	
+21w18a	modern	1073741850	
+21w19a	modern	1073741851	
+21w20a	modern	1073741852	
+1.17-pre1	modern	1073741853	
+1.17-pre2	modern	1073741854	
+1.17-pre3	modern	1073741855	
+1.17-pre4	modern	1073741856	
+1.17-pre5	modern	1073741857	
+1.17-rc1	modern	1073741858	
+1.17-rc2	modern	1073741859	
+1.17.1-pre1	modern	1073741860	
+1.17.1-pre2	modern	1073741861	
+1.17.1-pre3	modern	1073741862	
+1.17.1-rc1	modern	1073741863	
+1.17.1-rc2	modern	1073741864	
+21w37a	modern	1073741865	
+21w38a	modern	1073741866	
+21w39a	modern	1073741867	
+21w40a	modern	1073741868	
+21w41a	modern	1073741869	
+21w42a	modern	1073741870	
+21w43a	modern	1073741871	
+21w44a	modern	1073741872	
+1.18-pre1	modern	1073741873	
+1.18-pre2	modern	1073741874	
+1.18-pre3	modern	1073741875	
+1.18-pre4	modern	1073741876	
+1.18-pre5	modern	1073741877	
+1.18-pre6	modern	1073741878	
+1.18-pre7	modern	1073741879	
+1.18-pre8	modern	1073741880	
+1.18-rc1	modern	1073741881	
+1.18-rc2	modern	1073741882	
+1.18-rc3	modern	1073741883	
+1.18-rc4	modern	1073741884	
+1.18.1-pre1	modern	1073741885	
+1.18.1-rc1	modern	1073741886	
+1.18.1-rc2	modern	1073741887	
+1.18.1-rc3	modern	1073741888	
+22w03a	modern	1073741889	
+22w05a	modern	1073741890	
+22w06a	modern	1073741891	
+22w07a	modern	1073741892	
+1.18.2-pre1	modern	1073741894	
+1.18.2-pre2	modern	1073741895	
+1.18.2-pre3	modern	1073741896	
+1.18.2-rc1	modern	1073741897	
+22w11a	modern	1073741898	
+22w12a	modern	1073741899	
+22w13a	modern	1073741900	
+22w13oneblockatatime	modern	1073741901	
+22w14a	modern	1073741902	
+22w15a	modern	1073741903	
+22w16a	modern	1073741904	
+22w16b	modern	1073741905	
+22w17a	modern	1073741906	
+22w18a	modern	1073741907	
+22w19a	modern	1073741908	
+1.19-pre1	modern	1073741909	
+1.19-pre2	modern	1073741910	
+1.19-pre3	modern	1073741911	
+1.19-pre4	modern	1073741912	
+1.19-pre5	modern	1073741913	
+1.19-rc1	modern	1073741914	
+1.19-rc2	modern	1073741915	
+22w24a	modern	1073741916	
+1.19.1-pre1	modern	1073741917	
+1.19.1-rc1	modern	1073741918	
+1.19.1-pre2	modern	1073741919	
+1.19.1-pre3	modern	1073741920	
+1.19.1-pre4	modern	1073741921	
+1.19.1-pre5	modern	1073741922	
+1.19.1-pre6	modern	1073741923	
+1.19.1-rc2	modern	1073741924	
+1.19.1-rc3	modern	1073741925	
+1.19.2-rc1	modern	1073741926	
+1.19.2-rc2	modern	1073741927	
+22w42a	modern	1073741928	
+22w43a	modern	1073741929	
+22w44a	modern	1073741930	
+22w45a	modern	1073741931	
+22w46a	modern	1073741932	
+1.19.3-pre1	modern	1073741933	
+1.19.3-pre2	modern	1073741934	
+1.19.3-pre3	modern	1073741935	
+1.19.3-rc1	modern	1073741936	
+1.19.3-rc2	modern	1073741937	
+1.19.3-rc3	modern	1073741938	
+23w03a	modern	1073741939	
+23w33a	modern	1073741970	
+23w35a	modern	1073741971	
+1.20.2-pre1	modern	1073741972	
+1.20.2-pre2	modern	1073741973	
+1.20.2-pre3	modern	1073741974	
+1.20.2-pre4	modern	1073741975	
+1.20.2-rc1	modern	1073741976	
+1.20.2-rc2	modern	1073741977	
+23w40a	modern	1073741978	
+23w41a	modern	1073741980	
+23w42a	modern	1073741981	
+23w43a	modern	1073741983	
+23w43b	modern	1073741984	
+23w44a	modern	1073741985	
+23w45a	modern	1073741986	
+23w46a	modern	1073741987	
+1.20.3-pre1	modern	1073741988	
+1.20.3-pre2	modern	1073741989	
+1.20.3-pre3	modern	1073741990	
+1.20.3-pre4	modern	1073741991	
+1.20.3-rc1	modern	1073741992	
+1.20.4-rc1	modern	1073741993	
+23w51b	modern	1073741994	
+24w03a	modern	1073741995	
+24w03b	modern	1073741996	
+24w04a	modern	1073741997	
+24w05a	modern	1073741997	
+24w05b	modern	1073741999	
+24w06a	modern	1073742000	
+24w07a	modern	1073742001	
+24w09a	modern	1073742002	
+24w10a	modern	1073742003	
+24w11a	modern	1073742004	
+24w12a	modern	1073742005	
+24w13a	modern	1073742006	
+24w14potato	modern	1073742007	
+24w14a	modern	1073742008	
+1.20.5-pre1	modern	1073742009	
+1.20.5-pre2	modern	1073742010	
+1.20.5-pre3	modern	1073742011	
+1.20.5-pre4	modern	1073742012	
+1.20.5-rc1	modern	1073742013	
+1.20.5-rc2	modern	1073742014	
+1.20.5-rc3	modern	1073742015	
+1.20.6-rc1	modern	1073742016	
+24w18a	modern	1073742017	
+24w19a	modern	1073742018	
+24w19b	modern	1073742019	
+24w20a	modern	1073742020	
+24w21a	modern	1073742021	
+24w21b	modern	1073742022	
+1.21-pre1	modern	1073742023	
+1.21-pre2	modern	1073742024	
+1.21-pre3	modern	1073742025	
+1.21-pre4	modern	1073742026	
+1.21-rc1	modern	1073742027	
+1.21.1-rc1	modern	1073742028	
+24w33a	modern	1073742029	
+24w34a	modern	1073742030	
+24w35a	modern	1073742031	
+24w36a	modern	1073742032	
+24w37a	modern	1073742033	
+24w38a	modern	1073742034	
+24w39a	modern	1073742035	
+24w40a	modern	1073742036	
+1.21.2-pre1	modern	1073742037	
+1.21.2-pre2	modern	1073742038	
+1.21.2-pre3	modern	1073742039	
+1.21.2-pre4	modern	1073742040	
+1.21.2-pre5	modern	1073742041	
+1.21.2-rc1	modern	1073742042	
+1.21.2-rc2	modern	1073742043	
+24w44a	modern	1073742044	
+24w45a	modern	1073742045	
+24w46a	modern	1073742046	
+1.21.4-pre1	modern	1073742047	
+1.21.4-pre2	modern	1073742048	
+1.21.4-pre3	modern	1073742049	
+1.21.4-rc1	modern	1073742050	
+1.21.4-rc2	modern	1073742051	
+1.21.4-rc3	modern	1073742052	
+25w02a	modern	1073742053	
+25w03a	modern	1073742054	
+25w04a	modern	1073742055	
+25w05a	modern	1073742056	
+25w06a	modern	1073742057	
+25w07a	modern	1073742058	
+25w08a	modern	1073742059	
+25w09a	modern	1073742060	
+25w09b	modern	1073742061	
+25w10a	modern	1073742062	
+1.21.5-pre1	modern	1073742063	
+1.21.5-pre2	modern	1073742064	
+1.21.5-pre3	modern	1073742065	
+1.21.5-rc1	modern	1073742066	
+1.21.5-rc2	modern	1073742067	
+25w14craftmine	modern	1073742068	
+25w15a	modern	1073742069	
+25w16a	modern	1073742070	
+25w17a	modern	1073742071	
+25w18a	modern	1073742072	
+25w19a	modern	1073742073	
+25w20a	modern	1073742074	
+25w21a	modern	1073742075	
+1.21.6-pre1	modern	1073742076	
+1.21.6-pre2	modern	1073742077	
+1.21.6-pre3	modern	1073742078	
+1.21.6-pre4	modern	1073742079	
+1.21.6-rc1	modern	1073742080	
+1.21.7-rc1	modern	1073742081	
+1.21.7-rc2	modern	1073742082	
+1.21.8-rc1	modern	1073742083	
+25w31a	modern	1073742084	
+25w32a	modern	1073742085	
+25w33a	modern	1073742086	
+25w34a	modern	1073742087	
+25w34b	modern	1073742088	
+25w35a	modern	1073742089	
+25w36a	modern	1073742090	
+25w36b	modern	1073742091	
+25w37a	modern	1073742092	
+1.21.9-pre1	modern	1073742093	
+1.21.9-pre2	modern	1073742094	
+1.21.9-pre3	modern	1073742095	
+1.21.9-pre4	modern	1073742096	
+1.21.9-rc1	modern	1073742097	25w41a
+1.21.10-rc1	modern	1073742098	25w42a
+25w43a	modern	1073742099	
+25w44a	modern	1073742100	
+25w45a	modern	1073742101	
+25w46a	modern	1073742102	
+1.21.11-pre1	modern	1073742103	
+1.21.11-pre2	modern	1073742104	
+1.21.11-pre3	modern	1073742105	
+1.21.11-pre4	modern	1073742106	
+1.21.11-pre5	modern	1073742107	
+1.21.11-rc1	modern	1073742108	
+1.21.11-rc2	modern	1073742109	
+1.21.11-rc3	modern	1073742110	
+26.1-snapshot-1	modern	1073742111	
+26.1-snapshot-2	modern	1073742112	
+26.1-snapshot-3	modern	1073742113	
+26.1-snapshot-4	modern	1073742114	
+26.1-snapshot-5	modern	1073742115	
+26.1-snapshot-6	modern	1073742116	
+26.1-snapshot-7	modern	1073742117	
+26.1-snapshot-8	modern	1073742118	
+26.1-snapshot-9	modern	1073742119	
+26.1-snapshot-10	modern	1073742120	
+26.1-snapshot-11	modern	1073742121	
+26.1-pre-1	modern	1073742122	
+26.1-pre-2	modern	1073742123	
+26.1-pre-3	modern	1073742124	
+26.1-rc-1	modern	1073742125	
+26.1-rc-2	modern	1073742126	
+26.1-rc-3	modern	1073742127	
+26.1.1-rc-1	modern	1073742128	
+26w14a	modern	1073742129	
+26.2-snapshot-1	modern	1073742130	
+26.1.2-rc-1	modern	1073742131	
+26.2-snapshot-2	modern	1073742132	
+26.2-snapshot-3	modern	1073742133	
+26.2-snapshot-4	modern	1073742134	
+26.2-snapshot-5	modern	1073742135	
+26.2-snapshot-6	modern	1073742136	
+26.2-snapshot-7	modern	1073742137	
+26.2-snapshot-8	modern	1073742138	
+26.2-pre-1	modern	1073742139	
+26.2-pre-2	modern	1073742140	
+26.2-pre-3	modern	1073742141	
+26.2-pre-4	modern	1073742142	
+26.2-pre-5	modern	1073742143	
+26.2-pre-6	modern	1073742144	
+26.2-rc-1	modern	1073742145	
+26.2-rc-2	modern	1073742146	
+26.3-snapshot-1	modern	1073742147	
+26.3-snapshot-2	modern	1073742148	
+26.3-snapshot-3	modern	1073742149	
+26.3-snapshot-4	modern	1073742150	
+26.3-snapshot-5	modern	1073742151	
+26.3-snapshot-6	modern	1073742152	
+26.3-snapshot-7	modern	1073742153	
+26.3-snapshot-8	modern	1073742154	
+26.3-snapshot-9	modern	1073742155	
+26.3-snapshot-10	modern	1073742156	
+26.3-pre-1	modern	1073742157	
+26.3-pre-2	modern	1073742158	
+26.3-pre-3	modern	1073742159	
+26.3-rc-1	modern	1073742160	
+26.3-rc-2	modern	1073742161	
+26.3-rc-3	modern	1073742162	
+26.4-snapshot-1	modern	1073742163	
+26.4-snapshot-2	modern	1073742164	
+26.4-snapshot-3	modern	1073742165	
+26.4-snapshot-4	modern	1073742166	
+26.4-snapshot-5	modern	1073742167	
+26.4-snapshot-6	modern	1073742168	
+26.4-snapshot-7	modern	1073742169	
+26.4-snapshot-10	modern	1073742172	
+26.4-pre-1	modern	1073742173	
+26.4-pre-2	modern	1073742174	
+26.4-pre-3	modern	1073742175	
+26.4-rc-1	modern	1073742176	
+26.4-rc-2	modern	1073742177	
+26.4.1-rc-1	modern	1073742178	
+26.4.1-rc-2	modern	1073742179	
+26.4.1-rc-3	modern	1073742180	
+26.4.1-rc-4	modern	1073742181	

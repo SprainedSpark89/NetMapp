@@ -13,8 +13,12 @@ public class Versions {
 	public String networkType;
 	public int protocolNumber;
 	public static Versions instance;
-	public List<IDable> blocks = new ArrayList<IDable>();
-	public List<IDable> items = new ArrayList<IDable>();
+	/** Block types known to this version; populated lazily from {@link ContentRegistry} resources. */
+	public List<Block> blocks = new ArrayList<Block>();
+	/** Item types known to this version; populated lazily from {@link ContentRegistry} resources. */
+	public List<Item> items = new ArrayList<Item>();
+	/** Set once {@link ContentRegistry#load(Versions)} has attempted to populate this version. */
+	public boolean contentLoaded;
 	/**
 	 * Other Minecraft version labels that share this exact packet table, e.g. r1_7_6 lists
 	 * 1.7.7, 1.7.8, 1.7.9, 1.7.10. Versions are labelled with the lowest version of each
@@ -178,6 +182,34 @@ public class Versions {
 	public List<Packet> getPackets(PacketType type) {
 		List<Packet> list = type == null ? null : byType.get(type);
 		return list == null ? Collections.<Packet>emptyList() : Collections.unmodifiableList(list);
+	}
+
+	/** Finds a block by its namespaced or bare name, loading this version's content data if needed. */
+	public Block getBlockByName(String name) {
+		ContentRegistry.load(this);
+		String wanted = ContentRegistry.normalizeName(name);
+		if (wanted.isEmpty()) return null;
+		for (Block block : blocks) {
+			if (wanted.equals(ContentRegistry.normalizeName(block.blockName))
+					|| wanted.equals(ContentRegistry.normalizeName(block.blockIdString))) {
+				return block;
+			}
+		}
+		return null;
+	}
+
+	/** Finds an item by its namespaced or bare name, loading this version's content data if needed. */
+	public Item getItemByName(String name) {
+		ContentRegistry.load(this);
+		String wanted = ContentRegistry.normalizeName(name);
+		if (wanted.isEmpty()) return null;
+		for (Item item : items) {
+			if (wanted.equals(ContentRegistry.normalizeName(item.itemName))
+					|| wanted.equals(ContentRegistry.normalizeName(item.itemIdString))) {
+				return item;
+			}
+		}
+		return null;
 	}
 
 	/** The packet registered under this type when a version has only one; otherwise the first one. */
