@@ -788,6 +788,20 @@ public class Proxy {
 			}
 			out.add(jp);
 		}
+		if (target262) {
+			// Vanilla sends the clientbound GameEvent LEVEL_CHUNKS_LOAD_START (13) right after
+			// Join Game; the 26.x client's Loading terrain screen waits for this event before
+			// transitioning out of its pre-chunk-load state (and never closes without it).
+			Packet gameEvent = targetVer.getPacket(PacketType.gameEvent, PacketSession.PLAY, Packet.CLIENTBOUND);
+			if (gameEvent != null && gameEvent.args.size() >= 2) {
+				ParsedPacket gp = new ParsedPacket();
+				gp.packet = gameEvent;
+				gp.values.add(Byte.valueOf((byte) 13));
+				gp.values.add(Float.valueOf(0.0F));
+				gp.textDescriptor = "levelChunksLoadStart";
+				out.add(gp);
+			}
+		}
 		return out;
 	}
 
