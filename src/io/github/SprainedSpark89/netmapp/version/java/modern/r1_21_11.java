@@ -21,7 +21,7 @@ public class r1_21_11 extends r1_21_9 {
 		this.protocolNumber = 774;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 20, "TODO containerId, TODO stateId, short slot").needsReview("NOTE(unmapped stream call w()); NOTE(unmapped stream call l()); NOTE(helper decode() consumes stream data); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 20, "VarInt containerId, VarInt stateId, short slot, ItemStack itemStack");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 50, "TODO containerId, TODO villagerLevel, TODO villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(unmapped stream call w()); NOTE(helper decode() consumes stream data); NOTE(unmapped stream call l()); unresolved field in args");
 	}
 }

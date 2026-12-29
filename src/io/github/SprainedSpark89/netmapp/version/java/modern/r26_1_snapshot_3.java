@@ -25,7 +25,7 @@ public class r26_1_snapshot_3 extends r26_1_snapshot_2 {
 		reg("PLAY", "SERVERBOUND", PacketType.queryBlockEntityNbt, 2, "VarInt transactionId, long pos");
 		reg("PLAY", "SERVERBOUND", PacketType.selectBundleItem, 3, "VarInt, VarInt");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC42092314, 4, "TODO difficulty").needsReview("NOTE(unmapped codec Difficulty.STREAM_CODEC); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.changeGameMode, 5, "TODO mode").needsReview("NOTE(unmapped codec GameType.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.changeGameMode, 5, "byte mode");
 		reg("PLAY", "SERVERBOUND", PacketType.chatAck, 6, "VarInt");
 		reg("PLAY", "SERVERBOUND", PacketType.chatCommand, 7, "String");
 		reg("PLAY", "SERVERBOUND", PacketType.chatCommandSigned, 8, "String, long, long");
@@ -38,9 +38,9 @@ public class r26_1_snapshot_3 extends r26_1_snapshot_2 {
 		reg("PLAY", "SERVERBOUND", PacketType.commandSuggestions, 15, "VarInt id, String command");
 		reg("PLAY", "SERVERBOUND", PacketType.configurationAcknowledged, 16, "");
 		reg("PLAY", "SERVERBOUND", PacketType.menuClickButton, 17, "VarInt containerId, VarInt buttonId");
-		reg("PLAY", "SERVERBOUND", PacketType.inventoryMenuClickSlot, 18, "VarInt containerId, VarInt stateId, short slotNum, byte buttonNum, TODO containerInput, TODO changedSlots, TODO carriedItem").needsReview("NOTE(unmapped codec ContainerInput.STREAM_CODEC); NOTE(unmapped codec SLOTS_STREAM_CODEC); NOTE(unmapped codec HashedStack.STREAM_CODEC); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.closeInventoryMenu, 19, "TODO containerId").needsReview("NOTE(unmapped stream call readContainerId()); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.containerSlotStateChanged, 20, "VarInt, TODO, byte").needsReview("NOTE(unmapped stream call readContainerId()); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.inventoryMenuClickSlot, 18, "VarInt containerId, VarInt stateId, short slotNum, byte buttonNum");
+		reg("PLAY", "SERVERBOUND", PacketType.closeInventoryMenu, 19, "VarInt containerId");
+		reg("PLAY", "SERVERBOUND", PacketType.containerSlotStateChanged, 20, "VarInt slotId, VarInt containerId, byte newState");
 		reg("PLAY", "SERVERBOUND", PacketType.cookieResponse, 21, "String, TODO").needsReview("NOTE(unmapped stream call readNullable()); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.customPayload, 22, "String identifier, Bytes data");
 		reg("PLAY", "SERVERBOUND", PacketType.debugSampleSubscription, 23, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
@@ -59,7 +59,7 @@ public class r26_1_snapshot_3 extends r26_1_snapshot_2 {
 		reg("PLAY", "SERVERBOUND", PacketType.pickItemFromBlock, 36, "long pos, byte includeData");
 		reg("PLAY", "SERVERBOUND", PacketType.pickItemFromEntity, 37, "VarInt id, byte includeData");
 		reg("PLAY", "SERVERBOUND", PacketType.ping, 38, "long time");
-		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 39, "VarInt containerId, TODO recipe, byte useMaxItems").needsReview("NOTE(unmapped codec RecipeDisplayId.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 39, "VarInt containerId, VarInt recipe, byte useMaxItems");
 		reg("PLAY", "SERVERBOUND", PacketType.playerAbilities, 40, "byte bitfield");
 		reg("PLAY", "SERVERBOUND", PacketType.playerHandAction, 41, "VarInt action, long pos, byte, VarInt sequence");
 		reg("PLAY", "SERVERBOUND", PacketType.playerMovementAction, 42, "VarInt id, VarInt action, VarInt data");
@@ -67,7 +67,7 @@ public class r26_1_snapshot_3 extends r26_1_snapshot_2 {
 		reg("PLAY", "SERVERBOUND", PacketType.playerLoaded, 44, "");
 		reg("PLAY", "SERVERBOUND", PacketType.pong, 45, "int id");
 		reg("PLAY", "SERVERBOUND", PacketType.recipeBookChangeSettings, 46, "VarInt bookType, byte isOpen, byte isFiltering");
-		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 47, "TODO recipe").needsReview("NOTE(unmapped codec RecipeDisplayId.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 47, "VarInt recipe");
 		reg("PLAY", "SERVERBOUND", PacketType.renameItem, 48, "String name");
 		reg("PLAY", "SERVERBOUND", PacketType.resourcePack, 49, "long uuidMost, long uuidLeast, VarInt");
 		reg("PLAY", "SERVERBOUND", PacketType.seenAdvancements, 50, "VarInt action, if (action == 0) [String tab]");
@@ -76,7 +76,7 @@ public class r26_1_snapshot_3 extends r26_1_snapshot_2 {
 		reg("PLAY", "SERVERBOUND", PacketType.selectSlot, 53, "short slot");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 54, "long pos, String command, VarInt mode, byte flags");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlockMinecart, 55, "VarInt entity, String command, byte trackOutput");
-		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 56, "short slotNum, TODO itemStack").needsReview("NOTE(unmapped codec ItemStack.validatedStreamCodec(ItemStack.OPTIONAL_UNTRUSTED_STREAM_CODEC)); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 56, "short slotNum, ItemStack itemStack");
 		reg("PLAY", "SERVERBOUND", PacketType.setGameRule, 57, "TODO entries").needsReview("NOTE(unmapped codec ServerboundSetGameRulePacket.Entry.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 58, "long pos, String name, String target, String pool, String finalState, String, VarInt selectionPriority, VarInt placementPriority");
 		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 59, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte flags");

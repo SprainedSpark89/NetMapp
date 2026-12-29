@@ -24,14 +24,14 @@ public class r24w44a extends r1_21_2_rc2 {
 		reg("PLAY", "SERVERBOUND", PacketType.pickItemFromBlock, 34, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.pickItemFromEntity, 35, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.ping, 36, "long time");
-		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 37, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 37, "VarInt containerId, VarInt recipe, byte useMaxItems");
 		reg("PLAY", "SERVERBOUND", PacketType.playerAbilities, 38, "byte");
 		reg("PLAY", "SERVERBOUND", PacketType.playerHandAction, 39, "VarInt action, long pos, byte, VarInt sequence");
 		reg("PLAY", "SERVERBOUND", PacketType.playerMovementAction, 40, "VarInt id, VarInt action, VarInt data");
 		reg("PLAY", "SERVERBOUND", PacketType.playerInput, 41, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.pong, 42, "int id");
 		reg("PLAY", "SERVERBOUND", PacketType.recipeBookChangeSettings, 43, "VarInt bookType, byte isOpen, byte isFiltering");
-		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 44, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 44, "VarInt recipe");
 		reg("PLAY", "SERVERBOUND", PacketType.renameItem, 45, "String name");
 		reg("PLAY", "SERVERBOUND", PacketType.resourcePack, 46, "long uuidMost, long uuidLeast, VarInt");
 		reg("PLAY", "SERVERBOUND", PacketType.seenAdvancements, 47, "VarInt action, if (action == 0) [String tab]");
@@ -40,7 +40,7 @@ public class r24w44a extends r1_21_2_rc2 {
 		reg("PLAY", "SERVERBOUND", PacketType.selectSlot, 50, "short slot");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 51, "long pos, String command, VarInt mode, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlockMinecart, 52, "VarInt entity, String command, byte trackOutput");
-		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 53, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 53, "short slotNum, ItemStack itemStack");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 54, "long pos, String name, String target, String pool, String finalState, String, VarInt selectionPriority, VarInt placementPriority");
 		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 55, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.signUpdate, 56, "long pos, byte isFrontText, String lines0, String lines1, String lines2, String lines3");
@@ -51,7 +51,7 @@ public class r24w44a extends r1_21_2_rc2 {
 
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.particle, 42, "byte overrideLimiter, byte alwaysShow, double x, double y, double z, float xDist, float yDist, float zDist, float maxSpeed, int count").needsReview("NOTE(helper decode() consumes stream data)");
-		reg("PLAY", "CLIENTBOUND", PacketType.selectSlot, 99, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.selectSlot, 99, "VarInt slot");
 
 		// present in the parent, gone in this version
 		unreg(PacketType.pickItem, "PLAY", "SERVERBOUND");

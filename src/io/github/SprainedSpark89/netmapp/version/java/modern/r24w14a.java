@@ -42,7 +42,7 @@ public class r24w14a extends r24w14potato {
 		reg("PLAY", "SERVERBOUND", PacketType.commandSuggestions, 11, "VarInt id, String command");
 		reg("PLAY", "SERVERBOUND", PacketType.configurationAcknowledged, 12, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.menuClickButton, 13, "byte containerId, byte buttonId");
-		reg("PLAY", "SERVERBOUND", PacketType.inventoryMenuClickSlot, 14, "byte containerId, TODO stateId, short slotNum, byte buttonNum, TODO clickType").needsReview("NOTE(unmapped stream call l()); NOTE(unmapped stream call b()); NOTE(helper SLOTS_STREAM_CODEC.decode() consumes stream data); NOTE(helper decode() consumes stream data); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.inventoryMenuClickSlot, 14, "byte containerId, VarInt stateId, short slotNum, byte buttonNum");
 		reg("PLAY", "SERVERBOUND", PacketType.closeInventoryMenu, 15, "byte containerId");
 		reg("PLAY", "SERVERBOUND", PacketType.containerSlotStateChanged, 16, "VarInt, VarInt, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.cookieResponse, 17, "String, TODO").needsReview("NOTE(unmapped stream call readNullable()); unresolved field in args");
@@ -78,7 +78,7 @@ public class r24w14a extends r24w14potato {
 		reg("PLAY", "SERVERBOUND", PacketType.selectSlot, 47, "short slot");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 48, "long pos, String command, VarInt mode, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlockMinecart, 49, "VarInt entity, String command, byte trackOutput");
-		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 50, "short slotNum").needsReview("NOTE(helper decode() consumes stream data)");
+		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 50, "short slotNum, ItemStack itemStack");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 51, "long pos, String name, String target, String pool, String finalState, VarInt selectionPriority, VarInt placementPriority");
 		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 52, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.signUpdate, 53, "long pos, byte isFrontText, String lines0, String lines1, String lines2, String lines3");
@@ -106,7 +106,7 @@ public class r24w14a extends r24w14potato {
 		reg("PLAY", "CLIENTBOUND", PacketType.closeInventoryMenu, 18, "byte containerId");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 19, "byte containerId, TODO stateId").needsReview("NOTE(unmapped stream call l()); NOTE(helper decode() consumes stream data); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuData, 20, "byte containerId, short id, short value");
-		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 21, "byte containerId, TODO stateId, short slot").needsReview("NOTE(unmapped stream call l()); NOTE(helper decode() consumes stream data); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 21, "byte containerId, VarInt stateId, short slot, ItemStack itemStack");
 		reg("PLAY", "CLIENTBOUND", PacketType.cookieRequest, 22, "String");
 		reg("PLAY", "CLIENTBOUND", PacketType.itemCooldown, 23, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.customChatCompletions, 24, "VarInt varInt, VarInt varInt2, varInt2 * [String string]");

@@ -25,7 +25,7 @@ public class r24w45a extends r24w44a {
 		reg("PLAY", "SERVERBOUND", PacketType.playerLoaded, 42, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.pong, 43, "int id");
 		reg("PLAY", "SERVERBOUND", PacketType.recipeBookChangeSettings, 44, "VarInt bookType, byte isOpen, byte isFiltering");
-		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 45, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 45, "VarInt recipe");
 		reg("PLAY", "SERVERBOUND", PacketType.renameItem, 46, "String name");
 		reg("PLAY", "SERVERBOUND", PacketType.resourcePack, 47, "long uuidMost, long uuidLeast, VarInt");
 		reg("PLAY", "SERVERBOUND", PacketType.seenAdvancements, 48, "VarInt action, if (action == 0) [String tab]");
@@ -34,7 +34,7 @@ public class r24w45a extends r24w44a {
 		reg("PLAY", "SERVERBOUND", PacketType.selectSlot, 51, "short slot");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 52, "long pos, String command, VarInt mode, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlockMinecart, 53, "VarInt entity, String command, byte trackOutput");
-		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 54, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 54, "short slotNum, ItemStack itemStack");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 55, "long pos, String name, String target, String pool, String finalState, String, VarInt selectionPriority, VarInt placementPriority");
 		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 56, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.signUpdate, 57, "long pos, byte isFrontText, String lines0, String lines1, String lines2, String lines3");

@@ -23,7 +23,7 @@ public class r26_3_snapshot_7 extends r26_3_snapshot_6 {
 		// PLAY / SERVERBOUND
 		reg("PLAY", "SERVERBOUND", PacketType.punch, 46, "");
 		reg("PLAY", "SERVERBOUND", PacketType.recipeBookChangeSettings, 47, "VarInt bookType, byte isOpen, byte isFiltering");
-		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 48, "TODO recipe").needsReview("NOTE(unmapped codec RecipeDisplayId.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 48, "VarInt recipe");
 		reg("PLAY", "SERVERBOUND", PacketType.renameItem, 49, "String name");
 		reg("PLAY", "SERVERBOUND", PacketType.resourcePack, 50, "long uuidMost, long uuidLeast, VarInt");
 		reg("PLAY", "SERVERBOUND", PacketType.seenAdvancements, 51, "VarInt action, if (action == 0) [String tab]");
@@ -32,7 +32,7 @@ public class r26_3_snapshot_7 extends r26_3_snapshot_6 {
 		reg("PLAY", "SERVERBOUND", PacketType.selectSlot, 54, "short slot");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 55, "long pos, String command, VarInt mode, byte flags");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlockMinecart, 56, "VarInt entity, String command, byte trackOutput");
-		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 57, "short slotNum, TODO itemStack").needsReview("NOTE(unmapped codec ItemStack.validatedStreamCodec(ItemStack.OPTIONAL_UNTRUSTED_STREAM_CODEC)); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 57, "short slotNum, ItemStack itemStack");
 		reg("PLAY", "SERVERBOUND", PacketType.setGameRule, 58, "TODO entries").needsReview("NOTE(unmapped codec ServerboundSetGameRulePacket.Entry.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 59, "long pos, String name, String target, String pool, String finalState, String, VarInt selectionPriority, VarInt placementPriority");
 		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 60, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte flags");

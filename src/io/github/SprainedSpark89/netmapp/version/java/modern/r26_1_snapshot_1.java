@@ -41,13 +41,13 @@ public class r26_1_snapshot_1 extends r1_21_11_rc3 {
 
 		// PLAY / SERVERBOUND
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC42092314, 3, "TODO difficulty").needsReview("NOTE(unmapped codec Difficulty.STREAM_CODEC); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.changeGameMode, 4, "TODO mode").needsReview("NOTE(unmapped codec GameType.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.changeGameMode, 4, "byte mode");
 		reg("PLAY", "SERVERBOUND", PacketType.chatMessage, 8, "String string, long l, long l2, byte flag, if (flag) != 0 [byte b]");
 		reg("PLAY", "SERVERBOUND", PacketType.chatSessionUpdate, 9, "").needsReview("NOTE(helper Data.read() consumes stream data)");
 		reg("PLAY", "SERVERBOUND", PacketType.clientTickEnd, 12, "");
 		reg("PLAY", "SERVERBOUND", PacketType.configurationAcknowledged, 15, "");
 		reg("PLAY", "SERVERBOUND", PacketType.menuClickButton, 16, "VarInt containerId, VarInt buttonId");
-		reg("PLAY", "SERVERBOUND", PacketType.inventoryMenuClickSlot, 17, "VarInt containerId, VarInt stateId, short slotNum, byte buttonNum, TODO containerInput, TODO changedSlots, TODO carriedItem").needsReview("NOTE(unmapped codec ContainerInput.STREAM_CODEC); NOTE(unmapped codec SLOTS_STREAM_CODEC); NOTE(unmapped codec HashedStack.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.inventoryMenuClickSlot, 17, "VarInt containerId, VarInt stateId, short slotNum, byte buttonNum");
 		reg("PLAY", "SERVERBOUND", PacketType.editBook, 23, "VarInt slot, TODO pages, String title").needsReview("NOTE(unmapped codec ByteBufCodecs.stringUtf8(1024).apply(ByteBufCodecs.list(100))); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.playerInteractEntity, 25, "VarInt entityId, VarInt type, byte usingSecondaryAction").needsReview("NOTE(helper apply() consumes stream data)");
 		reg("PLAY", "SERVERBOUND", PacketType.playerMovePosition, 29, "double x, double y, double z, byte flags");
@@ -57,14 +57,14 @@ public class r26_1_snapshot_1 extends r1_21_11_rc3 {
 		reg("PLAY", "SERVERBOUND", PacketType.vehicleMove, 33, "double positionX, double positionY, double positionZ, float yRot, float xRot, byte onGround");
 		reg("PLAY", "SERVERBOUND", PacketType.pickItemFromBlock, 35, "long pos, byte includeData");
 		reg("PLAY", "SERVERBOUND", PacketType.pickItemFromEntity, 36, "VarInt id, byte includeData");
-		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 38, "VarInt containerId, TODO recipe, byte useMaxItems").needsReview("NOTE(unmapped codec RecipeDisplayId.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 38, "VarInt containerId, VarInt recipe, byte useMaxItems");
 		reg("PLAY", "SERVERBOUND", PacketType.playerAbilities, 39, "byte bitfield");
 		reg("PLAY", "SERVERBOUND", PacketType.playerInput, 42, "TODO input").needsReview("NOTE(unmapped codec Input.STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.playerLoaded, 43, "");
-		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 46, "TODO recipe").needsReview("NOTE(unmapped codec RecipeDisplayId.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 46, "VarInt recipe");
 		reg("PLAY", "SERVERBOUND", PacketType.beacon, 51, "TODO primary, TODO secondary").needsReview("NOTE(unmapped codec MobEffect.STREAM_CODEC.apply(ByteBufCodecs::optional)); NOTE(unmapped codec MobEffect.STREAM_CODEC.apply(ByteBufCodecs::optional)); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 53, "long pos, String command, VarInt mode, byte flags");
-		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 55, "short slotNum, TODO itemStack").needsReview("NOTE(unmapped codec ItemStack.validatedStreamCodec(ItemStack.OPTIONAL_UNTRUSTED_STREAM_CODEC)); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 55, "short slotNum, ItemStack itemStack");
 		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 57, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte flags");
 		reg("PLAY", "SERVERBOUND", PacketType.setTestBlock, 58, "long position, TODO mode, String message").needsReview("NOTE(unmapped codec TestBlockMode.STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.testInstanceBlockAction, 62, "long pos, TODO action, TODO data").needsReview("NOTE(unmapped codec ServerboundTestInstanceBlockActionPacket.Action.STREAM_CODEC); NOTE(unmapped codec Data.STREAM_CODEC); unresolved field in args");
@@ -80,7 +80,7 @@ public class r26_1_snapshot_1 extends r1_21_11_rc3 {
 		reg("PLAY", "CLIENTBOUND", PacketType.chunkBatchStart, 12, "");
 		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 15, "VarInt id, VarInt start, VarInt length, TODO suggestions").needsReview("NOTE(unmapped codec ClientboundCommandSuggestionsPacket.Entry.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 18, "VarInt containerId, VarInt stateId, TODO items, ItemStack carriedItem").needsReview("NOTE(unmapped codec ItemStack.OPTIONAL_LIST_STREAM_CODEC); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 20, "TODO containerId, VarInt stateId, short slot, ItemStack itemStack").needsReview("NOTE(unmapped stream call readContainerId()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 20, "VarInt containerId, VarInt stateId, short slot, ItemStack itemStack");
 		reg("PLAY", "CLIENTBOUND", PacketType.itemCooldown, 22, "String cooldownGroup, VarInt duration");
 		reg("PLAY", "CLIENTBOUND", PacketType.damageEvent, 25, "VarInt, TODO").needsReview("NOTE(helper decode() consumes stream data); NOTE(unmapped stream call readOptional()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.debugBlockValue, 26, "long blockPos, TODO update").needsReview("NOTE(unmapped codec Update.STREAM_CODEC); unresolved field in args");

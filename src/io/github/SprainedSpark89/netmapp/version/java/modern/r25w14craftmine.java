@@ -26,9 +26,9 @@ public class r25w14craftmine extends r1_21_5_rc2 {
 		reg("PLAY", "SERVERBOUND", PacketType.commandSuggestions, 14, "VarInt id, String command");
 		reg("PLAY", "SERVERBOUND", PacketType.configurationAcknowledged, 15, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.menuClickButton, 16, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.inventoryMenuClickSlot, 17, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.closeInventoryMenu, 18, "TODO containerId").needsReview("NOTE(unmapped stream call readContainerId()); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.containerSlotStateChanged, 19, "VarInt, TODO, byte").needsReview("NOTE(unmapped stream call readContainerId()); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.inventoryMenuClickSlot, 17, "VarInt containerId, VarInt stateId, short slotNum, byte buttonNum");
+		reg("PLAY", "SERVERBOUND", PacketType.closeInventoryMenu, 18, "VarInt containerId");
+		reg("PLAY", "SERVERBOUND", PacketType.containerSlotStateChanged, 19, "VarInt slotId, VarInt containerId, byte newState");
 		reg("PLAY", "SERVERBOUND", PacketType.cookieResponse, 20, "String, TODO").needsReview("NOTE(unmapped stream call readNullable()); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.customPayload, 21, "String identifier, Bytes data");
 		reg("PLAY", "SERVERBOUND", PacketType.debugSampleSubscription, 22, "VarInt");
@@ -47,7 +47,7 @@ public class r25w14craftmine extends r1_21_5_rc2 {
 		reg("PLAY", "SERVERBOUND", PacketType.pickItemFromBlock, 35, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.pickItemFromEntity, 36, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.ping, 37, "long time");
-		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 38, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 38, "VarInt containerId, VarInt recipe, byte useMaxItems");
 		reg("PLAY", "SERVERBOUND", PacketType.playerAbilities, 39, "byte");
 		reg("PLAY", "SERVERBOUND", PacketType.playerHandAction, 40, "VarInt action, long pos, byte, VarInt sequence");
 		reg("PLAY", "SERVERBOUND", PacketType.playerMovementAction, 41, "VarInt id, VarInt action, VarInt data");
@@ -57,7 +57,7 @@ public class r25w14craftmine extends r1_21_5_rc2 {
 		reg("PLAY", "SERVERBOUND", PacketType.unknownServerboundPlayerReactivateUnlockPacket, 45, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.pong, 46, "int id");
 		reg("PLAY", "SERVERBOUND", PacketType.recipeBookChangeSettings, 47, "VarInt bookType, byte isOpen, byte isFiltering");
-		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 48, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 48, "VarInt recipe");
 		reg("PLAY", "SERVERBOUND", PacketType.renameItem, 49, "String name");
 		reg("PLAY", "SERVERBOUND", PacketType.resourcePack, 50, "long uuidMost, long uuidLeast, VarInt");
 		reg("PLAY", "SERVERBOUND", PacketType.seenAdvancements, 51, "VarInt action, if (action == 0) [String tab]");
@@ -66,7 +66,7 @@ public class r25w14craftmine extends r1_21_5_rc2 {
 		reg("PLAY", "SERVERBOUND", PacketType.selectSlot, 54, "short slot");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlock, 55, "long pos, String command, VarInt mode, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.commandBlockMinecart, 56, "VarInt entity, String command, byte trackOutput");
-		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 57, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 57, "short slotNum, ItemStack itemStack");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 58, "long pos, String name, String target, String pool, String finalState, String, VarInt selectionPriority, VarInt placementPriority");
 		reg("PLAY", "SERVERBOUND", PacketType.structureBlock, 59, "long pos, VarInt updateType, VarInt mode, String name, byte, byte, byte, byte, byte, byte, VarInt mirror, VarInt rotation, String data, float, VarLong seed, byte");
 		reg("PLAY", "SERVERBOUND", PacketType.setTestBlock, 60, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
@@ -126,10 +126,10 @@ public class r25w14craftmine extends r1_21_5_rc2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.entityEquipment, 97, "TODO entity").needsReview("NOTE(unmapped stream call l()); NOTE(do-while((($$1 & -128) != 0)) -> [Byte] NOTE(helper decode() consumes stream data)); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerXp, 98, "float experienceProgress, VarInt experienceLevel, VarInt totalExperience");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerHealth, 99, "float health, VarInt food, float saturation");
-		reg("PLAY", "CLIENTBOUND", PacketType.selectSlot, 100, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.selectSlot, 100, "VarInt slot");
 		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardObjective, 101, "TODO objectiveName, byte method").needsReview("NOTE(unmapped stream call p()); NOTE(if((this.method != 0 && this.method != 2)) -> else[NBT displayName, TODO(b) renderType] NOTE(unmapped stream call b()) NOTE(helper decode() consumes stream data)); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPassengers, 102, "VarInt vehicle, int[] passengers");
-		reg("PLAY", "CLIENTBOUND", PacketType.setPlayerInventory, 103, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.setPlayerInventory, 103, "VarInt slot, ItemStack contents");
 		reg("PLAY", "CLIENTBOUND", PacketType.team, 104, "TODO name, byte method").needsReview("NOTE(unmapped stream call p()); NOTE(if((shouldHavePlayerList(this.method))) -> [TODO(a) players] NOTE(unmapped stream call a())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardScore, 105, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.setSimulationDistance, 106, "VarInt");

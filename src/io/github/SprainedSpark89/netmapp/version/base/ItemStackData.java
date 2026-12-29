@@ -27,7 +27,7 @@ import java.nio.ByteBuffer;
  *     NBT   (named tag, single 0 byte when absent) - the short damage field was removed
  * </pre>
  *
- * <p><b>Protocol &gt;= 402 (1.13.2-pre1 and newer)</b>
+ * <p><b>Protocol 402..765 (1.13.2-pre1 .. 1.20.4)</b>
  * <pre>
  *   boolean present     (one byte, 0 = empty stack)
  *   if present:
@@ -36,8 +36,23 @@ import java.nio.ByteBuffer;
  *     NBT   (named tag, single 0 byte when absent)
  * </pre>
  *
+ * <p><b>Protocol &gt;= 766 (1.20.5, snapshot 24w09a and newer)</b>
+ * <pre>
+ *   VarInt count        (0 = empty stack)
+ *   if count &gt; 0:
+ *     VarInt itemId
+ *     DataComponentPatch (VarInt addedComponents, VarInt removedComponents,
+ *                         addedEntries..., removedEntryComponentId...)
+ * </pre>
+ *
+ * Component values are not modelled by NetMapp yet. Reading records the item id and count and
+ * only consumes patch headers when present (plus removed ids when there are no added values);
+ * this is sufficient for the packet fields NetMapp generates/parses where the stack is the last
+ * field, because the frame decoder isolates each packet payload. Writing emits an empty patch.
+ *
  * The damage field only exists in the oldest form (protocol &lt; 346); 346..401 still use the
- * short item id but dropped the damage short, and 402+ replaced the whole layout.
+ * short item id but dropped the damage short, 402+ replaced the whole layout, and 766+ replaced
+ * amount/NBT with count/components.
  */
 public final class ItemStackData {
 
@@ -49,6 +64,12 @@ public final class ItemStackData {
 
 	/** Protocol 402 = 1.13.2-pre1, where readItem/writeItem switched to boolean + VarInt id. */
 	public static final int NEW_FORMAT_PROTOCOL = 402;
+
+	/** Protocol 766 = 1.20.5, where ItemStack switched to count + item id + DataComponentPatch. */
+	public static final int COMPONENT_PROTOCOL = 766;
+
+	/** First snapshot (24w09a) using the 1.20.5 data-component ItemStack wire format. */
+	public static final int COMPONENT_SNAPSHOT_PROTOCOL = 1_073_742_002;
 
 	/** Item id, or a negative value when the stack is empty. */
 	public final int id;
@@ -72,11 +93,35 @@ public final class ItemStackData {
 
 	/** True when the protocol's readItem() uses the boolean + VarInt id form. */
 	public static boolean newFormat(int protocol) {
-		return protocol >= NEW_FORMAT_PROTOCOL;
+		return protocol >= NEW_FORMAT_PROTOCOL && !componentFormat(protocol);
+	}
+
+	/** True when the protocol's ItemStack wire is count + item id + DataComponentPatch. */
+	public static boolean componentFormat(int protocol) {
+		return (protocol >= COMPONENT_PROTOCOL && protocol < 1_000_000)
+				|| protocol >= COMPONENT_SNAPSHOT_PROTOCOL;
 	}
 
 	/** Reads one item stack using the encoding of the given protocol number. */
 	public static ItemStackData read(ByteBuffer buf, int protocol) {
+		if (componentFormat(protocol)) {
+			int count = Utils.readVarInt(buf);
+			if (count <= 0) return EMPTY;
+			int id = Utils.readVarInt(buf);
+			// DataComponentPatch: addedCount, removedCount, added entries..., removed ids...
+			// If the patch is not empty, stop after the counts (or after skipping removed ids when
+			// no added values exist). The stack is the last field in the inventory packets NetMapp
+			// consumes/generates, so unused trailing frame bytes are harmless; non-empty added
+			// component values would need per-component codecs NetMapp does not model yet.
+			if (buf.remaining() > 0) {
+				int added = Utils.readVarInt(buf);
+				int removed = Utils.readVarInt(buf);
+				if (added == 0 && removed > 0) {
+					for (int i = 0; i < removed && buf.remaining() > 0; i++) Utils.readVarInt(buf);
+				}
+			}
+			return new ItemStackData(id, count, 0, null);
+		}
 		if (newFormat(protocol)) {
 			need(buf, 1);
 			if (buf.get() == 0) return EMPTY;
@@ -105,6 +150,17 @@ public final class ItemStackData {
 	/** Writes one item stack using the encoding of the given protocol number. */
 	public static void write(ByteBuffer out, ItemStackData item, int protocol) {
 		if (item == null) item = EMPTY;
+		if (componentFormat(protocol)) {
+			if (item.isEmpty() || item.amount <= 0) {
+				Utils.writeVarInt(out, 0);
+				return;
+			}
+			Utils.writeVarInt(out, item.amount);
+			Utils.writeVarInt(out, item.id);
+			Utils.writeVarInt(out, 0); // added components
+			Utils.writeVarInt(out, 0); // removed components
+			return;
+		}
 		if (newFormat(protocol)) {
 			if (item.isEmpty()) {
 				out.put((byte) 0);

@@ -21,7 +21,7 @@ public class r25w43a extends r1_21_10_rc1 {
 		this.protocolNumber = 1073742099;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 20, "TODO containerId, TODO stateId, short slot").needsReview("NOTE(unmapped stream call w()); NOTE(unmapped stream call l()); NOTE(helper decode() consumes stream data); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 20, "VarInt containerId, VarInt stateId, short slot, ItemStack itemStack");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 50, "TODO containerId, TODO villagerLevel, TODO villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(unmapped stream call w()); NOTE(helper decode() consumes stream data); NOTE(unmapped stream call l()); unresolved field in args");
 	}
 }

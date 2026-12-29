@@ -21,6 +21,6 @@ public class r1_20_5_pre1 extends r24w14a {
 		this.protocolNumber = 1073742009;
 
 		// PLAY / SERVERBOUND
-		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 50, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.creativeMenuSlot, 50, "short slotNum, ItemStack itemStack");
 	}
 }

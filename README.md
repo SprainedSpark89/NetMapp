@@ -104,6 +104,10 @@ clientbound keep-alive every 10 s while the modern client is in PLAY and consume
   direct mode.
 - Classic self `addPlayer`/`entityTeleport` (id -1) packets become a client teleport packet for the
   alpha+ client.
+- **Auto-creative:** because a classic server has no server-controlled game mode, clients that
+  understand one are put into creative when they log into a classic server (modern Join Game
+  `gameType=1` plus a creative `playerAbilities` packet; Beta 1.8+ legacy login `gameMode=1`).
+  Classic clients keep their own build's mode.
 
 Classic -> classic streams pass through normally. Override `buildClassicLevelPackets` to customise
 the conversion; if `\offset` is changed before the level arrives, the block conversion uses the
@@ -159,6 +163,41 @@ Config properties (`netmapp.properties`, also overrideable per listener as
 To plug a custom proxy into the server, subclass `NetMapp` and override
 `createProxy(boolean directTranslation)` to return it.
 
+### Creative mode, `\give`, `\gamemode`, and building on classic servers
+
+Modern clients joining a classic server start in creative (when their version supports it) so
+they can fly, break blocks instantly, and use the creative inventory. The proxy also translates
+modern placement/destruction into classic `Place or Remove Tile` (0x05) packets:
+
+- `playerHandAction` START/STOP destroy actions become classic remove-block updates; `playerUseBlock`
+  (1.9+) and `playerUse` (1.7/1.8) become classic place-block updates at the clicked block (or the
+  clicked face when the clicked block is not air/liquid). Coordinates have the session offset
+  removed; the held item is mapped to a classic 0-49 block id in full mode (direct mode keeps the
+  low byte). Placements are skipped with a one-time chat warning when the target classic server
+  version cannot store that block id (for example late-classic servers reject blocks outside their
+  creative tile list, and `c0.0.15a` only knows ids 1-18).
+- 26.x/1.21.2+ serverbound creative-inventory packets (`creativeMenuSlot`, `inventoryMenuClickSlot`,
+  `closeInventoryMenu`, `containerSlotStateChanged`, `placeRecipe`, `recipeBookSeenRecipe`) are
+  parsed and consumed for classic targets; hotbar slots 36-44 from `creativeMenuSlot` update the
+  proxy's held-item tracker alongside serverbound `selectSlot`.
+
+`\give <item|id> [count] [slot]` injects an item into a hotbar slot (0-8, default the selected
+slot) using the client's own content list (`minecraft:` names, bare names, numeric item ids, and
+`name:damage`; common legacy aliases such as `red_wool` -> wool:14 and `grass_block` -> grass are
+resolved automatically). It needs a classic server or a creative client; classic clients have no
+inventory packet and are rejected with an explanation. The packet format depends on the client:
+1.21.2+ uses `setPlayerInventory` (`VarInt slot, ItemStack`), 1.7-1.21.1 and Beta 1.8+ use
+`inventoryMenuSlotContent` (window 0, slot 36+hotbar, using that version's item-stack wire form).
+`ItemStackData` now speaks the 1.20.5/24w09a+ component format (`VarInt count`, item id, component
+patch; generated stacks write an empty patch), so give/item packets work through 26.4+.
+
+`\gamemode [survival|creative|adventure|spectator|0-3]` changes the client's game mode locally
+when connected to a **classic server** and the client is after Survival Test with game-mode packet
+support (Beta 1.8+, 1.7+ modern): it sends clientbound `gameEvent` event 3 plus `playerAbilities`
+(legacy Beta 1.8 just gets `gameEvent`; 1.2.4-1.5.2 use their boolean/byte-speed ability layouts).
+Modes unsupported by the client version are rejected. Other servers control game mode themselves,
+so the command refuses there; classic clients have no packet and are rejected.
+
 ### Local proxy commands
 
 Client chat messages starting with `\` are handled inside `Proxy` and never forwarded to the server
@@ -178,6 +217,8 @@ Client chat messages starting with `\` are handled inside `Proxy` and never forw
 | `\recenter` | Rebuild the limited-client view around your current position immediately |
 | `\center` | Teleport to the center of the current limits |
 | `\tp <x> <y> <z> [yaw pitch]` | Teleport to server-space coordinates (offset applied for the client) |
+| `\give <item\|id> [count] [slot]` | Put an item in hotbar slot 0-8 (default selected slot) on a classic server or creative client; resolves version-local names/ids and uses `setPlayerInventory` (1.21.2+) or `inventoryMenuSlotContent` |
+| `\gamemode [survival\|creative\|adventure\|spectator\|0-3]` | Change the client-side game mode on a classic server (clients after Survival Test with game-mode packets) |
 
 Responses use the client's own chat format (plain legacy `chatMessage`, JSON `chatMessage`, or
 1.19+ `systemChat`). Changing offset/limits calls `onWorldTransformChanged(...)` so a subclass can

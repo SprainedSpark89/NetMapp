@@ -41,10 +41,10 @@ public class r26_4 extends r26_3 {
 		reg("PLAY", "CLIENTBOUND", PacketType.clearTitles, 15, "byte resetTimes");
 		reg("PLAY", "CLIENTBOUND", PacketType.commandSuggestions, 16, "VarInt id, VarInt start, VarInt length, TODO suggestions").needsReview("NOTE(unmapped codec ClientboundCommandSuggestionsPacket.Entry.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.commands, 17, "byte flags, int[] children").needsReview("NOTE(?: [VarInt] / []); NOTE(helper read() consumes stream data)");
-		reg("PLAY", "CLIENTBOUND", PacketType.closeInventoryMenu, 18, "TODO containerId").needsReview("NOTE(unmapped stream call readContainerId()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.closeInventoryMenu, 18, "VarInt containerId");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 19, "VarInt containerId, VarInt stateId, TODO items, ItemStack carriedItem").needsReview("NOTE(unmapped codec ItemStack.OPTIONAL_LIST_STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuData, 20, "TODO containerId, short id, short value").needsReview("NOTE(unmapped stream call readContainerId()); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 21, "TODO containerId, VarInt stateId, short slot, ItemStack itemStack").needsReview("NOTE(unmapped stream call readContainerId()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 21, "VarInt containerId, VarInt stateId, short slot, ItemStack itemStack");
 		reg("PLAY", "CLIENTBOUND", PacketType.cookieRequest, 22, "String");
 		reg("PLAY", "CLIENTBOUND", PacketType.itemCooldown, 23, "String cooldownGroup, VarInt duration");
 		reg("PLAY", "CLIENTBOUND", PacketType.customChatCompletions, 24, "TODO action, TODO entries").needsReview("NOTE(unmapped codec ClientboundCustomChatCompletionsPacket.Action.STREAM_CODEC); NOTE(unmapped codec ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list())); unresolved field in args");

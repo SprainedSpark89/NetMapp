@@ -32,6 +32,7 @@ import java.util.zip.GZIPOutputStream;
 import java.util.zip.Inflater;
 
 import io.github.SprainedSpark89.netmapp.version.base.Block;
+import io.github.SprainedSpark89.netmapp.version.base.ContentRegistry;
 import io.github.SprainedSpark89.netmapp.version.base.DefinedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.Item;
 import io.github.SprainedSpark89.netmapp.version.base.ItemStackData;
@@ -146,6 +147,16 @@ public class Proxy {
 	private static final int CONFIG_26_2_OVERWORLD_DIMENSION_TYPE_ID = 0;
 	/** Pending modern server teleport id awaiting an acceptTeleport from a pre-1.9 target client. */
 	private Integer pendingModernTeleportId = null;
+	/** Last known client game mode: 0 survival, 1 creative, 2 adventure, 3 spectator. */
+	private volatile int localClientGameMode = 0;
+	/** Selected hotbar slot tracked from selectSlot packets (0..8). */
+	private volatile int clientHotbarSlot = 0;
+	/** Hotbar item wire ids/damage tracked from give / creative-menu packets (for classic block placement). */
+	private final int[] clientHotbarItemIds = new int[] { -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+	private final int[] clientHotbarItemDamage = new int[9];
+	/** Classic block ids already warned about as not placeable on the target classic server version. */
+	private final Set<Integer> warnedClassicPlacements = Collections.newSetFromMap(
+			new ConcurrentHashMap<Integer, Boolean>());
 
 	/** Last legacy clientbound teleport target (used to synthesize the legacy ack for 1.9+ acceptTeleport). */
 	private volatile double legacyTeleportX;
@@ -216,6 +227,16 @@ public class Proxy {
 	/** True when client chat messages starting with {@code \} are handled locally as proxy commands. */
 	public boolean isCommandsEnabled() {
 		return commandsEnabled;
+	}
+
+	/** Last known client-side game mode (0 survival, 1 creative, 2 adventure, 3 spectator). */
+	public int getLocalClientGameMode() {
+		return localClientGameMode;
+	}
+
+	/** Currently selected client hotbar slot (0..8), tracked from selectSlot packets. */
+	public int getClientHotbarSlot() {
+		return clientHotbarSlot;
 	}
 
 	/** Enables or disables the local {@code \} proxy commands (default enabled). */
@@ -569,7 +590,12 @@ public class Proxy {
 		Packet target = targetVer.getPacket(PacketType.login, Packet.UNKNOWN, Packet.CLIENTBOUND);
 		if (target == null) return null;
 		int entityId = valueInt(source, 0, "Protocol | PlayerID", "id", "entityId", "gameVersion");
-		int gameMode = valueInt(source, 3, "Gamemode", "gameMode", "gamemode");
+		boolean sourceClassic = source.packet.ownerVersion != null
+				&& "classic".equals(source.packet.ownerVersion.networkType);
+		// Classic servers have no game mode; legacy servers do not enforce survival, so put
+		// clients that understand a game mode field into creative when possible.
+		int gameMode = sourceClassic ? 1 : valueInt(source, 3, "Gamemode", "gameMode", "gamemode");
+		this.localClientGameMode = gameMode & 3;
 		int dimension = valueInt(source, 4, "Dimension", "dimension");
 		int difficulty = valueInt(source, 5, "Difficulty", "difficulty");
 		int worldHeight = valueInt(source, 6, "World Height", "worldHeight");
@@ -664,7 +690,12 @@ public class Proxy {
 		if (username == null || username.isEmpty()) username = loginUsername == null ? "" : loginUsername;
 		int entityId = fieldInt(source, 0, "protocolOrPlayerId", "id", "entityId");
 		legacyEntityKinds.put(Integer.valueOf(entityId), Integer.valueOf(-1));
-		int gameMode = fieldInt(source, 0, "gameMode", "gamemode");
+		boolean sourceClassic = source.packet.ownerVersion != null
+				&& "classic".equals(source.packet.ownerVersion.networkType);
+		// A classic server has no server-controlled game mode and no survival rules to enforce;
+		// default its newer clients to creative so they can fly/build like classic creative.
+		int gameMode = sourceClassic ? 1 : fieldInt(source, 0, "gameMode", "gamemode");
+		this.localClientGameMode = gameMode & 3;
 		int dimension = fieldInt(source, 0, "dimension");
 		targetHasSkyLight = dimension != -1 && dimension != 1;
 		int difficulty = fieldInt(source, 0, "difficulty");
@@ -787,6 +818,13 @@ public class Proxy {
 				}
 			}
 			out.add(jp);
+		}
+		if (sourceClassic) {
+			Packet abilities = targetVer.getPacket(PacketType.playerAbilities, PacketSession.PLAY, Packet.CLIENTBOUND);
+			if (abilities != null) {
+				ParsedPacket ap = buildProxyAbilitiesPacket(abilities, localClientGameMode);
+				if (ap != null) out.add(ap);
+			}
 		}
 		if (target262) {
 			// Vanilla sends the clientbound GameEvent LEVEL_CHUNKS_LOAD_START (13) right after
@@ -972,6 +1010,13 @@ public class Proxy {
 				return ParsedPacket.consumed();
 			}
 		}
+		if (applyWorldTransforms && sourceVer != null && targetVer != null && sourcePacket != null) {
+			if (sourcePacket.packetType == PacketType.selectSlot) {
+				updateClientHotbarSlot(source);
+			} else if (Packet.SERVERBOUND.equals(flow) && sourcePacket.packetType == PacketType.creativeMenuSlot) {
+				trackCreativeMenuSlot(source, sourceVer);
+			}
+		}
 		if (applyWorldTransforms && sourceVer != null && targetVer != null) {
 			boolean sourceClassic = "classic".equals(sourceVer.networkType);
 			boolean targetClassic = "classic".equals(targetVer.networkType);
@@ -1008,6 +1053,15 @@ public class Proxy {
 				// Modern client -> classic server: modern movement is converted to the classic
 				// fixed-point self move packet; modern-only control packets are consumed.
 				if (sourcePacket.packetType == PacketType.acceptTeleport) return ParsedPacket.consumed();
+				if (sourcePacket.packetType == PacketType.playerHandAction) {
+					ParsedPacket classicUse = bridgeModernHandActionToClassic(source, sourceVer, targetVer, state);
+					return classicUse != null ? classicUse : ParsedPacket.consumed();
+				}
+				if (sourcePacket.packetType == PacketType.playerUseBlock
+						|| sourcePacket.packetType == PacketType.playerUse) {
+					ParsedPacket classicUse = bridgeModernUseBlockToClassic(source, sourceVer, targetVer, state);
+					return classicUse != null ? classicUse : ParsedPacket.consumed();
+				}
 				if (isMovementPacketType(sourcePacket.packetType)) {
 					ParsedPacket modernMove = bridgeModernSelfMoveToClassic(source, sourceVer, targetVer, state);
 					if (modernMove != null) return modernMove;
@@ -1033,11 +1087,27 @@ public class Proxy {
 				case playerInteractEntity:
 				case pickItemFromBlock:
 				case pickItemFromEntity:
+				case pickItem:
+				case placeRecipe:
+				case renameItem:
+				case editBook:
+				case creativeMenuSlot:
+				case inventoryMenuClickSlot:
+				case menuClickButton:
+				case closeInventoryMenu:
+				case containerSlotStateChanged:
+				case changeGameMode:
+				case recipeBookSeenRecipe:
 				case selectSlot:
 					return ParsedPacket.consumed();
 				default:
 					break;
 				}
+			} else if (!sourceClassic && targetClassic && Packet.SERVERBOUND.equals(flow)
+					&& (sourcePacket.packetType == PacketType.creativeMenuSlot
+							|| sourcePacket.packetType == PacketType.inventoryMenuClickSlot
+							|| sourcePacket.packetType == PacketType.closeInventoryMenu)) {
+				return ParsedPacket.consumed();
 			}
 		}
 
@@ -4694,6 +4764,215 @@ public class Proxy {
 				spawn ? "classicSelfSpawn" : "classicSelfTeleport");
 	}
 
+	private void updateClientHotbarSlot(ParsedPacket source) {
+		if (source == null) return;
+		Map<String, List<Object>> fields = PacketInspector.fields(source);
+		Object raw = firstValue(fields, "slot");
+		if (raw == null && !source.values.isEmpty()) raw = source.values.get(0);
+		if (raw instanceof Number) {
+			int slot = ((Number) raw).intValue();
+			if (slot >= 0 && slot <= 8) clientHotbarSlot = slot;
+		}
+	}
+
+	private void trackCreativeMenuSlot(ParsedPacket source, Versions clientVer) {
+		if (source == null) return;
+		Map<String, List<Object>> fields = PacketInspector.fields(source);
+		Object slotRaw = firstValue(fields, "slotNum");
+		if (slotRaw == null) slotRaw = firstValue(fields, "slot");
+		if (!(slotRaw instanceof Number)) return;
+		int slotNum = ((Number) slotRaw).intValue();
+		if (slotNum < 36 || slotNum > 44) return;
+		int hotbar = slotNum - 36;
+		ItemStackData stack = null;
+		Object rawStack = firstValue(fields, "itemStack");
+		if (rawStack == null) rawStack = firstValue(fields, "item");
+		if (rawStack instanceof ItemStackData) stack = (ItemStackData) rawStack;
+		if (stack == null) {
+			for (Object v : source.values) {
+				if (v instanceof ItemStackData) {
+					stack = (ItemStackData) v;
+					break;
+				}
+			}
+		}
+		if (stack == null || stack.isEmpty() || stack.amount <= 0) {
+			clientHotbarItemIds[hotbar] = -1;
+			clientHotbarItemDamage[hotbar] = 0;
+		} else {
+			clientHotbarItemIds[hotbar] = stack.id;
+			clientHotbarItemDamage[hotbar] = stack.damage;
+		}
+	}
+
+	private static int[] unpackBlockPosition(Object value) {
+		if (!(value instanceof Number)) return null;
+		long packed = ((Number) value).longValue();
+		int x = (int) (packed >> 38);
+		int y = (int) ((packed >> 26) & 0xFFFL);
+		int z = (int) (packed << 38 >> 38);
+		return new int[] { x, y, z };
+	}
+
+	private static int[] extractBlockPosition(ParsedPacket source) {
+		if (source == null) return null;
+		Map<String, List<Object>> fields = PacketInspector.fields(source);
+		Object pos = firstValue(fields, "pos");
+		if (pos == null) pos = firstValue(fields, "blockHit_pos");
+		if (pos == null) pos = firstValue(fields, "position");
+		if (pos != null) {
+			int[] unpacked = unpackBlockPosition(pos);
+			if (unpacked != null) return unpacked;
+		}
+		Object x = firstValue(fields, "x");
+		Object y = firstValue(fields, "y");
+		Object z = firstValue(fields, "z");
+		if (x instanceof Number && y instanceof Number && z instanceof Number) {
+			return new int[] { ((Number) x).intValue(), ((Number) y).intValue(), ((Number) z).intValue() };
+		}
+		return null;
+	}
+
+	private static int fieldIntByNames(Map<String, List<Object>> fields, int fallback, String... names) {
+		for (String name : names) {
+			Object v = firstValue(fields, name);
+			if (v instanceof Number) return ((Number) v).intValue();
+		}
+		return fallback;
+	}
+
+	private ParsedPacket classicBlockUsePacket(Versions classicVer, String state, int x, int y, int z, int action,
+			int blockId) {
+		Packet use = classicVer.getPacket(PacketType.playerUse, state, Packet.SERVERBOUND);
+		if (use == null) use = classicVer.getPacket(PacketType.playerUse, Packet.UNKNOWN, Packet.SERVERBOUND);
+		if (use == null) use = classicVer.getPacket(PacketType.playerUse);
+		if (use == null) return null;
+		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+		overrides.put("x", Short.valueOf((short) x));
+		overrides.put("y", Short.valueOf((short) y));
+		overrides.put("z", Short.valueOf((short) z));
+		if (hasField(use, "action")) overrides.put("action", Byte.valueOf((byte) action));
+		if (hasField(use, "blockId")) overrides.put("blockId", Byte.valueOf((byte) blockId));
+		return makePacket(use, buildTargetValues(use, new LinkedHashMap<String, List<Object>>(), overrides),
+				action == 1 ? "classicPlaceBlock" : "classicBreakBlock");
+	}
+
+	private static Item findClientItemById(Versions clientVer, int id) {
+		if (clientVer == null) return null;
+		ContentRegistry.load(clientVer);
+		for (Item item : clientVer.items) {
+			if (item.itemId == id || item.internalId == id) return item;
+		}
+		return null;
+	}
+
+	private int classicBlockForClientItem(Versions clientVer, int itemId, int damage) {
+		if (directTranslation) return itemId & 0xFF;
+		Item item = findClientItemById(clientVer, itemId);
+		if (item == null) return -1;
+		String raw = item.itemName != null && !item.itemName.isEmpty() ? item.itemName : item.itemIdString;
+		String name = ContentRegistry.normalizeName(raw);
+		if (name.isEmpty()) return -1;
+		if (("wool".equals(name) || "cloth".equals(name)) && damage >= 0
+				&& damage < CLASSIC_CLOTH_FROM_META.length) {
+			return CLASSIC_CLOTH_FROM_META[damage & 15];
+		}
+		if ("grass".equals(name)) return 2;
+		return classicBlockIdForModernName(name);
+	}
+
+	/** True when the target classic server version can accept a client block placement of this id. */
+	private static boolean classicPlacementAllowed(Versions classicVer, int blockId) {
+		if (classicVer == null || blockId <= 0) return false;
+		if (classicVer.protocolNumber == 7) {
+			// Late classic (0.28-0.30) servers validate placements against their creative tile list.
+			switch (blockId) {
+			case 2: case 7: case 8: case 9: case 10: case 11: case 43:
+				return false;
+			default:
+				return blockId <= 49;
+			}
+		}
+		ContentRegistry.load(classicVer);
+		for (Block block : classicVer.blocks) {
+			if (block.blockId == blockId) return true;
+		}
+		return false;
+	}
+
+	private ParsedPacket bridgeModernHandActionToClassic(ParsedPacket source, Versions sourceVer,
+			Versions classicVer, String state) {
+		if (source == null || source.packet == null || classicVer == null) return null;
+		Map<String, List<Object>> fields = PacketInspector.fields(source);
+		int action = fieldIntByNames(fields, 0, "action", "status");
+		// Creative/survival destroy sends START (0), and survival completion may send STOP (2).
+		if (action != 0 && action != 2) return null;
+		int[] pos = extractBlockPosition(source);
+		if (pos == null) return null;
+		int serverX = worldSession.clientToServerBlockX(pos[0]);
+		int serverY = worldSession.clientToServerBlockY(pos[1]);
+		int serverZ = worldSession.clientToServerBlockZ(pos[2]);
+		return classicBlockUsePacket(classicVer, state, serverX, serverY, serverZ, 0, 0);
+	}
+
+	private ParsedPacket bridgeModernUseBlockToClassic(ParsedPacket source, Versions sourceVer,
+			Versions classicVer, String state) {
+		if (source == null || source.packet == null || classicVer == null) return null;
+		Map<String, List<Object>> fields = PacketInspector.fields(source);
+		if (source.packet.packetType == PacketType.playerUseBlock) {
+			int hand = fieldIntByNames(fields, 0, "hand");
+			if (hand != 0) return null;
+		}
+		int[] pos = extractBlockPosition(source);
+		if (pos == null) return null;
+		int face = fieldIntByNames(fields, 0, "face", "blockHit_direction", "direction");
+		int serverX = worldSession.clientToServerBlockX(pos[0]);
+		int serverY = worldSession.clientToServerBlockY(pos[1]);
+		int serverZ = worldSession.clientToServerBlockZ(pos[2]);
+		int heldId = -1;
+		int heldDamage = 0;
+		Object rawItem = firstValue(fields, "itemInHand");
+		if (rawItem instanceof ItemStackData) {
+			ItemStackData st = (ItemStackData) rawItem;
+			if (!st.isEmpty()) {
+				heldId = st.id;
+				heldDamage = st.damage;
+			}
+		}
+		if (heldId < 0) {
+			int slot = clientHotbarSlot;
+			if (slot < 0 || slot > 8) slot = 0;
+			heldId = clientHotbarItemIds[slot];
+			heldDamage = clientHotbarItemDamage[slot];
+		}
+		if (heldId < 0) return null;
+		int classicBlock = classicBlockForClientItem(sourceVer, heldId, heldDamage);
+		if (classicBlock <= 0) return null;
+		if (!classicPlacementAllowed(classicVer, classicBlock)) {
+			if (warnedClassicPlacements.add(Integer.valueOf(classicBlock))) {
+				reply(sourceVer, PacketSession.PLAY, "Classic server " + classicVer.version
+						+ " cannot store block id " + classicBlock + "; that item was not placed.");
+			}
+			return null;
+		}
+		// Place at the clicked block when it is replaceable (air/liquid), otherwise on the clicked face.
+		int existing = lookupServerBlockState(serverX, serverY, serverZ);
+		int placeX = serverX, placeY = serverY, placeZ = serverZ;
+		boolean replaceable = existing == 0 || existing == 8 || existing == 9 || existing == 10 || existing == 11;
+		if (!replaceable) {
+			switch (face) {
+			case 0: placeY--; break; // down
+			case 1: placeY++; break; // up
+			case 2: placeZ--; break; // north
+			case 3: placeZ++; break; // south
+			case 4: placeX--; break; // west
+			case 5: placeX++; break; // east
+			default: break;
+			}
+		}
+		return classicBlockUsePacket(classicVer, state, placeX, placeY, placeZ, 1, classicBlock);
+	}
+
 	/** C2S: modern client player movement/position -> classic server self Position packet (fixed-point). */
 	private ParsedPacket bridgeModernSelfMoveToClassic(ParsedPacket source, Versions sourceVer, Versions classicVer,
 			String state) {
@@ -5108,7 +5387,17 @@ public class Proxy {
 					+ "\\view [radius [height] | reset | mode edge|page|center|off | respawn on|off | chat on|off]\n"
 					+ "\\recenter - rebuild the limited-client view around your current position\n"
 					+ "\\center - teleport to the center of the configured world limits\n"
-					+ "\\tp <x> <y> <z> [yaw pitch] - teleport to server-space coordinates");
+					+ "\\tp <x> <y> <z> [yaw pitch] - teleport to server-space coordinates\n"
+					+ "\\give <item|id> [count] [slot] - put an item in a hotbar slot (classic server or creative client)\n"
+					+ "\\gamemode [survival|creative|adventure|spectator|0-3] - change client-side game mode on a classic server");
+			return true;
+		}
+		if ("gamemode".equals(cmd) || "gm".equals(cmd)) {
+			handleGamemodeCommand(parts, clientVer, serverVer, state);
+			return true;
+		}
+		if ("give".equals(cmd)) {
+			handleGiveCommand(parts, clientVer, serverVer, state);
 			return true;
 		}
 		if ("view".equals(cmd) || "size".equals(cmd)) {
@@ -5204,6 +5493,8 @@ public class Proxy {
 			} else {
 				sb.append(" | Player: unknown");
 			}
+			sb.append(" | Client game mode: ").append(gameModeName(localClientGameMode))
+					.append(" | Hotbar slot: ").append(clientHotbarSlot);
 			sb.append(" | ").append(describeClassicView(session));
 			synchronized (classicViewLock) {
 				if (classicViewBuilt) {
@@ -5569,6 +5860,309 @@ public class Proxy {
 		}
 	}
 
+	private static String gameModeName(int mode) {
+		switch (mode & 3) {
+		case 1: return "creative";
+		case 2: return "adventure";
+		case 3: return "spectator";
+		default: return "survival";
+		}
+	}
+
+	private static boolean isVersionAtLeast(Versions version, String name) {
+		if (version == null) return false;
+		Versions other = Utils.getVersionByName(name);
+		int a = Utils.versionList.indexOf(version);
+		int b = other == null ? -1 : Utils.versionList.indexOf(other);
+		return a >= 0 && b >= 0 && a >= b;
+	}
+
+	/** True when the client has the gameEvent/data pair needed for CHANGE_GAME_MODE (beta 1.8+). */
+	private static boolean clientSupportsGameMode(Versions clientVer) {
+		if (clientVer == null || "classic".equals(clientVer.networkType)) return false;
+		Packet ge = clientboundPacket(clientVer, PacketType.gameEvent, PacketSession.PLAY);
+		return ge != null && ge.args != null && ge.args.size() >= 2;
+	}
+
+	private static int maxGameModeForClient(Versions clientVer) {
+		if (PacketCodec.isModernVersion(clientVer)) {
+			return isVersionAtLeast(clientVer, "1.8") ? 3 : 2;
+		}
+		if (isVersionAtLeast(clientVer, "1.3.2")) return 2;
+		return 1; // beta 1.8+ has survival/creative; adventure/spectator came later
+	}
+
+	/** Queues clientbound gameEvent(3, mode) and playerAbilities for the client's game mode. */
+	private boolean applyGameModeToClient(Versions clientVer, String state, int mode) {
+		Packet ge = clientboundPacket(clientVer, PacketType.gameEvent, state);
+		if (ge == null || ge.args == null || ge.args.size() < 2) return false;
+		List<Object> geValues = new ArrayList<Object>();
+		for (int i = 0; i < ge.args.size(); i++) {
+			Class<?> type = ge.args.get(i);
+			Object value;
+			if (i == 0) value = Integer.valueOf(3); // CHANGE_GAME_MODE
+			else if (i == 1) value = Float.valueOf((float) mode);
+			else value = defaultValue(type);
+			geValues.add(coerce(value, type));
+		}
+		queueToClient(makePacket(ge, geValues, "proxyGameModeEvent"));
+		Packet abilities = clientboundPacket(clientVer, PacketType.playerAbilities, state);
+		if (abilities != null) {
+			ParsedPacket ap = buildProxyAbilitiesPacket(abilities, mode);
+			if (ap != null) queueToClient(ap);
+		}
+		localClientGameMode = mode & 3;
+		return true;
+	}
+
+	private void handleGamemodeCommand(String[] parts, Versions clientVer, Versions serverVer, String state) {
+		boolean classicServer = serverVer != null && "classic".equals(serverVer.networkType);
+		if (!classicServer) {
+			reply(clientVer, state, "\\gamemode only applies to classic servers (the server controls game mode on other versions).");
+			return;
+		}
+		if (!clientSupportsGameMode(clientVer)) {
+			reply(clientVer, state, "\\gamemode needs a client after Survival Test with game-mode control packets; "
+					+ (clientVer == null ? "unknown client" : clientVer.version) + " does not support it.");
+			return;
+		}
+		if (parts.length == 1 || "show".equalsIgnoreCase(parts[1]) || "status".equalsIgnoreCase(parts[1])) {
+			reply(clientVer, state, "Client game mode: " + gameModeName(localClientGameMode) + " ("
+					+ localClientGameMode + "), client-side on classic server " + serverVer.version
+					+ ". Supported: survival, creative" + (maxGameModeForClient(clientVer) >= 2 ? ", adventure" : "")
+					+ (maxGameModeForClient(clientVer) >= 3 ? ", spectator" : "") + ".");
+			return;
+		}
+		if (parts.length != 2) {
+			reply(clientVer, state, "Usage: \\gamemode [survival|creative|adventure|spectator|0-3]");
+			return;
+		}
+		int mode = parseGameMode(parts[1]);
+		if (mode < 0) {
+			reply(clientVer, state, "Usage: \\gamemode [survival|creative|adventure|spectator|0-3]");
+			return;
+		}
+		int maxMode = maxGameModeForClient(clientVer);
+		if (mode > maxMode) {
+			reply(clientVer, state, "Client " + clientVer.version + " does not support game mode "
+					+ gameModeName(mode) + " (only " + (maxMode == 1 ? "survival/creative"
+							: maxMode == 2 ? "survival/creative/adventure" : "survival/creative/adventure/spectator")
+					+ ").");
+			return;
+		}
+		if (!applyGameModeToClient(clientVer, state, mode)) {
+			reply(clientVer, state, "Could not build a game-mode packet for client " + clientVer.version + ".");
+			return;
+		}
+		reply(clientVer, state, "Client game mode set to " + gameModeName(mode)
+				+ " (client-side; the classic server has no server-side game mode).");
+	}
+
+	private static int parseGameMode(String value) {
+		if (value == null) return -1;
+		String v = value.trim().toLowerCase(Locale.ROOT);
+		if ("0".equals(v) || "s".equals(v) || "survival".equals(v)) return 0;
+		if ("1".equals(v) || "c".equals(v) || "creative".equals(v)) return 1;
+		if ("2".equals(v) || "a".equals(v) || "adventure".equals(v)) return 2;
+		if ("3".equals(v) || "sp".equals(v) || "spectator".equals(v)) return 3;
+		return -1;
+	}
+
+	private static final class GiveItem {
+		final ItemStackData stack;
+		final String label;
+
+		GiveItem(ItemStackData stack, String label) {
+			this.stack = stack;
+			this.label = label;
+		}
+	}
+
+	private static boolean allDigits(String s) {
+		if (s == null || s.isEmpty()) return false;
+		for (int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if (c < '0' || c > '9') return false;
+		}
+		return true;
+	}
+
+	private static Integer legacyWoolMeta(String normalized) {
+		if (normalized == null) return null;
+		String color = normalized;
+		if (color.endsWith("_wool")) color = color.substring(0, color.length() - 5);
+		else if (!"wool".equals(color) && !"cloth".equals(color)) return null;
+		if ("white".equals(color) || "wool".equals(color) || "cloth".equals(color)) return Integer.valueOf(0);
+		if ("orange".equals(color)) return Integer.valueOf(1);
+		if ("magenta".equals(color)) return Integer.valueOf(2);
+		if ("light_blue".equals(color)) return Integer.valueOf(3);
+		if ("yellow".equals(color)) return Integer.valueOf(4);
+		if ("lime".equals(color)) return Integer.valueOf(5);
+		if ("pink".equals(color)) return Integer.valueOf(6);
+		if ("gray".equals(color) || "grey".equals(color)) return Integer.valueOf(7);
+		if ("light_gray".equals(color) || "light_grey".equals(color) || "silver".equals(color)) return Integer.valueOf(8);
+		if ("cyan".equals(color)) return Integer.valueOf(9);
+		if ("purple".equals(color)) return Integer.valueOf(10);
+		if ("blue".equals(color)) return Integer.valueOf(11);
+		if ("brown".equals(color)) return Integer.valueOf(12);
+		if ("green".equals(color)) return Integer.valueOf(13);
+		if ("red".equals(color)) return Integer.valueOf(14);
+		if ("black".equals(color)) return Integer.valueOf(15);
+		return null;
+	}
+
+	private GiveItem resolveGiveItem(Versions clientVer, String query, int count) {
+		if (clientVer == null || query == null || query.isEmpty()) return null;
+		ContentRegistry.load(clientVer);
+		String name = query.trim();
+		Integer explicitMeta = null;
+		int lastColon = name.lastIndexOf(':');
+		if (lastColon > 0 && lastColon < name.length() - 1 && allDigits(name.substring(lastColon + 1))) {
+			try {
+				explicitMeta = Integer.valueOf(Integer.parseInt(name.substring(lastColon + 1)));
+				name = name.substring(0, lastColon);
+			} catch (NumberFormatException ignored) {
+			}
+		}
+		int damage = explicitMeta == null ? 0 : explicitMeta.intValue();
+		Item item = null;
+		if (allDigits(name)) {
+			long numeric = Long.parseLong(name);
+			for (Item candidate : clientVer.items) {
+				if (candidate.itemId == numeric || candidate.internalId == numeric) {
+					item = candidate;
+					break;
+				}
+			}
+			if (item == null) {
+				// Legacy fallback: interpret numeric id as a block/item id directly.
+				if (clientVer.protocolNumber < ItemStackData.NO_DAMAGE_PROTOCOL) {
+					return new GiveItem(new ItemStackData((int) numeric, count, damage, null), String.valueOf(numeric));
+				}
+				return null;
+			}
+		} else {
+			item = clientVer.getItemByName(name);
+			String norm = ContentRegistry.normalizeName(name);
+			if (item == null) {
+				Integer woolMeta = legacyWoolMeta(norm);
+				if (woolMeta != null) {
+					item = clientVer.getItemByName("wool");
+					if (item == null) item = clientVer.getItemByName("cloth");
+					if (item != null && explicitMeta == null) damage = woolMeta.intValue();
+				}
+			}
+			if (item == null && "grass_block".equals(norm)) item = clientVer.getItemByName("grass");
+			if (item == null && norm.endsWith("_planks")) item = clientVer.getItemByName("planks");
+			if (item == null) {
+				Block block = clientVer.getBlockByName(name);
+				if (block != null && clientVer.protocolNumber < ItemStackData.NO_DAMAGE_PROTOCOL
+						&& block.blockId > 0 && block.blockId < 256) {
+					int dmg = explicitMeta != null ? explicitMeta.intValue() : (int) block.damageValue;
+					String label = block.blockName != null ? ContentRegistry.normalizeName(block.blockName)
+							: ContentRegistry.normalizeName(block.blockIdString);
+					return new GiveItem(new ItemStackData((int) block.blockId, count, dmg, null), label);
+				}
+			}
+		}
+		if (item == null) return null;
+		long wire = ContentRemapper.itemWireId(item, clientVer);
+		if (wire < 0L || wire > Integer.MAX_VALUE) return null;
+		if (explicitMeta == null && item.damage != 0) damage = item.damage;
+		String label = item.itemName != null && !item.itemName.isEmpty() ? item.itemName : item.itemIdString;
+		return new GiveItem(new ItemStackData((int) wire, count, damage, null), ContentRegistry.normalizeName(label));
+	}
+
+	private ParsedPacket buildGiveItemPacket(Versions clientVer, String state, int hotbarSlot, ItemStackData stack) {
+		if (clientVer == null || "classic".equals(clientVer.networkType)) return null;
+		Map<String, List<Object>> noFields = new LinkedHashMap<String, List<Object>>();
+		Packet setInv = clientboundPacket(clientVer, PacketType.setPlayerInventory, state);
+		if (setInv != null) {
+			Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+			overrides.put("slot", Integer.valueOf(hotbarSlot));
+			if (hasField(setInv, "contents")) overrides.put("contents", stack);
+			else if (hasField(setInv, "item")) overrides.put("item", stack);
+			return makePacket(setInv, buildTargetValues(setInv, noFields, overrides), "proxyGive");
+		}
+		Packet slotPkt = clientboundPacket(clientVer, PacketType.inventoryMenuSlotContent, state);
+		if (slotPkt == null) return null;
+		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+		if (hasField(slotPkt, "menuId")) overrides.put("menuId", Integer.valueOf(0));
+		if (hasField(slotPkt, "stateId")) overrides.put("stateId", Integer.valueOf(0));
+		overrides.put("slot", Integer.valueOf(36 + hotbarSlot));
+		if (hasField(slotPkt, "item")) {
+			overrides.put("item", stack);
+		} else {
+			if (hasField(slotPkt, "itemId")) overrides.put("itemId", Integer.valueOf(stack.id));
+			if (hasField(slotPkt, "count")) overrides.put("count", Integer.valueOf(stack.amount));
+			if (hasField(slotPkt, "damage")) overrides.put("damage", Integer.valueOf(stack.damage));
+			if (hasField(slotPkt, "nbt")) overrides.put("nbt", null);
+		}
+		return makePacket(slotPkt, buildTargetValues(slotPkt, noFields, overrides), "proxyGive");
+	}
+
+	private void handleGiveCommand(String[] parts, Versions clientVer, Versions serverVer, String state) {
+		if (parts.length < 2 || parts.length > 4) {
+			reply(clientVer, state, "Usage: \\give <item|id> [count] [slot]");
+			return;
+		}
+		if (clientVer == null || "classic".equals(clientVer.networkType)) {
+			reply(clientVer, state, "This classic client keeps its inventory locally and has no inventory update packet; "
+					+ "use the classic block picker (or a newer client) instead.");
+			return;
+		}
+		boolean classicServer = serverVer != null && "classic".equals(serverVer.networkType);
+		if (!classicServer && localClientGameMode != 1) {
+			reply(clientVer, state, "\\give needs a classic server or a creative client (current client mode: "
+					+ gameModeName(localClientGameMode) + ").");
+			return;
+		}
+		int count = 1;
+		int slot = -1;
+		if (parts.length >= 3) {
+			try {
+				count = Integer.parseInt(parts[2]);
+			} catch (NumberFormatException e) {
+				reply(clientVer, state, "Usage: \\give <item|id> [count] [slot]");
+				return;
+			}
+			if (count < 1 || count > 64) {
+				reply(clientVer, state, "Count must be between 1 and 64.");
+				return;
+			}
+		}
+		if (parts.length == 4) {
+			try {
+				slot = Integer.parseInt(parts[3]);
+			} catch (NumberFormatException e) {
+				reply(clientVer, state, "Usage: \\give <item|id> [count] [slot]");
+				return;
+			}
+			if (slot < 0 || slot > 8) {
+				reply(clientVer, state, "Hotbar slot must be between 0 and 8.");
+				return;
+			}
+		}
+		if (slot < 0) slot = clientHotbarSlot;
+		if (slot < 0 || slot > 8) slot = 0;
+		GiveItem give = resolveGiveItem(clientVer, parts[1], count);
+		if (give == null) {
+			reply(clientVer, state, "Unknown item '" + parts[1] + "' for client " + clientVer.version
+					+ ". Try a version item name or numeric item id.");
+			return;
+		}
+		ParsedPacket packet = buildGiveItemPacket(clientVer, state, slot, give.stack);
+		if (packet == null) {
+			reply(clientVer, state, "Client " + clientVer.version + " has no supported item/inventory packet for \\give.");
+			return;
+		}
+		queueToClient(packet);
+		clientHotbarItemIds[slot] = give.stack.id;
+		clientHotbarItemDamage[slot] = give.stack.damage;
+		reply(clientVer, state, "Gave " + count + "x " + give.label + " (item id " + give.stack.id
+				+ ") to hotbar slot " + slot + (classicServer ? " (client-side; classic server has no inventory)" : "") + ".");
+	}
+
 	private void handleFindCommand(String[] parts, Versions clientVer, Versions serverVer, String state) {
 		if (parts.length < 2) {
 			reply(clientVer, state, "Usage: \\find <block name|id>");
@@ -5780,6 +6374,55 @@ public class Proxy {
 		}
 		if (slots.flags >= 0) setCoercedValue(p, values, slots.flags, Integer.valueOf(0), "flags");
 		return makePacket(p, values, "clientTeleport");
+	}
+
+	/** Builds a clientbound playerAbilities packet for a game mode (flags + speeds / legacy booleans). */
+	private static ParsedPacket buildProxyAbilitiesPacket(Packet abilities, int mode) {
+		if (abilities == null || abilities.args == null) return null;
+		boolean creative = mode == 1;
+		boolean spectator = mode == 3;
+		boolean invulnerable = creative || spectator;
+		boolean mayfly = creative || spectator;
+		boolean flying = spectator;
+		boolean instabuild = creative;
+		int flags = (invulnerable ? 1 : 0) | (flying ? 2 : 0) | (mayfly ? 4 : 0) | (instabuild ? 8 : 0);
+		List<Object> values = new ArrayList<Object>();
+		int floatCount = 0;
+		for (int i = 0; i < abilities.args.size(); i++) {
+			Class<?> type = abilities.args.get(i);
+			String name = i < abilities.argsDesc.size() ? abilities.argsDesc.get(i) : "";
+			String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+			Object value;
+			if (type == Boolean.TYPE) {
+				boolean b;
+				if (lower.contains("creative")) b = instabuild;
+				else if (lower.contains("canfly")) b = mayfly;
+				else if (lower.contains("flying")) b = flying;
+				else if (lower.contains("invincible")) b = invulnerable;
+				else if (i == 0) b = invulnerable;
+				else if (i == 1) b = flying;
+				else if (i == 2) b = mayfly;
+				else b = instabuild;
+				value = Boolean.valueOf(b);
+			} else if (type == Float.TYPE) {
+				if (lower.contains("fly")) value = Float.valueOf(0.05F);
+				else if (lower.contains("walk")) value = Float.valueOf(0.1F);
+				else value = Float.valueOf(floatCount++ == 0 ? 0.05F : 0.1F);
+			} else if (type == Byte.TYPE) {
+				if (i == 0 || lower.contains("flag") || lower.contains("bitfield") || lower.contains("invincible")
+						|| lower.contains("byte")) {
+					value = Integer.valueOf(flags);
+				} else {
+					// 1.2.5-1.5.2 carry flying/walking speeds as bytes scaled by 255 (0.05*255=12, 0.1*255=25).
+					boolean walking = lower.contains("walk");
+					value = Integer.valueOf(Math.round((walking ? 0.1F : 0.05F) * 255.0F));
+				}
+			} else {
+				value = defaultValue(type);
+			}
+			values.add(coerce(value, type));
+		}
+		return makePacket(abilities, values, "proxyPlayerAbilities");
 	}
 
 	private static List<Object> buildTargetValues(Packet target, Map<String, List<Object>> fields,
@@ -6620,6 +7263,33 @@ public class Proxy {
 		// before any structural item-stack conversion below runs. Direct mode leaves them untouched.
 		if (!directTranslation && sourceVer != null && targetVer != null) {
 			remapItemStacksInFields(fields, sourceVer, targetVer);
+		}
+		boolean sourceIsClassic = sourceVer != null && "classic".equals(sourceVer.networkType);
+		if (targetPacket.packetType == PacketType.login && Packet.CLIENTBOUND.equals(flow)) {
+			boolean hasGameMode = hasField(targetPacket, "gameMode");
+			boolean hasGameType = hasField(targetPacket, "gameType");
+			if (sourceIsClassic && (hasGameMode || hasGameType)) {
+				// Classic servers have no game mode; use creative when the client understands it.
+				Object one = Integer.valueOf(1);
+				if (hasGameMode) overrides.put("gameMode", coerce(one, fieldType(targetPacket, "gameMode")));
+				if (hasGameType) overrides.put("gameType", coerce(one, fieldType(targetPacket, "gameType")));
+				localClientGameMode = 1;
+			} else {
+				Object gm = firstValue(fields, "gameMode");
+				if (gm == null) gm = firstValue(fields, "gameType");
+				if (gm instanceof Number) localClientGameMode = ((Number) gm).intValue() & 3;
+			}
+		}
+		if (targetPacket.packetType == PacketType.gameEvent && Packet.CLIENTBOUND.equals(flow)) {
+			Object ev = firstValue(fields, "event");
+			if (ev == null) ev = firstValue(fields, "id");
+			if (ev == null && !source.values.isEmpty()) ev = source.values.get(0);
+			Object dat = firstValue(fields, "data");
+			if (dat == null) dat = firstValue(fields, "param");
+			if (dat == null && source.values.size() > 1) dat = source.values.get(1);
+			if (ev instanceof Number && ((Number) ev).intValue() == 3 && dat instanceof Number) {
+				localClientGameMode = Math.round(((Number) dat).floatValue()) & 3;
+			}
 		}
 		// Modern 1.7+ "login" PLAY packet is Join Game, while the legacy "login" packet is the
 		// login response (entity id, username, seed, game mode, dimension, difficulty, world

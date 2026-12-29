@@ -21,7 +21,7 @@ public class r1_21_5_pre1 extends r25w10a {
 		this.protocolNumber = 1073742063;
 
 		// PLAY / SERVERBOUND
-		reg("PLAY", "SERVERBOUND", PacketType.inventoryMenuClickSlot, 16, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.inventoryMenuClickSlot, 16, "VarInt containerId, VarInt stateId, short slotNum, byte buttonNum");
 
 		// PLAY / CLIENTBOUND
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuContent, 18, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");

@@ -21,8 +21,8 @@ public class r24w40a extends r24w39a {
 		this.protocolNumber = 1073742036;
 
 		// PLAY / SERVERBOUND
-		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 36, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 43, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.placeRecipe, 36, "VarInt containerId, VarInt recipe, byte useMaxItems");
+		reg("PLAY", "SERVERBOUND", PacketType.recipeBookSeenRecipe, 43, "VarInt recipe");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC83417865, 53, "long pos, String name, String target, String pool, String finalState, String, VarInt selectionPriority, VarInt placementPriority");
 
 		// PLAY / CLIENTBOUND
@@ -96,7 +96,7 @@ public class r24w40a extends r24w39a {
 		reg("PLAY", "CLIENTBOUND", PacketType.selectSlot, 99, "byte slot");
 		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardObjective, 100, "TODO objectiveName, byte method").needsReview("NOTE(unmapped stream call p()); NOTE(if((this.method != 0 && this.method != 2)) -> else[NBT displayName, TODO(b) renderType] NOTE(unmapped stream call b()) NOTE(helper decode() consumes stream data)); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPassengers, 101, "VarInt vehicle, int[] passengers");
-		reg("PLAY", "CLIENTBOUND", PacketType.setPlayerInventory, 102, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.setPlayerInventory, 102, "VarInt slot, ItemStack contents");
 		reg("PLAY", "CLIENTBOUND", PacketType.team, 103, "TODO name, byte method").needsReview("NOTE(unmapped stream call p()); NOTE(if((shouldHavePlayerList(this.method))) -> [TODO(a) players] NOTE(unmapped stream call a())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.scoreboardScore, 104, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.setSimulationDistance, 105, "VarInt");
