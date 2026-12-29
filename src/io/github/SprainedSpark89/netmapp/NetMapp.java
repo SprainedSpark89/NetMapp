@@ -21,6 +21,7 @@ import java.util.logging.Logger;
 
 import javax.crypto.SecretKey;
 
+import io.github.SprainedSpark89.netmapp.version.base.DefinedPacket;
 import io.github.SprainedSpark89.netmapp.version.base.LegacyEncryption;
 import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketCodec;
@@ -258,6 +259,10 @@ public class NetMapp {
 		ByteBuffer readBuffer = ByteBuffer.allocate(8192).order(ByteOrder.BIG_ENDIAN);
 		long unrecognizedSince = 0L;
 		String lastPacket = "(none)";
+		// Legacy/classic targets have no keep-alive; modern clients disconnect after ~30s
+		// without a clientbound keep-alive, so the server-to-client pump synthesizes one.
+		long lastClientKeepAlive = 0L;
+		long nextClientKeepAlive = 1L;
 		try {
 			while (in.isOpen() && out.isOpen()) {
 				if (unrecognizedSince != 0L && System.currentTimeMillis() - unrecognizedSince > 3000L) {
@@ -274,7 +279,46 @@ public class NetMapp {
 					flushQueuedPackets(proxy, serverSession, out, false, link);
 				} else {
 					PacketSession clientSession = clientSessionRef.get();
-					if (clientSession != null) flushQueuedPackets(proxy, clientSession, out, true, link);
+					if (clientSession != null) {
+						flushQueuedPackets(proxy, clientSession, out, true, link);
+						if (!rawPing.get() && PacketSession.PLAY.equals(clientSession.state)
+								&& PacketCodec.isModernVersion(clientSession.version)
+								&& !PacketCodec.isModernVersion(targetVersion)) {
+							long now = System.currentTimeMillis();
+							if (lastClientKeepAlive == 0L) {
+								lastClientKeepAlive = now;
+							} else if (now - lastClientKeepAlive >= 10000L) {
+								Packet keepAlive = clientSession.version.getPacket(PacketType.keepAlive,
+										PacketSession.PLAY, Packet.CLIENTBOUND);
+								if (keepAlive != null) {
+									Class<?> firstType = keepAlive.args != null && !keepAlive.args.isEmpty()
+											? keepAlive.args.get(0) : Long.TYPE;
+									Object id = (firstType == Integer.TYPE
+											|| firstType == DefinedPacket.VarInt.class)
+													? (Object) Integer.valueOf((int) nextClientKeepAlive)
+													: (Object) Long.valueOf(nextClientKeepAlive);
+									nextClientKeepAlive++;
+									List<Object> keepValues = new ArrayList<Object>();
+									keepValues.add(id);
+									try {
+										byte[] bytes;
+										synchronized (clientSession) {
+											bytes = clientSession.encode(keepAlive, keepValues);
+										}
+										writeClient(out, bytes, link);
+										log.fine("Proxy: sent synthetic keep-alive " + id + " to "
+												+ clientSession.version.version);
+									} catch (RuntimeException e) {
+										log.log(Level.WARNING, "Proxy: could not send synthetic keep-alive to "
+												+ clientSession.version.version, e);
+									}
+								}
+								lastClientKeepAlive = now;
+							}
+						} else {
+							lastClientKeepAlive = 0L;
+						}
+					}
 				}
 				int read = in.read(readBuffer);
 				if (read > 0) {

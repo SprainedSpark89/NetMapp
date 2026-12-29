@@ -79,7 +79,9 @@ protected List<ParsedPacket> buildClassicLevelPackets(WorldSession.ClassicLevel 
 The default implementation does the full conversion, including a direct 26.2 section-format
 `worldChunk` encoder (24 sections with fixed-size palette storage, map-free heightmaps, computed
 sky light, and a chunk-cache center before the chunk burst) plus the 26.2 login/config bridge when
-a modern client logs into a classic server:
+a modern client logs into a classic server. Because classic servers send no keep-alive and modern
+clients time out after ~30 s without one, the server-to-client pump also sends a synthetic
+clientbound keep-alive every 10 s while the modern client is in PLAY and consumes its response:
 
 - concatenates the level payloads, gzip-decompresses the classic `int blockCount + blocks` array
   (`index = x + z*width + y*width*depth`) and splits it into client-space 16x16 chunk columns at
