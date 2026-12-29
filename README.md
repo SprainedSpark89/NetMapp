@@ -179,13 +179,19 @@ modern placement/destruction into classic `Place or Remove Tile` (0x05) packets:
 - 26.x/1.21.2+ serverbound creative-inventory packets (`creativeMenuSlot`, `inventoryMenuClickSlot`,
   `closeInventoryMenu`, `containerSlotStateChanged`, `placeRecipe`, `recipeBookSeenRecipe`) are
   parsed and consumed for classic targets; hotbar slots 36-44 from `creativeMenuSlot` update the
-  proxy's held-item tracker alongside serverbound `selectSlot`.
+  proxy's held-item tracker alongside serverbound `selectSlot` (unsupported block picks are cleared
+  back to empty). Other classic players are bridged too: `addPlayer` becomes a 1.19.3+ player-info
+  entry followed by a modern `addEntity` (with the 26.2 player entity-type id and LpVec3 movement),
+  and `entityTeleport` becomes a modern `PositionMoveRotation` teleport.
 
 `\give <item|id> [count] [slot]` injects an item into a hotbar slot (0-8, default the selected
 slot) using the client's own content list (`minecraft:` names, bare names, numeric item ids, and
 `name:damage`; common legacy aliases such as `red_wool` -> wool:14 and `grass_block` -> grass are
 resolved automatically). It needs a classic server or a creative client; classic clients have no
-inventory packet and are rejected with an explanation. The packet format depends on the client:
+inventory packet and are rejected with an explanation. On a classic target server only blocks that
+the target server version can actually store are accepted (for example `c0.0.15a` only has blocks
+1-18, and late-classic creative-tile restrictions also apply), and creative-inventory picks of
+other items have their hotbar slot cleared. The packet format depends on the client:
 1.21.2+ uses `setPlayerInventory` (`VarInt slot, ItemStack`), 1.7-1.21.1 and Beta 1.8+ use
 `inventoryMenuSlotContent` (window 0, slot 36+hotbar, using that version's item-stack wire form).
 `ItemStackData` now speaks the 1.20.5/24w09a+ component format (`VarInt count`, item id, component

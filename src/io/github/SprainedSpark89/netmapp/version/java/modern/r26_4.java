@@ -152,7 +152,7 @@ public class r26_4 extends r26_3 {
 		reg("PLAY", "CLIENTBOUND", PacketType.tabList, 126, "NBT header, NBT footer");
 		reg("PLAY", "CLIENTBOUND", PacketType.nbtQuery, 127, "VarInt transactionId, NBT tag");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPickup, 128, "VarInt itemId, VarInt playerId, VarInt amount");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 129, "VarInt id, TODO change, TODO relatives, byte onGround").needsReview("NOTE(unmapped codec PositionMoveRotation.STREAM_CODEC); NOTE(unmapped codec Relative.SET_STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 129, "VarInt id, double x, double y, double z, double deltaX, double deltaY, double deltaZ, float yRot, float xRot, int relatives, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.testInstanceBlockStatus, 130, "NBT status, TODO size").needsReview("NOTE(unmapped codec ByteBufCodecs.optional(Vec3i.STREAM_CODEC)); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingState, 131, "float, byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingStep, 132, "VarInt");

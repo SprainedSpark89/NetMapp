@@ -353,6 +353,8 @@ public final class PacketWriter {
 			}
 		} else if (type == DefinedPacket.Bytes.class) {
 			out.put((byte[]) value);
+		} else if (type == DefinedPacket.LpVec3.class) {
+			out.put(value instanceof byte[] ? (byte[]) value : new byte[] { 0 });
 		} else if (type == DefinedPacket.TODO.class) {
 			// Some 26.x tables still describe unresolved fields as TODO. Synthetic packets may
 			// provide their already-encoded wire bytes for such a slot (e.g. the GameProfile in

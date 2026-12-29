@@ -46,7 +46,7 @@ public class r26_3_snapshot_7 extends r26_3_snapshot_6 {
 		reg("PLAY", "CLIENTBOUND", PacketType.tabList, 124, "NBT header, NBT footer");
 		reg("PLAY", "CLIENTBOUND", PacketType.nbtQuery, 125, "VarInt transactionId, NBT tag");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPickup, 126, "VarInt itemId, VarInt playerId, VarInt amount");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 127, "VarInt id, TODO change, TODO relatives, byte onGround").needsReview("NOTE(unmapped codec PositionMoveRotation.STREAM_CODEC); NOTE(unmapped codec Relative.SET_STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 127, "VarInt id, double x, double y, double z, double deltaX, double deltaY, double deltaZ, float yRot, float xRot, int relatives, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.testInstanceBlockStatus, 128, "NBT status, TODO size").needsReview("NOTE(unmapped codec ByteBufCodecs.optional(Vec3i.STREAM_CODEC)); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingState, 129, "float, byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingStep, 130, "VarInt");

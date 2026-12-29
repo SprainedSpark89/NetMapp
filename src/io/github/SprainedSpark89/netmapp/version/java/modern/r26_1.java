@@ -110,7 +110,7 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "SERVERBOUND", PacketType.customClickAction, 68, "String id, TODO payload").needsReview("NOTE(unmapped codec UNTRUSTED_TAG_CODEC); unresolved field in args");
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.addEntity, 1, "VarInt id, long uuidMost, long uuidLeast, VarInt type, double x, double y, double z, double movement_x, double movement_y, double movement_z, byte xRot, byte yRot, byte yHeadRot, VarInt data");
+		reg("PLAY", "CLIENTBOUND", PacketType.addEntity, 1, "VarInt id, long uuidMost, long uuidLeast, VarInt type, double x, double y, double z, LpVec3 movement, byte xRot, byte yRot, byte yHeadRot, VarInt data");
 		reg("PLAY", "CLIENTBOUND", PacketType.blockEntityUpdate, 6, "long getPos, VarInt getType, NBT getTag");
 		reg("PLAY", "CLIENTBOUND", PacketType.blockEvent, 7, "long pos, byte b0, byte b1, VarInt block");
 		reg("PLAY", "CLIENTBOUND", PacketType.blockUpdate, 8, "long getPos, VarInt getBlockState");
@@ -217,7 +217,7 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "CLIENTBOUND", PacketType.tabList, 122, "NBT header, NBT footer");
 		reg("PLAY", "CLIENTBOUND", PacketType.nbtQuery, 123, "VarInt transactionId, NBT tag");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPickup, 124, "VarInt itemId, VarInt playerId, VarInt amount");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 125, "VarInt id, TODO change, TODO relatives, byte onGround").needsReview("NOTE(unmapped codec PositionMoveRotation.STREAM_CODEC); NOTE(unmapped codec Relative.SET_STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 125, "VarInt id, double x, double y, double z, double deltaX, double deltaY, double deltaZ, float yRot, float xRot, int relatives, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.testInstanceBlockStatus, 126, "NBT status, TODO size").needsReview("NOTE(unmapped codec ByteBufCodecs.optional(Vec3i.STREAM_CODEC)); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingState, 127, "float, byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingStep, 128, "VarInt");

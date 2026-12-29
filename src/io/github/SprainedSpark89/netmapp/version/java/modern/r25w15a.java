@@ -141,7 +141,7 @@ public class r25w15a extends r25w14craftmine {
 		reg("PLAY", "CLIENTBOUND", PacketType.tabList, 115, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.nbtQuery, 116, "VarInt transactionId, NBT tag");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPickup, 117, "VarInt itemId, VarInt playerId, VarInt amount");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 118, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 118, "VarInt id, double x, double y, double z, double deltaX, double deltaY, double deltaZ, float yRot, float xRot, int relatives, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.testInstanceBlockStatus, 119, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingState, 120, "float, byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingStep, 121, "VarInt");

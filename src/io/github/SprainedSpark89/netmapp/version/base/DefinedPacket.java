@@ -34,6 +34,8 @@ public class DefinedPacket extends Packet {
 	public static final class VarLong {}
 	/** Marker arg type: raw bytes filling the rest of the buffer (no length prefix). */
 	public static final class Bytes {}
+	/** Marker arg type: LpVec3 compact vector (1 byte zero, or 6 bytes + optional VarInt scale). */
+	public static final class LpVec3 {}
 
 	/**
 	 * Writer-side marker carrying an already-encoded packet body. Used for version-specific
@@ -99,6 +101,7 @@ public class DefinedPacket extends Packet {
 		if (t.equals("VarInt")) return VarInt.class;
 		if (t.equals("VarLong")) return VarLong.class;
 		if (t.equals("Bytes")) return Bytes.class;
+		if (t.equals("LpVec3")) return LpVec3.class;
 		if (t.startsWith("TODO")) return TODO.class;
 		throw new IllegalArgumentException("Unknown packet field type: " + t);
 	}

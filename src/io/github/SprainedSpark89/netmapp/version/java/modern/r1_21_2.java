@@ -172,7 +172,7 @@ public class r1_21_2 extends r1_21 {
 		reg("PLAY", "CLIENTBOUND", PacketType.tabList, 116, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.nbtQuery, 117, "VarInt transactionId, NBT tag");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityPickup, 118, "VarInt itemId, VarInt playerId, VarInt amount");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 119, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityTeleport, 119, "VarInt id, double x, double y, double z, double deltaX, double deltaY, double deltaZ, float yRot, float xRot, int relatives, byte onGround");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingState, 120, "float, byte");
 		reg("PLAY", "CLIENTBOUND", PacketType.tickingStep, 121, "VarInt");
 		reg("PLAY", "CLIENTBOUND", PacketType.transfer, 122, "String, VarInt");

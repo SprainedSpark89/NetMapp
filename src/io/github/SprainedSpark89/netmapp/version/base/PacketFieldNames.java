@@ -23,7 +23,7 @@ public final class PacketFieldNames {
 
 	private static final Set<String> TYPES = new HashSet<String>(java.util.Arrays.asList(
 		"byte[]", "short[]", "int[]", "long[]", "byte", "short", "int", "long", "float",
-		"double", "boolean", "char", "String", "NBT", "ItemStack", "VarInt", "VarLong", "TODO"));
+		"double", "boolean", "char", "String", "NBT", "ItemStack", "VarInt", "VarLong", "LpVec3", "TODO"));
 
 	private static final Map<String, String> GENERIC = new HashMap<String, String>();
 	private static final Map<PacketType, Map<String, String>> ALIASES = new HashMap<PacketType, Map<String, String>>();

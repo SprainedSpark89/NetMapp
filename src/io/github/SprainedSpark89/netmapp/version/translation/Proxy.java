@@ -145,6 +145,8 @@ public class Proxy {
 	/** 26.2 block-state/biome ids matching the bundled vanilla registry data. */
 	private static final int CONFIG_26_2_PLAINS_BIOME_ID = 40;
 	private static final int CONFIG_26_2_OVERWORLD_DIMENSION_TYPE_ID = 0;
+	/** minecraft:player entity type registry id in the bundled 26.2 configuration. */
+	private static final int CONFIG_26_2_PLAYER_ENTITY_TYPE_ID = 156;
 	/** Pending modern server teleport id awaiting an acceptTeleport from a pre-1.9 target client. */
 	private Integer pendingModernTeleportId = null;
 	/** Last known client game mode: 0 survival, 1 creative, 2 adventure, 3 spectator. */
@@ -156,6 +158,8 @@ public class Proxy {
 	private final int[] clientHotbarItemDamage = new int[9];
 	/** Classic block ids already warned about as not placeable on the target classic server version. */
 	private final Set<Integer> warnedClassicPlacements = Collections.newSetFromMap(
+			new ConcurrentHashMap<Integer, Boolean>());
+	private final Set<Integer> warnedClassicGiveItems = Collections.newSetFromMap(
 			new ConcurrentHashMap<Integer, Boolean>());
 
 	/** Last legacy clientbound teleport target (used to synthesize the legacy ack for 1.9+ acceptTeleport). */
@@ -1014,7 +1018,7 @@ public class Proxy {
 			if (sourcePacket.packetType == PacketType.selectSlot) {
 				updateClientHotbarSlot(source);
 			} else if (Packet.SERVERBOUND.equals(flow) && sourcePacket.packetType == PacketType.creativeMenuSlot) {
-				trackCreativeMenuSlot(source, sourceVer);
+				trackCreativeMenuSlot(source, sourceVer, targetVer, state);
 			}
 		}
 		if (applyWorldTransforms && sourceVer != null && targetVer != null) {
@@ -1274,6 +1278,20 @@ public class Proxy {
 		} catch (RuntimeException e) {
 			out.rawData = null;
 		}
+		// 1.19.3+ clients need a player-info entry before a PLAYER-typed Add Entity packet; classic
+		// servers just send their Add Player packet, so synthesize the profile entry first.
+		if (targetPacket.packetType == PacketType.addEntity && source.packet.packetType == PacketType.addPlayer
+				&& Packet.CLIENTBOUND.equals(flow) && sourceVer != null && "classic".equals(sourceVer.networkType)
+				&& targetVer != null && targetVer.protocolNumber == 776) {
+			Object spawnId = firstValue(fields, "id");
+			int idValue = spawnId instanceof Number ? ((Number) spawnId).intValue() : -1;
+			Object nameValue = firstValue(fields, "name");
+			if (nameValue == null) nameValue = firstValue(fields, "username");
+			if (idValue >= 0 && nameValue instanceof String && targetVer.getPacket(PacketType.playerInfoUpdate, state, flow) != null) {
+				ParsedPacket info = buildPlayerInfoUpdateBeforeSpawn((String) nameValue, targetVer, state, flow, out);
+				if (info != null) return info;
+			}
+		}
 		// A pre-1.9 client has no acceptTeleport packet. When a modern server teleported it, the
 		// legacy client's next position packet confirms the move; prepend the acceptTeleport the
 		// modern server actually requires so it does not time out the connection.
@@ -1337,6 +1355,34 @@ public class Proxy {
 			}
 		}
 		return out;
+	}
+
+	/** Builds a minimal 1.19.3+ playerInfoUpdate (ADD_PLAYER) that must precede an addEntity(player). */
+	private static ParsedPacket buildPlayerInfoUpdateBeforeSpawn(String username, Versions targetVer, String state,
+			String flow, ParsedPacket spawn) {
+		Packet infoPkt = targetVer.getPacket(PacketType.playerInfoUpdate, state, flow);
+		if (infoPkt == null) infoPkt = targetVer.getPacket(PacketType.playerInfoUpdate, PacketSession.PLAY, flow);
+		if (infoPkt == null) return null;
+		String name = username == null ? "" : username;
+		byte[] nameBytes = name.getBytes(StandardCharsets.UTF_8);
+		java.util.UUID uuid = java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+		ByteBuffer buf = ByteBuffer.allocate(64 + nameBytes.length);
+		Utils.writeVarInt(buf, 1); // actions: ADD_PLAYER (bit 0)
+		Utils.writeVarInt(buf, 1); // entries
+		buf.putLong(uuid.getMostSignificantBits());
+		buf.putLong(uuid.getLeastSignificantBits());
+		Utils.writeVarInt(buf, nameBytes.length);
+		buf.put(nameBytes);
+		Utils.writeVarInt(buf, 0); // GameProfile properties
+		byte[] body = new byte[buf.position()];
+		buf.flip();
+		buf.get(body);
+		ParsedPacket info = makePacket(infoPkt, Collections.<Object>singletonList(new DefinedPacket.RawBody(body)),
+				"proxyPlayerInfoUpdate");
+		List<ParsedPacket> follow = new ArrayList<ParsedPacket>();
+		if (spawn != null) follow.add(spawn);
+		info.followUps = follow;
+		return info;
 	}
 
 	/** Wire shape era of ItemStack fields: 0 = short id + count + short damage + NBT,
@@ -4775,7 +4821,7 @@ public class Proxy {
 		}
 	}
 
-	private void trackCreativeMenuSlot(ParsedPacket source, Versions clientVer) {
+	private void trackCreativeMenuSlot(ParsedPacket source, Versions clientVer, Versions targetVer, String state) {
 		if (source == null) return;
 		Map<String, List<Object>> fields = PacketInspector.fields(source);
 		Object slotRaw = firstValue(fields, "slotNum");
@@ -4799,10 +4845,24 @@ public class Proxy {
 		if (stack == null || stack.isEmpty() || stack.amount <= 0) {
 			clientHotbarItemIds[hotbar] = -1;
 			clientHotbarItemDamage[hotbar] = 0;
-		} else {
-			clientHotbarItemIds[hotbar] = stack.id;
-			clientHotbarItemDamage[hotbar] = stack.damage;
+			return;
 		}
+		if (targetVer != null && "classic".equals(targetVer.networkType)) {
+			int classicBlock = classicBlockForClientItem(clientVer, stack.id, stack.damage);
+			if (classicBlock <= 0 || !classicPlacementAllowed(targetVer, classicBlock)) {
+				ParsedPacket clear = buildGiveItemPacket(clientVer, state, hotbar, ItemStackData.EMPTY);
+				if (clear != null) queueToClient(clear);
+				if (warnedClassicGiveItems.add(Integer.valueOf(stack.id))) {
+					reply(clientVer, state, "Item id " + stack.id + " is not available on classic server "
+							+ targetVer.version + "; slot cleared.");
+				}
+				clientHotbarItemIds[hotbar] = -1;
+				clientHotbarItemDamage[hotbar] = 0;
+				return;
+			}
+		}
+		clientHotbarItemIds[hotbar] = stack.id;
+		clientHotbarItemDamage[hotbar] = stack.damage;
 	}
 
 	private static int[] unpackBlockPosition(Object value) {
@@ -6151,6 +6211,14 @@ public class Proxy {
 					+ ". Try a version item name or numeric item id.");
 			return;
 		}
+		if (classicServer) {
+			int classicBlock = classicBlockForClientItem(clientVer, give.stack.id, give.stack.damage);
+			if (classicBlock <= 0 || !classicPlacementAllowed(serverVer, classicBlock)) {
+				reply(clientVer, state, "Item '" + parts[1] + "' is not available on classic server "
+						+ serverVer.version + " (only blocks known to that server version can be given).");
+				return;
+			}
+		}
 		ParsedPacket packet = buildGiveItemPacket(clientVer, state, slot, give.stack);
 		if (packet == null) {
 			reply(clientVer, state, "Client " + clientVer.version + " has no supported item/inventory packet for \\give.");
@@ -7253,6 +7321,21 @@ public class Proxy {
 
 	// ------------------------------------------------------------------ special conversions
 
+	private static float rotationToDegrees(Object value) {
+		if (!(value instanceof Number)) return 0.0F;
+		if (value instanceof Float || value instanceof Double) return ((Number) value).floatValue();
+		return classicAngleToDegrees(((Number) value).intValue());
+	}
+
+	private static void putRotation(Map<String, Object> overrides, Packet targetPacket, String field, float degrees) {
+		Class<?> type = fieldType(targetPacket, field);
+		if (type == Float.TYPE || type == Double.TYPE) {
+			overrides.put(field, Float.valueOf(degrees));
+		} else if (type == Byte.TYPE) {
+			overrides.put(field, Byte.valueOf(degreesToClassicAngle(degrees)));
+		}
+	}
+
 	/**
 	 * Hook for pure-wire structural conversions. Adds values to {@code overrides} under canonical
 	 * target field names (these win over source values copied by name).
@@ -7289,6 +7372,62 @@ public class Proxy {
 			if (dat == null && source.values.size() > 1) dat = source.values.get(1);
 			if (ev instanceof Number && ((Number) ev).intValue() == 3 && dat instanceof Number) {
 				localClientGameMode = Math.round(((Number) dat).floatValue()) & 3;
+			}
+		}
+		// Legacy/classic player spawns map to the modern generic Add Entity packet. Fill the player
+		// entity type id (needed by 26.x clients, where addEntity.type is a registry id), the
+		// offline player UUID and the packed angle bytes.
+		if (targetPacket.packetType == PacketType.addEntity && source.packet.packetType == PacketType.addPlayer) {
+			if (targetVer != null && targetVer.protocolNumber == 776 && hasField(targetPacket, "type")) {
+				overrides.put("type", Integer.valueOf(CONFIG_26_2_PLAYER_ENTITY_TYPE_ID));
+			}
+			Object name = firstValue(fields, "name");
+			if (name == null) name = firstValue(fields, "username");
+			if (name instanceof String && hasField(targetPacket, "uuidMost") && hasField(targetPacket, "uuidLeast")) {
+				java.util.UUID uuid = java.util.UUID.nameUUIDFromBytes(
+						("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+				overrides.put("uuidMost", Long.valueOf(uuid.getMostSignificantBits()));
+				overrides.put("uuidLeast", Long.valueOf(uuid.getLeastSignificantBits()));
+			}
+			Object yaw = firstValue(fields, "yaw");
+			if (yaw == null) yaw = firstValue(fields, "yRot");
+			Object pitch = firstValue(fields, "pitch");
+			if (pitch == null) pitch = firstValue(fields, "xRot");
+			if (yaw instanceof Number) {
+				byte angle = (byte) (((Number) yaw).intValue() & 0xFF);
+				if (hasField(targetPacket, "yRot")) overrides.put("yRot", Byte.valueOf(angle));
+				if (hasField(targetPacket, "yHeadRot")) overrides.put("yHeadRot", Byte.valueOf(angle));
+			}
+			if (pitch instanceof Number && hasField(targetPacket, "xRot")) {
+				overrides.put("xRot", Byte.valueOf((byte) (((Number) pitch).intValue() & 0xFF)));
+			}
+		}
+		// Modern entity teleports carry PositionMoveRotation floats (degrees) from 1.21.2+;
+		// convert legacy/classic 256-step angle bytes into degrees for those target fields.
+		if (targetPacket.packetType == PacketType.entityTeleport && Packet.CLIENTBOUND.equals(flow)) {
+			Object yaw = firstValue(fields, "yaw");
+			if (yaw == null) yaw = firstValue(fields, "yRot");
+			Object pitch = firstValue(fields, "pitch");
+			if (pitch == null) pitch = firstValue(fields, "xRot");
+			if (yaw instanceof Number || pitch instanceof Number) {
+				// Target rotation fields are wire yRot then xRot; canonical names swap between
+				// older tables (yaw,pitch) and generated specs (pitch,yaw), so use field order.
+				String firstName = null, secondName = null;
+				if (targetPacket.argsDesc != null) {
+					for (String n : targetPacket.argsDesc) {
+						if (n == null) continue;
+						if ("yaw".equals(n) || "pitch".equals(n) || "yRot".equals(n) || "xRot".equals(n)) {
+							if (firstName == null) firstName = n;
+							else if (secondName == null) secondName = n;
+						}
+					}
+				}
+				if (firstName != null && yaw instanceof Number) {
+					putRotation(overrides, targetPacket, firstName, rotationToDegrees(yaw));
+				}
+				if (secondName != null && pitch instanceof Number) {
+					putRotation(overrides, targetPacket, secondName, rotationToDegrees(pitch));
+				}
 			}
 		}
 		// Modern 1.7+ "login" PLAY packet is Join Game, while the legacy "login" packet is the
@@ -7978,7 +8117,8 @@ public class Proxy {
 		// for addPlayer (filled in the metadata block below) and a deterministic UUID otherwise.
 		if (!source.packet.isModern() && targetPacket.isModern()
 				&& hasField(targetPacket, "uuidMost") && hasField(targetPacket, "uuidLeast")
-				&& firstValue(fields, "uuidMost") == null && targetPacket.packetType != PacketType.addPlayer) {
+				&& firstValue(fields, "uuidMost") == null && !overrides.containsKey("uuidMost")
+				&& targetPacket.packetType != PacketType.addPlayer) {
 			Object sid = firstValue(fields, "id");
 			Object stype = firstValue(fields, "type");
 			String seed = "NetMapp:" + targetPacket.packetType + ":" + sid + ":" + stype;
@@ -8591,6 +8731,7 @@ public class Proxy {
 		// marker (short -1) by the item-stack writers. Generic byte[] writers treat null as empty.
 		if (type == byte[].class) return null;
 		if (type == DefinedPacket.Bytes.class) return new byte[0];
+		if (type == DefinedPacket.LpVec3.class) return new byte[] { 0 };
 		if (type == short[].class) return new short[0];
 		if (type == int[].class) return new int[0];
 		if (type == long[].class) return new long[0];
@@ -8637,6 +8778,11 @@ public class Proxy {
 			return raw instanceof ItemStackData ? raw : ItemStackData.EMPTY;
 		}
 		if (type == DefinedPacket.Bytes.class) return raw instanceof byte[] ? raw : new byte[0];
+		if (type == DefinedPacket.LpVec3.class) {
+			if (raw instanceof byte[] && ((byte[]) raw).length > 0) return raw;
+			if (raw instanceof byte[] || raw instanceof Number) return raw;
+			return new byte[] { 0 };
+		}
 		return raw;
 	}
 

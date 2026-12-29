@@ -21,7 +21,7 @@ public class r25w32a extends r25w31a {
 		this.protocolNumber = 1073742085;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.addEntity, 1, "TODO id, TODO uuid, double x, double y, double z, TODO movement, byte xRot, byte yRot, byte yHeadRot, TODO data").needsReview("NOTE(unmapped stream call m()); NOTE(unmapped stream call o()); NOTE(helper decode() consumes stream data); NOTE(unmapped stream call l()); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.addEntity, 1, "VarInt id, long uuidMost, long uuidLeast, VarInt type, double x, double y, double z, LpVec3 movement, byte xRot, byte yRot, byte yHeadRot, VarInt data");
 		reg("PLAY", "CLIENTBOUND", PacketType.bossEvent, 9, "TODO id, TODO").needsReview("NOTE(unmapped stream call o()); NOTE(unmapped stream call b()); NOTE(helper decode() consumes stream data); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.inventoryMenuSlotContent, 20, "VarInt containerId, VarInt stateId, short slot, ItemStack itemStack");
 		reg("PLAY", "CLIENTBOUND", PacketType.damageEvent, 25, "TODO, TODO").needsReview("NOTE(unmapped stream call m()); NOTE(helper decode() consumes stream data); NOTE(unmapped stream call b()); unresolved field in args");

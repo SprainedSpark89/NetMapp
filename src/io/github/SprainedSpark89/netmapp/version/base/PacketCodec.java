@@ -373,6 +373,31 @@ public final class PacketCodec {
 			out.values.add(item);
 			desc.append("ItemStack: ").append(item).append(", ");
 
+		} else if (arg == DefinedPacket.LpVec3.class) {
+			if (buf.remaining() < 1) throw new BufferUnderflowException();
+			int start = buf.position();
+			int low = buf.get(start) & 0xFF;
+			int len = 1;
+			if (low != 0) {
+				len = 6; // low byte + middle byte + unsigned int
+				if ((low & 4) != 0) {
+					int p = start + 6;
+					int guard = 0;
+					while (true) {
+						if (p >= buf.limit()) throw new BufferUnderflowException();
+						int b = buf.get(p++) & 0xFF;
+						if ((b & 0x80) == 0) break;
+						if (++guard > 5) throw new IllegalStateException("VarInt too long in LpVec3");
+					}
+					len = p - start;
+				}
+			}
+			if (buf.remaining() < len) throw new BufferUnderflowException();
+			byte[] raw = new byte[len];
+			buf.get(raw);
+			out.values.add(raw);
+			desc.append("LpVec3[").append(len).append("], ");
+
 		} else if (arg == DefinedPacket.Bytes.class) {
 			int len = buf.remaining();
 			// Legacy plugin messages (customPayload: channel, short dataLength, raw data) are
