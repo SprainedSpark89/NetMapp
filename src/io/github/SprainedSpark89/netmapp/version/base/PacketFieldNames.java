@@ -95,6 +95,9 @@ public final class PacketFieldNames {
 		alias(PacketType.attachEntity, "type", "type");
 		alias(PacketType.blockEntityUpdate);
 		alias(PacketType.blockEntityUpdate, "byte", "type");
+		alias(PacketType.blockEntityUpdate, "getpos", "pos");
+		alias(PacketType.blockEntityUpdate, "gettype", "type");
+		alias(PacketType.blockEntityUpdate, "gettag", "nbt");
 		alias(PacketType.blockEntityUpdate, "compressednbt", "nbt");
 		alias(PacketType.blockEntityUpdate, "compressednbtlength", "nbtLength");
 		alias(PacketType.blockEntityUpdate, "datatype", "type");
@@ -124,6 +127,8 @@ public final class PacketFieldNames {
 		alias(PacketType.blockMiningProgress, "progress", "progress");
 		alias(PacketType.blockUpdate);
 		alias(PacketType.blockUpdate, "blockid", "blockId");
+		alias(PacketType.blockUpdate, "getpos", "pos");
+		alias(PacketType.blockUpdate, "getblockstate", "blockState");
 		alias(PacketType.blockUpdate, "i", "x");
 		alias(PacketType.blockUpdate, "j", "y");
 		alias(PacketType.blockUpdate, "k", "z");

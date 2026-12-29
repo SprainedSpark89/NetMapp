@@ -24,7 +24,7 @@ public class r26_2 extends r26_1 {
 		reg("PLAY", "SERVERBOUND", PacketType.spectatorAction, 62, "TODO spectateEntityId").needsReview("NOTE(unmapped codec ByteBufCodecs.OPTIONAL_VAR_INT); unresolved field in args");
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 49, "int i, byte b, VarInt varInt, varInt * [String string], VarInt varInt2, VarInt varInt3, VarInt varInt4, byte b2, byte b3, byte b4, byte b5, byte b6");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 49, "int id, byte hardcore, VarInt levelCount, levelCount * [String levelName], VarInt maxPlayerCount, VarInt viewDistance, VarInt simulationDistance, byte reducedDebugInfo, byte showDeathScreen, byte doLimitedCrafting, VarInt dimensionType, String dimension, long seed, byte gameType, byte previousGameType, byte isDebug, byte isFlat, byte hasLastDeath, if hasLastDeath [String deathDimension, long deathPosition], VarInt portalCooldown, VarInt seaLevel, byte onlineMode, byte enforcesSecureChat");
 		reg("PLAY", "CLIENTBOUND", PacketType.team, 109, "String name, byte method").needsReview("NOTE(if((shouldHaveParameters(this.method))) ->  NOTE(helper decode() consumes stream data)); NOTE(if((shouldHavePlayerList(this.method))) -> [TODO(readList) players] NOTE(unmapped stream call readList()))");
 
 		// LOGIN / CLIENTBOUND

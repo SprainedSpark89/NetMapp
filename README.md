@@ -76,7 +76,10 @@ protected List<ParsedPacket> buildClassicLevelPackets(WorldSession.ClassicLevel 
         Versions targetVer, String targetState, String flow)
 ```
 
-The default implementation now does the full conversion:
+The default implementation does the full conversion, including a direct 26.2 section-format
+`worldChunk` encoder (24 sections with fixed-size palette storage, map-free heightmaps, computed
+sky light, and a chunk-cache center before the chunk burst) plus the 26.2 login/config bridge when
+a modern client logs into a classic server:
 
 - concatenates the level payloads, gzip-decompresses the classic `int blockCount + blocks` array
   (`index = x + z*width + y*width*depth`) and splits it into client-space 16x16 chunk columns at

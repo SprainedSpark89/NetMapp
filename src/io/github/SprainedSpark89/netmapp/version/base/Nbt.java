@@ -75,6 +75,30 @@ public final class Nbt {
 	}
 
 	/**
+	 * Network "any tag" form introduced in the 25w07a/26.1 protocol range: the root type byte is
+	 * followed directly by its payload with no root name ({@code NbtIo.readAnyTag}); TAG_End means
+	 * null.
+	 */
+	public static Nbt readUnnamed(ByteBuffer buf) {
+		need(buf, 1);
+		byte type = buf.get();
+		if (type == TAG_END) return null;
+		Nbt root = new Nbt();
+		root.type = type;
+		root.name = "";
+		root.value = readPayload(type, buf, root);
+		return root;
+	}
+
+	/**
+	 * True for protocols whose network NBT wire form is the unnamed "any tag" encoding used by
+	 * {@code NbtIo.readAnyTag}/{@code writeAnyTag}: 25w07a snapshots and later plus 26.1+ releases.
+	 */
+	public static boolean usesUnnamedWire(int protocol) {
+		return (protocol >= 775 && protocol < 1_000_000) || protocol >= 1_073_742_058;
+	}
+
+	/**
 	 * Last protocol number whose network NBT uses 1.7's format (short length + gzip-compressed
 	 * named tag, short {@code -1} for null). This covers 13w41a through 14w28a (protocols 0-27),
 	 * including all 1.7.x releases. Starting with 14w28b (protocol 28) the network form is a raw
@@ -103,6 +127,7 @@ public final class Nbt {
 			buf.get(compressed);
 			return readGzip(compressed);
 		}
+		if (usesUnnamedWire(protocol)) return readUnnamed(buf);
 		return readNamed(buf);
 	}
 
@@ -121,7 +146,21 @@ public final class Nbt {
 			out.put(compressed);
 			return;
 		}
+		if (usesUnnamedWire(protocol)) {
+			writeUnnamed(out, nbt);
+			return;
+		}
 		writeNamed(out, nbt);
+	}
+
+	/** Writes the unnamed "any tag" network form: TAG_End for null, otherwise type + payload. */
+	public static void writeUnnamed(ByteBuffer out, Nbt nbt) {
+		if (nbt == null) {
+			out.put(TAG_END);
+			return;
+		}
+		out.put(nbt.type);
+		writePayload(out, nbt.type, nbt.value, nbt);
 	}
 
 	/** Uncompresses a 1.7-style gzip NBT byte array and parses its named root tag. */

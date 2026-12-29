@@ -33,6 +33,19 @@ public class PacketSession {
 	public volatile String state;
 	/** Active 1.7+ compression threshold, or {@code -1} when compression is disabled. */
 	public volatile int compressionThreshold = -1;
+	/**
+	 * True after loginSuccess was exchanged for 1.20.2+ and before the client's serverbound
+	 * loginAcknowledged arrives. The acknowledgement is still encoded with the LOGIN table even
+	 * though the session already moved to CONFIGURATION.
+	 */
+	private volatile boolean awaitingLoginAck;
+	/**
+	 * True after we sent clientbound finishConfiguration and before the remote client's
+	 * serverbound finishConfiguration arrives. The client's remaining CONFIGURATION packets
+	 * (brand, client settings, ...) must still be decoded with the CONFIGURATION table even
+	 * though the server-side session already moved to PLAY.
+	 */
+	private volatile boolean awaitingClientFinishAck;
 	public PacketListener listener;
 
 	public PacketSession(Versions version, PacketListener listener) {
@@ -43,8 +56,32 @@ public class PacketSession {
 
 	/** Reads and transitions one packet; returns null when the buffer only holds a partial packet. */
 	public ParsedPacket read(ByteBuffer in, String flow) {
-		ParsedPacket parsed = PacketCodec.read(version, state, flow, compressionThreshold, in);
-		if (parsed != null) afterRead(parsed);
+		String readState = state;
+		boolean serverbound = Packet.SERVERBOUND.equals(flow);
+		if (serverbound && version != null && version.protocolNumber >= 764) {
+			if (awaitingLoginAck) {
+				// The first serverbound packet after loginSuccess is loginAcknowledged in LOGIN,
+				// even if we already queued configuration data + finishConfiguration behind it.
+				readState = LOGIN;
+			} else if (awaitingClientFinishAck) {
+				// Keep decoding the client's trailing configuration packets with CONFIGURATION
+				// until its finishConfiguration acknowledgement arrives.
+				readState = CONFIGURATION;
+			}
+		}
+		ParsedPacket parsed = PacketCodec.read(version, readState, flow, compressionThreshold, in);
+		if (parsed != null && parsed.packet != null) {
+			PacketType type = parsed.packet.packetType;
+			if (serverbound && type == PacketType.loginAcknowledged) {
+				awaitingLoginAck = false;
+			}
+			if (serverbound && type == PacketType.finishConfiguration && awaitingClientFinishAck
+					&& CONFIGURATION.equals(parsed.packet.state)) {
+				awaitingClientFinishAck = false;
+				state = PLAY;
+			}
+			afterRead(parsed);
+		}
 		return parsed;
 	}
 
@@ -87,8 +124,13 @@ public class PacketSession {
 			applyCompressionThreshold(values.get(0));
 		} else if (type == PacketType.loginSuccess && LOGIN.equals(state)) {
 			// 1.20.2+ (protocol 764) inserts the CONFIGURATION phase between LOGIN and PLAY.
-			state = (version != null && version.protocolNumber >= 764) ? CONFIGURATION : PLAY;
+			boolean modernConfig = version != null && version.protocolNumber >= 764;
+			state = modernConfig ? CONFIGURATION : PLAY;
+			if (modernConfig && Packet.CLIENTBOUND.equals(parsed.packet.flow)) awaitingLoginAck = true;
+		} else if (type == PacketType.loginAcknowledged) {
+			awaitingLoginAck = false;
 		} else if (type == PacketType.finishConfiguration && CONFIGURATION.equals(state)) {
+			awaitingClientFinishAck = false;
 			state = PLAY;
 		} else if ((type == PacketType.startConfiguration || type == PacketType.configurationAcknowledged)
 				&& PLAY.equals(state)) {
@@ -104,9 +146,15 @@ public class PacketSession {
 		} else if (type == PacketType.compressionThreshold && values != null && !values.isEmpty()) {
 			applyCompressionThreshold(values.get(0));
 		} else if (type == PacketType.loginSuccess && LOGIN.equals(state)) {
-			state = (version != null && version.protocolNumber >= 764) ? CONFIGURATION : PLAY;
+			boolean modernConfig = version != null && version.protocolNumber >= 764;
+			state = modernConfig ? CONFIGURATION : PLAY;
+			if (modernConfig && Packet.CLIENTBOUND.equals(packet.flow)) awaitingLoginAck = true;
+		} else if (type == PacketType.loginAcknowledged) {
+			awaitingLoginAck = false;
 		} else if (type == PacketType.finishConfiguration && CONFIGURATION.equals(state)) {
+			boolean toClient = Packet.CLIENTBOUND.equals(packet.flow);
 			state = PLAY;
+			if (toClient && version != null && version.protocolNumber >= 764) awaitingClientFinishAck = true;
 		} else if ((type == PacketType.startConfiguration || type == PacketType.configurationAcknowledged)
 				&& PLAY.equals(state)) {
 			state = CONFIGURATION;

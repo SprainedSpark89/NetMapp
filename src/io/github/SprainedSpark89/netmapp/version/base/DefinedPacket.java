@@ -35,6 +35,20 @@ public class DefinedPacket extends Packet {
 	/** Marker arg type: raw bytes filling the rest of the buffer (no length prefix). */
 	public static final class Bytes {}
 
+	/**
+	 * Writer-side marker carrying an already-encoded packet body. Used for version-specific
+	 * hand-built packets (configuration sync data, 26.x chunk payloads, 26.x teleport packets)
+	 * whose wire format cannot yet be expressed by the generic field layout. Never stored in a
+	 * generated packet's arg list.
+	 */
+	public static final class RawBody {
+		public final byte[] data;
+
+		public RawBody(byte[] data) {
+			this.data = data == null ? new byte[0] : data;
+		}
+	}
+
 	public DefinedPacket(PacketType type, int id, String spec) {
 		super(new ArrayList<Class<?>>(), new ArrayList<String>());
 		this.packetType = type;

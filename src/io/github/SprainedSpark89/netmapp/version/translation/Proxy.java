@@ -136,6 +136,14 @@ public class Proxy {
 			});
 	/** Sky-light flag for chunks sent to a modern client, from the legacy server's current dimension. */
 	private volatile boolean targetHasSkyLight = true;
+
+	/** 26.2 configuration-sync payloads (enabled features, registry data, tags) from the bundled resource. */
+	private static final Object CONFIG_26_2_LOCK = new Object();
+	private static volatile int[] config262Kinds;
+	private static volatile byte[][] config262Bodies;
+	/** 26.2 block-state/biome ids matching the bundled vanilla registry data. */
+	private static final int CONFIG_26_2_PLAINS_BIOME_ID = 40;
+	private static final int CONFIG_26_2_OVERWORLD_DIMENSION_TYPE_ID = 0;
 	/** Pending modern server teleport id awaiting an acceptTeleport from a pre-1.9 target client. */
 	private Integer pendingModernTeleportId = null;
 
@@ -641,13 +649,17 @@ public class Proxy {
 
 	/**
 	 * Bridges a legacy server's login response to a modern client: emits Login Success in LOGIN
-	 * state followed by the PLAY Join Game packet.
+	 * state followed by the PLAY Join Game packet. For 1.20.2+ the CONFIGURATION phase is
+	 * bridged too; 26.2 receives the bundled vanilla registry/tag data so its synced dynamic
+	 * registries match the 26.2 block-state/biome ids used by the classic->modern world bridge.
 	 */
 	public List<ParsedPacket> bridgeLegacyLoginReplyToModern(ParsedPacket source, Versions targetVer) {
 		if (source == null || source.packet == null || targetVer == null || !PacketCodec.isModernVersion(targetVer)) return null;
 		Packet success = targetVer.getPacket(PacketType.loginSuccess, PacketSession.LOGIN, Packet.CLIENTBOUND);
 		Packet join = targetVer.getPacket(PacketType.login, PacketSession.PLAY, Packet.CLIENTBOUND);
 		if (success == null && join == null) return null;
+		boolean target262 = isConfig262Target(targetVer);
+		boolean modernConfig = targetVer.protocolNumber >= 764;
 		String username = fieldString(source, "username", "name");
 		if (username == null || username.isEmpty()) username = loginUsername == null ? "" : loginUsername;
 		int entityId = fieldInt(source, 0, "protocolOrPlayerId", "id", "entityId");
@@ -658,40 +670,205 @@ public class Proxy {
 		int difficulty = fieldInt(source, 0, "difficulty");
 		int maxPlayers = fieldInt(source, 20, "maxPlayerCount", "maxPlayers");
 		List<ParsedPacket> out = new ArrayList<ParsedPacket>();
+		// 26.2 registry payloads are ~157 KB; enable the normal 256-byte modern compression so
+		// the compressed frames stay small (the client handles the threshold before loginSuccess).
+		if (target262) {
+			Packet compression = targetVer.getPacket(PacketType.compressionThreshold, PacketSession.LOGIN, Packet.CLIENTBOUND);
+			if (compression != null) {
+				ParsedPacket cp = new ParsedPacket();
+				cp.packet = compression;
+				cp.values.add(Integer.valueOf(256));
+				cp.textDescriptor = "compressionThreshold";
+				out.add(cp);
+			}
+		}
+		java.util.UUID profileUuid = java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + username)
+				.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		java.util.UUID sessionUuid = java.util.UUID.nameUUIDFromBytes(("NetMappSession:" + username)
+				.getBytes(java.nio.charset.StandardCharsets.UTF_8));
 		if (success != null) {
 			ParsedPacket sp = new ParsedPacket();
 			sp.packet = success;
-			String uuid = java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + username)
-					.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
-			for (int i = 0; i < success.args.size(); i++) {
-				Class<?> type = success.args.get(i);
-				String name = i < success.argsDesc.size() ? success.argsDesc.get(i) : "";
-				Object value = defaultValue(type);
-				if ("uuid".equals(name) || (i == 0 && "string".equals(name))) value = uuid;
-				else if ("username".equals(name) || "name".equals(name) || (i == 1 && "string2".equals(name))) value = username;
-				sp.values.add(coerce(value, type));
+			sp.textDescriptor = "loginSuccess";
+			boolean hasTodo = success.args != null && success.args.contains(DefinedPacket.TODO.class);
+			if (hasTodo) {
+				byte[] profile = encodeGameProfile(profileUuid, username);
+				for (int i = 0; i < success.args.size(); i++) {
+					Class<?> type = success.args.get(i);
+					String name = i < success.argsDesc.size() ? success.argsDesc.get(i) : "";
+					Object value;
+					if (type == DefinedPacket.TODO.class || "gameProfile".equals(name)) {
+						value = profile;
+					} else if ("sessionIdMost".equals(name) || "uuidMost".equals(name)) {
+						value = Long.valueOf(sessionUuid.getMostSignificantBits());
+					} else if ("sessionIdLeast".equals(name) || "uuidLeast".equals(name)) {
+						value = Long.valueOf(sessionUuid.getLeastSignificantBits());
+					} else if ("uuid".equals(name)) {
+						value = profileUuid.toString();
+					} else if ("username".equals(name) || "name".equals(name)) {
+						value = username;
+					} else {
+						value = defaultValue(type);
+					}
+					sp.values.add(coerce(value, type));
+				}
+			} else {
+				String uuid = profileUuid.toString();
+				for (int i = 0; i < success.args.size(); i++) {
+					Class<?> type = success.args.get(i);
+					String name = i < success.argsDesc.size() ? success.argsDesc.get(i) : "";
+					Object value = defaultValue(type);
+					if ("uuid".equals(name) || (i == 0 && "string".equals(name))) value = uuid;
+					else if ("username".equals(name) || "name".equals(name) || (i == 1 && "string2".equals(name))) value = username;
+					sp.values.add(coerce(value, type));
+				}
 			}
 			out.add(sp);
+		}
+		if (modernConfig) {
+			if (target262) {
+				out.addAll(buildConfigPackets262(targetVer));
+			}
+			Packet finish = targetVer.getPacket(PacketType.finishConfiguration, PacketSession.CONFIGURATION, Packet.CLIENTBOUND);
+			if (finish != null) {
+				ParsedPacket fp = new ParsedPacket();
+				fp.packet = finish;
+				fp.textDescriptor = "finishConfiguration";
+				out.add(fp);
+			}
 		}
 		if (join != null) {
 			ParsedPacket jp = new ParsedPacket();
 			jp.packet = join;
-			for (int i = 0; i < join.args.size(); i++) {
-				Class<?> type = join.args.get(i);
-				String name = i < join.argsDesc.size() ? join.argsDesc.get(i) : "";
-				Object value = defaultValue(type);
-				if ("id".equals(name) || "gameVersion".equals(name) || "entityId".equals(name)) value = Integer.valueOf(entityId);
-				else if ("gameMode".equals(name)) value = Integer.valueOf(gameMode);
-				else if ("dimension".equals(name)) value = Integer.valueOf(dimension);
-				else if ("difficulty".equals(name)) value = Integer.valueOf(difficulty);
-				else if ("maxPlayerCount".equals(name) || "maxPlayers".equals(name)) value = Integer.valueOf(maxPlayers);
-				else if ("levelType".equals(name) || "worldType".equals(name) || "generatorType".equals(name)) value = "default";
-				else if ("reducedDebugInfo".equals(name)) value = Integer.valueOf(0);
-				jp.values.add(coerce(value, type));
+			jp.textDescriptor = "joinGame";
+			if (join.layout != null) {
+				Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+				String dimensionKey = dimension == -1 ? "minecraft:the_nether"
+						: dimension == 1 ? "minecraft:the_end" : "minecraft:overworld";
+				// 26.x reserves entity id 0 as "unassigned" (Entity.getId throws); vanilla starts at 1.
+				int localEntityId = entityId != 0 ? entityId : 1;
+				overrides.put("id", Integer.valueOf(localEntityId));
+				overrides.put("hardcore", Byte.valueOf((byte) 0));
+				overrides.put("levelCount", Integer.valueOf(1));
+				overrides.put("levelName", dimensionKey);
+				overrides.put("maxPlayerCount", Integer.valueOf(maxPlayers));
+				overrides.put("viewDistance", Integer.valueOf(8));
+				overrides.put("simulationDistance", Integer.valueOf(8));
+				overrides.put("reducedDebugInfo", Byte.valueOf((byte) 0));
+				overrides.put("showDeathScreen", Byte.valueOf((byte) 1));
+				overrides.put("doLimitedCrafting", Byte.valueOf((byte) 0));
+				overrides.put("dimensionType", Integer.valueOf(dimension == -1 ? 3
+						: dimension == 1 ? 2 : CONFIG_26_2_OVERWORLD_DIMENSION_TYPE_ID));
+				overrides.put("dimension", dimensionKey);
+				overrides.put("seed", Long.valueOf(0L));
+				overrides.put("gameType", Byte.valueOf((byte) (gameMode & 3)));
+				overrides.put("previousGameType", Byte.valueOf((byte) -1));
+				overrides.put("isDebug", Byte.valueOf((byte) 0));
+				overrides.put("isFlat", Byte.valueOf((byte) 0));
+				overrides.put("hasLastDeath", Byte.valueOf((byte) 0));
+				overrides.put("portalCooldown", Integer.valueOf(0));
+				overrides.put("seaLevel", Integer.valueOf(63));
+				overrides.put("onlineMode", Byte.valueOf((byte) 0));
+				overrides.put("enforcesSecureChat", Byte.valueOf((byte) 0));
+				jp.values = buildTargetValues(join, new LinkedHashMap<String, List<Object>>(), overrides);
+			} else {
+				for (int i = 0; i < join.args.size(); i++) {
+					Class<?> type = join.args.get(i);
+					String name = i < join.argsDesc.size() ? join.argsDesc.get(i) : "";
+					Object value = defaultValue(type);
+					if ("id".equals(name) || "gameVersion".equals(name) || "entityId".equals(name)) value = Integer.valueOf(entityId);
+					else if ("gameMode".equals(name)) value = Integer.valueOf(gameMode);
+					else if ("dimension".equals(name)) value = Integer.valueOf(dimension);
+					else if ("difficulty".equals(name)) value = Integer.valueOf(difficulty);
+					else if ("maxPlayerCount".equals(name) || "maxPlayers".equals(name)) value = Integer.valueOf(maxPlayers);
+					else if ("levelType".equals(name) || "worldType".equals(name) || "generatorType".equals(name)) value = "default";
+					else if ("reducedDebugInfo".equals(name)) value = Integer.valueOf(0);
+					jp.values.add(coerce(value, type));
+				}
 			}
 			out.add(jp);
 		}
 		return out;
+	}
+
+	private static boolean isConfig262Target(Versions targetVer) {
+		return targetVer != null && targetVer.protocolNumber == 776;
+	}
+
+	/** Encodes a GameProfile for the 26.1+ loginSuccess codec: UUID, name, property count 0. */
+	private static byte[] encodeGameProfile(java.util.UUID uuid, String username) {
+		byte[] nameBytes = (username == null ? "" : username).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		ByteBuffer buf = ByteBuffer.allocate(16 + 5 + nameBytes.length + 5);
+		buf.putLong(uuid.getMostSignificantBits());
+		buf.putLong(uuid.getLeastSignificantBits());
+		Utils.writeVarInt(buf, nameBytes.length);
+		buf.put(nameBytes);
+		Utils.writeVarInt(buf, 0);
+		byte[] out = new byte[buf.position()];
+		buf.flip();
+		buf.get(out);
+		return out;
+	}
+
+	/** Loads and emits the bundled 26.2 configuration-sync packets (features, registries, tags). */
+	private List<ParsedPacket> buildConfigPackets262(Versions targetVer) {
+		ensureConfig262Loaded();
+		int[] kinds = config262Kinds;
+		byte[][] bodies = config262Bodies;
+		List<ParsedPacket> out = new ArrayList<ParsedPacket>();
+		if (kinds == null || bodies == null) return out;
+		for (int i = 0; i < kinds.length; i++) {
+			PacketType type = kinds[i] == 0 ? PacketType.updateEnabledFeatures
+					: kinds[i] == 1 ? PacketType.registryData : PacketType.tags;
+			Packet p = targetVer.getPacket(type, PacketSession.CONFIGURATION, Packet.CLIENTBOUND);
+			if (p == null) continue;
+			ParsedPacket pp = new ParsedPacket();
+			pp.packet = p;
+			pp.values.add(new DefinedPacket.RawBody(bodies[i]));
+			pp.textDescriptor = "config262_" + type;
+			out.add(pp);
+		}
+		return out;
+	}
+
+	private static void ensureConfig262Loaded() {
+		if (config262Bodies != null) return;
+		synchronized (CONFIG_26_2_LOCK) {
+			if (config262Bodies != null) return;
+			InputStream raw = Proxy.class.getResourceAsStream("config_26_2.bin.gz");
+			if (raw == null) raw = Proxy.class.getResourceAsStream("/io/github/SprainedSpark89/netmapp/version/translation/config_26_2.bin.gz");
+			if (raw == null) {
+				config262Kinds = new int[0];
+				config262Bodies = new byte[0][];
+				return;
+			}
+			try {
+				byte[] inflated;
+				java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+				try (GZIPInputStream gzip = new GZIPInputStream(raw)) {
+					byte[] chunk = new byte[8192];
+					int n;
+					while ((n = gzip.read(chunk)) > 0) bytes.write(chunk, 0, n);
+				}
+				inflated = bytes.toByteArray();
+				ByteBuffer buf = ByteBuffer.wrap(inflated);
+				int count = Utils.readVarInt(buf);
+				int[] kinds = new int[count];
+				byte[][] bodies = new byte[count][];
+				for (int i = 0; i < count; i++) {
+					kinds[i] = buf.get() & 0xFF;
+					int len = Utils.readVarInt(buf);
+					byte[] body = new byte[len];
+					buf.get(body);
+					bodies[i] = body;
+				}
+				config262Kinds = kinds;
+				config262Bodies = bodies;
+			} catch (IOException | RuntimeException e) {
+				config262Kinds = new int[0];
+				config262Bodies = new byte[0][];
+			}
+		}
 	}
 
 	private static Object fieldValue(ParsedPacket source, String... names) {
@@ -771,6 +948,12 @@ public class Proxy {
 		// Local proxy commands: client chat starting with '\' is handled here and never forwarded.
 		if (commandsEnabled && Packet.SERVERBOUND.equals(flow) && sourcePacket.packetType == PacketType.chatMessage) {
 			String text = fieldString(source, "message");
+			if (text == null) {
+				List<Object> layoutMessages = PacketInspector.fields(source).get("message");
+				if (layoutMessages != null && !layoutMessages.isEmpty() && layoutMessages.get(0) instanceof String) {
+					text = (String) layoutMessages.get(0);
+				}
+			}
 			if (text != null && handleProxyCommand(text, sourceVer, targetVer, state, flow)) {
 				return ParsedPacket.consumed();
 			}
@@ -806,10 +989,54 @@ public class Proxy {
 				if (isClassicLevelPacket(sourcePacket)) {
 					return handleClassicLevelPacket(source, sourceVer, targetVer, state, flow);
 				}
+			} else if (!sourceClassic && targetClassic && Packet.SERVERBOUND.equals(flow)
+					&& sourcePacket.isModern()) {
+				// Modern client -> classic server: modern movement is converted to the classic
+				// fixed-point self move packet; modern-only control packets are consumed.
+				if (sourcePacket.packetType == PacketType.acceptTeleport) return ParsedPacket.consumed();
+				if (isMovementPacketType(sourcePacket.packetType)) {
+					ParsedPacket modernMove = bridgeModernSelfMoveToClassic(source, sourceVer, targetVer, state);
+					if (modernMove != null) return modernMove;
+				}
+				switch (sourcePacket.packetType) {
+				case clientSettings:
+				case customPayload:
+				case keepAlive:
+				case pong:
+				case clientTickEnd:
+				case playerInput:
+				case playerLoaded:
+				case chunkBatchReceived:
+				case playerMovementAction:
+				case ping:
+				case playerAbilities:
+				case chatSessionUpdate:
+				case clientStatus:
+				case armSwing:
+				case playerHandAction:
+				case playerUseBlock:
+				case playerUseItem:
+				case playerInteractEntity:
+				case pickItemFromBlock:
+				case pickItemFromEntity:
+				case selectSlot:
+					return ParsedPacket.consumed();
+				default:
+					break;
+				}
 			}
 		}
 
+		// Classic protocol 0x01 "blank" padding/heartbeat has no semantic payload or modern target.
+		if (sourcePacket.packetType == PacketType.blank) return ParsedPacket.consumed();
 		Packet targetPacket = findTarget(targetVer, sourcePacket, state, flow);
+		// 0.0.15a predates classic chat; swallow modern chat/command packets instead of warning.
+		if (targetPacket == null && Packet.SERVERBOUND.equals(flow) && targetVer != null
+				&& "classic".equals(targetVer.networkType) && sourcePacket.isModern()
+				&& (sourcePacket.packetType == PacketType.chatMessage
+						|| sourcePacket.packetType == PacketType.chatCommand)) {
+			return ParsedPacket.consumed();
+		}
 		// 1.7/1.8 servers send the joined initial chunks in one bulk worldChunks packet.
 		// Cross-era bulk transfers (1.7 <-> 1.8) need the zlib/grouped-section payload and
 		// the raw 16-bit-state payload converted into each other; 1.9+ clients only know the
@@ -2424,6 +2651,13 @@ public class Proxy {
 		return "{\"text\":\"" + escapeJson(text) + "\"}";
 	}
 
+	/** Builds the NBT text-component ({text:"..."}) used by 1.20.3+/26.x chat and disconnect packets. */
+	private static Nbt legacyTextToNbtComponent(String text) {
+		List<Object> children = new ArrayList<Object>();
+		children.add(new Nbt(Nbt.TAG_STRING, "text", text == null ? "" : text));
+		return new Nbt(Nbt.TAG_COMPOUND, "", children);
+	}
+
 	/**
 	 * Converts a beta legacy server-list ping response ({@code motd§online§max} in a disconnect
 	 * packet) into a modern STATUS response JSON packet for the client.
@@ -2798,6 +3032,14 @@ public class Proxy {
 			if (target == null) target = targetVer.getPacket(sourcePacket.packetType, state, Packet.CLIENTBOUND);
 		}
 		if (target == null) target = movementFallbackTarget(targetVer, sourcePacket, state, flow);
+		// Semantic fallbacks for packet families that were replaced in newer protocols.
+		if (target == null && Packet.CLIENTBOUND.equals(flow)) {
+			if (sourcePacket.packetType == PacketType.chatMessage) {
+				target = targetVer.getPacket(PacketType.systemChat, state, flow);
+			} else if (sourcePacket.packetType == PacketType.addPlayer) {
+				target = targetVer.getPacket(PacketType.addEntity, state, flow);
+			}
+		}
 		return target;
 	}
 
@@ -3036,12 +3278,37 @@ public class Proxy {
 		boolean flattenedTarget = !directTranslation && !fullColumn && targetVer.protocolNumber >= 346;
 		Versions stateTarget = flattenedTarget ? (targetVer.protocolNumber >= 440 ? v1132 : targetVer) : null;
 		int[] classicTargetStates = stateTarget == null ? null : classicStateIdsForTarget(stateTarget);
+		boolean target262 = isConfig262Target(targetVer);
+		int[] targetStates262 = null;
+		int airState262 = 0;
+		if (target262) {
+			targetStates262 = classicStateIdsForModern262(sourceVer, targetVer);
+			Block airBlock = targetVer.getBlockByName("air");
+			if (airBlock != null) airState262 = targetBlockWireValue(airBlock, targetVer);
+		}
 		Packet preChunk = targetVer.getPacket(PacketType.preChunk, targetState, flow);
 		List<ParsedPacket> out = new ArrayList<ParsedPacket>();
+		if (target262) {
+			// Center the client's chunk cache on the classic map before the initial chunks arrive;
+			// otherwise 1.14+ clients drop chunks outside their initial view range around (0,0).
+			Packet center = targetVer.getPacket(PacketType.unknownC20420733, targetState, flow);
+			if (center != null) {
+				int centerChunkX = Math.floorDiv(offsetX + world.width / 2, 16);
+				int centerChunkZ = Math.floorDiv(offsetZ + world.depth / 2, 16);
+				Map<String, Object> centerOverrides = new LinkedHashMap<String, Object>();
+				centerOverrides.put("x", Integer.valueOf(centerChunkX));
+				centerOverrides.put("z", Integer.valueOf(centerChunkZ));
+				out.add(makePacket(center, buildTargetValues(center, new LinkedHashMap<String, List<Object>>(),
+						centerOverrides), "chunkCacheCenter"));
+			}
+		}
 		for (int cz = chunkMinZ; cz <= chunkMaxZ; cz++) {
 			for (int cx = chunkMinX; cx <= chunkMaxX; cx++) {
 				ParsedPacket chunkPacket;
-				if (fullColumn) {
+				if (target262) {
+					chunkPacket = buildClassicChunk262(world, targetChunk, cx, cz, offsetX, offsetY, offsetZ,
+							wallMinY, wallTop, targetStates262, airState262);
+				} else if (fullColumn) {
 					chunkPacket = buildClassicFullColumnChunk(world, targetChunk, cx, cz, offsetX, offsetY, offsetZ,
 							wallMinY, wallMaxY, targetIds, targetMeta, featureHasChunkLight(targetVer));
 				} else if (flattenedTarget) {
@@ -3269,23 +3536,25 @@ public class Proxy {
 		if (targetVer == null) return out;
 		int stoneState = 0;
 		Block stone = targetVer.getBlockByName("stone");
-		if (stone != null) stoneState = (int) stone.blockId;
+		if (stone != null) stoneState = targetBlockWireValue(stone, targetVer);
 		for (int id = 1; id < 256; id++) {
 			int state = -1;
 			if (id >= 21 && id <= 36) {
 				String colour = CLASSIC_CLOTH_NAMES[id - 21];
 				Block wool = targetVer.getBlockByName(colour + "_wool");
-				if (wool != null) state = (int) wool.blockId;
+				if (wool != null) state = targetBlockWireValue(wool, targetVer);
 				if (state < 0) {
 					Block legacyCloth = targetVer.getBlockByName("wool");
-					if (legacyCloth != null) state = (int) legacyCloth.blockId + CLASSIC_CLOTH_TO_META[id - 21];
+					if (legacyCloth != null) {
+						state = targetBlockWireValue(legacyCloth, targetVer) + CLASSIC_CLOTH_TO_META[id - 21];
+					}
 				}
 			} else {
 				for (String name : classicModernNameCandidates(id)) {
 					Block b = targetVer.getBlockByName(name);
 					if (b != null) {
-						state = (int) b.blockId;
-						break;
+						state = targetBlockWireValue(b, targetVer);
+						if (state >= 0) break;
 					}
 				}
 			}
@@ -3357,6 +3626,197 @@ public class Proxy {
 		ParsedPacket built = buildModernChunkPacket(targetSingle, chunkX, chunkZ, mask, data18, true, targetVer);
 		if (built == null) return null;
 		return makePacket(built.packet, built.values, "classicChunk");
+	}
+
+	/** Full-mode classic block id -> 26.2 flattened block-state id (direct mode keeps numeric ids). */
+	private int[] classicStateIdsForModern262(Versions sourceVer, Versions targetVer) {
+		int[] out = new int[256];
+		if (targetVer == null) return out;
+		if (directTranslation) {
+			for (int id = 0; id < out.length; id++) out[id] = id;
+			return out;
+		}
+		Versions v1132 = Utils.getVersionByName("1.13.2");
+		if (v1132 != null) {
+			int[] base = classicStateIdsForTarget(v1132);
+			for (int id = 1; id < out.length; id++) {
+				int mapped = remapSourceBlockState(base[id], v1132, targetVer);
+				out[id] = mapped >= 0 ? mapped : base[id];
+			}
+		} else {
+			int[] direct = classicStateIdsForTarget(targetVer);
+			System.arraycopy(direct, 0, out, 0, out.length);
+		}
+		Block air = targetVer.getBlockByName("air");
+		int airState = air != null ? targetBlockWireValue(air, targetVer) : 0;
+		out[0] = airState >= 0 ? airState : 0;
+		return out;
+	}
+
+	/**
+	 * Builds a 26.2 (26.1+ section wire format) worldChunk for one classic chunk:
+	 * 24 sections, each [short nonEmptyBlockCount, short fluidCount, block paletted container,
+	 * biome paletted container]. Palette long arrays are fixed size (no VarInt length), heightmaps
+	 * are sent as an empty map and the embedded light data carries full computed sky light.
+	 */
+	private ParsedPacket buildClassicChunk262(ClassicWorld world, Packet targetChunk, int chunkX, int chunkZ,
+			int offsetX, int offsetY, int offsetZ, int wallMinY, int wallTop, int[] stateIds, int airState) {
+		final int sectionCount = 24; // overworld: minY -64, height 384
+		int baseX = chunkX * 16;
+		int baseZ = chunkZ * 16;
+		ByteArrayOutputStream data = new ByteArrayOutputStream(sectionCount * 64);
+		for (int sec = 0; sec < sectionCount; sec++) {
+			int[] states = new int[4096];
+			int nonAir = 0;
+			int fluid = 0;
+			int baseY = (sec - 4) * 16;
+			for (int ly = 0; ly < 16; ly++) {
+				int y = baseY + ly;
+				for (int lz = 0; lz < 16; lz++) {
+					for (int lx = 0; lx < 16; lx++) {
+						int classicId = classicClientBlock(world, offsetX, offsetY, offsetZ, wallMinY, wallTop,
+								baseX + lx, y, baseZ + lz);
+						int state = airState;
+						if (classicId != 0 && classicId < stateIds.length) {
+							state = stateIds[classicId];
+							if (state == 0) state = airState;
+						}
+						states[(ly << 8) | (lz << 4) | lx] = state;
+						if (state != airState) {
+							nonAir++;
+							if (classicId >= 8 && classicId <= 11) fluid++;
+						}
+					}
+				}
+			}
+			data.write((nonAir >>> 8) & 0xFF);
+			data.write(nonAir & 0xFF);
+			data.write((fluid >>> 8) & 0xFF);
+			data.write(fluid & 0xFF);
+			writePalettedContainer262(data, states, 4096, airState);
+			// Biome container: single-value plains for the whole 4x4x4 section.
+			data.write(0);
+			writeVarIntBytes(data, CONFIG_26_2_PLAINS_BIOME_ID);
+		}
+		byte[] chunkData = data.toByteArray();
+		byte[] skyUpdates = buildClassicSkyLight262(world, chunkX, chunkZ, offsetX, offsetY, offsetZ, wallMinY, wallTop,
+				sectionCount);
+		try {
+			ByteArrayOutputStream body = new ByteArrayOutputStream(chunkData.length + skyUpdates.length + 256);
+			body.write((chunkX >>> 24) & 0xFF);
+			body.write((chunkX >>> 16) & 0xFF);
+			body.write((chunkX >>> 8) & 0xFF);
+			body.write(chunkX & 0xFF);
+			body.write((chunkZ >>> 24) & 0xFF);
+			body.write((chunkZ >>> 16) & 0xFF);
+			body.write((chunkZ >>> 8) & 0xFF);
+			body.write(chunkZ & 0xFF);
+			writeVarIntBytes(body, 0); // heightmapCount (empty map)
+			writeVarIntBytes(body, chunkData.length);
+			body.write(chunkData);
+			writeVarIntBytes(body, 0); // blockEntityCount
+			long sectionBits = 0L;
+			for (int sec = 0; sec < sectionCount; sec++) sectionBits |= 1L << (sec + 1);
+			// skyYMask (long[]), blockYMask, emptySkyYMask, emptyBlockYMask
+			writeFixedLongArray(body, sectionBits);
+			writeVarIntBytes(body, 0);
+			writeVarIntBytes(body, 0);
+			writeFixedLongArray(body, sectionBits);
+			// skyUpdate list (one 2048-byte layer per marked section), then empty blockUpdate list.
+			writeVarIntBytes(body, sectionCount);
+			for (int sec = 0; sec < sectionCount; sec++) {
+				writeVarIntBytes(body, 2048);
+				body.write(skyUpdates, sec * 2048, 2048);
+			}
+			writeVarIntBytes(body, 0);
+			ParsedPacket out = new ParsedPacket();
+			out.packet = targetChunk;
+			out.values.add(new DefinedPacket.RawBody(body.toByteArray()));
+			out.textDescriptor = "classicChunk262";
+			try {
+				out.rawData = PacketCodec.frame(targetChunk, out.values, -1);
+			} catch (RuntimeException ignored) {
+				out.rawData = null;
+			}
+			return out;
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
+	/** Writes a 26.2 paletted container: byte bits, palette (if any), fixed-size packed long array. */
+	private static void writePalettedContainer262(ByteArrayOutputStream out, int[] states, int entries, int airState) {
+		LinkedHashMap<Integer, Integer> palette = new LinkedHashMap<Integer, Integer>();
+		for (int state : states) {
+			if (!palette.containsKey(Integer.valueOf(state))) palette.put(Integer.valueOf(state), Integer.valueOf(palette.size()));
+		}
+		if (palette.size() <= 1) {
+			int only = palette.isEmpty() ? airState : palette.keySet().iterator().next().intValue();
+			out.write(0);
+			writeVarIntBytes(out, only);
+			return;
+		}
+		int bits = 1;
+		while ((1 << bits) < palette.size()) bits++;
+		if (bits > 8) bits = 8; // classic content has far fewer than 256 distinct states per section
+		// 26.1/26.2 Strategy maps palette bit counts 1..4 to its FOUR_BITS_LINEAR configuration,
+		// so the wire "bits" byte and fixed long-array size are always 4 for palettes <= 16.
+		int storageBits = bits <= 4 ? 4 : bits;
+		out.write(storageBits);
+		writeVarIntBytes(out, palette.size());
+		for (Integer state : palette.keySet()) writeVarIntBytes(out, state.intValue());
+		int valuesPerLong = 64 / storageBits;
+		int longCount = (entries + valuesPerLong - 1) / valuesPerLong;
+		long[] storage = new long[longCount];
+		for (int i = 0; i < states.length && i < entries; i++) {
+			int pidx = palette.get(Integer.valueOf(states[i])).intValue();
+			bitStorageSet(storage, storageBits, i, pidx);
+		}
+		for (long word : storage) writeLongBE(out, word);
+	}
+
+	/** Builds 24 sky-light layers (2048 bytes each) for a classic chunk at world y -64..319. */
+	private static byte[] buildClassicSkyLight262(ClassicWorld world, int chunkX, int chunkZ, int offsetX, int offsetY,
+			int offsetZ, int wallMinY, int wallTop, int sectionCount) {
+		byte[] layers = new byte[sectionCount * 2048];
+		int baseX = chunkX * 16;
+		int baseZ = chunkZ * 16;
+		int[] tops = new int[256];
+		for (int lx = 0; lx < 16; lx++) {
+			for (int lz = 0; lz < 16; lz++) {
+				int top = -65;
+				for (int y = 319; y >= -64; y--) {
+					if (classicClientBlock(world, offsetX, offsetY, offsetZ, wallMinY, wallTop, baseX + lx, y,
+							baseZ + lz) != 0) {
+						top = y;
+						break;
+					}
+				}
+				tops[(lz << 4) | lx] = top;
+			}
+		}
+		for (int sec = 0; sec < sectionCount; sec++) {
+			int baseY = (sec - 4) * 16;
+			int layerOff = sec * 2048;
+			for (int ly = 0; ly < 16; ly++) {
+				int y = baseY + ly;
+				for (int lz = 0; lz < 16; lz++) {
+					for (int lx = 0; lx < 16; lx++) {
+						if (y > tops[(lz << 4) | lx]) {
+							int idx = (ly << 8) | (lz << 4) | lx;
+							layers[layerOff + (idx >> 1)] |= (byte) (idx % 2 == 0 ? 0x0F : 0xF0);
+						}
+					}
+				}
+			}
+		}
+		return layers;
+	}
+
+	/** Writes a one-element long[] (VarInt length + big-endian long). */
+	private static void writeFixedLongArray(ByteArrayOutputStream out, long value) throws IOException {
+		writeVarIntBytes(out, 1);
+		writeLongBE(out, value);
 	}
 
 	// ------------------------------------------------------------------ reverse bridge: infinite legacy server -> finite classic client
@@ -4218,6 +4678,72 @@ public class Proxy {
 		}
 		return makePacket(packet, buildTargetValues(packet, new LinkedHashMap<String, List<Object>>(), overrides),
 				spawn ? "classicSelfSpawn" : "classicSelfTeleport");
+	}
+
+	/** C2S: modern client player movement/position -> classic server self Position packet (fixed-point). */
+	private ParsedPacket bridgeModernSelfMoveToClassic(ParsedPacket source, Versions sourceVer, Versions classicVer,
+			String state) {
+		if (classicVer == null || source == null || source.packet == null) return null;
+		Packet target = classicVer.getPacket(PacketType.entityTeleport, state, Packet.SERVERBOUND);
+		if (target == null) target = classicVer.getPacket(PacketType.entityTeleport, Packet.UNKNOWN, Packet.SERVERBOUND);
+		if (target == null) target = classicVer.getPacket(PacketType.entityTeleport);
+		if (target == null) return null;
+		WorldSession.PlayerState st = worldSession.getPlayerState().copy();
+		MovementSlots slots = MovementSlots.of(source.packet);
+		Map<String, List<Object>> fields = PacketInspector.fields(source);
+		double x = Double.NaN, feetY = Double.NaN, z = Double.NaN;
+		if (slots.hasPosition()) {
+			x = numberAt(source.values, slots.x);
+			feetY = slots.minY >= 0 ? numberAt(source.values, slots.minY) : (slots.y >= 0 ? numberAt(source.values, slots.y) : Double.NaN);
+			z = numberAt(source.values, slots.z);
+		} else {
+			x = fieldNumber(fields, "x");
+			feetY = fieldNumber(fields, "minY");
+			if (Double.isNaN(feetY)) feetY = fieldNumber(fields, "y");
+			z = fieldNumber(fields, "z");
+		}
+		if (!Double.isNaN(x) && !Double.isNaN(feetY) && !Double.isNaN(z)) {
+			st.x = worldSession.clientToServerX(x);
+			st.feetY = worldSession.clientToServerY(feetY);
+			st.z = worldSession.clientToServerZ(z);
+			st.hasPosition = true;
+		}
+		double yaw = Double.NaN, pitch = Double.NaN;
+		if (slots.hasAngles()) {
+			yaw = numberAt(source.values, slots.yaw);
+			pitch = numberAt(source.values, slots.pitch);
+		} else {
+			yaw = fieldNumber(fields, "yaw");
+			if (Double.isNaN(yaw)) yaw = fieldNumber(fields, "yRot");
+			pitch = fieldNumber(fields, "pitch");
+			if (Double.isNaN(pitch)) pitch = fieldNumber(fields, "xRot");
+		}
+		if (!Double.isNaN(yaw) && !Double.isNaN(pitch)) {
+			st.yaw = (float) yaw;
+			st.pitch = (float) pitch;
+			st.hasAngles = true;
+		}
+		if (!st.hasPosition) return null;
+		worldSession.setPlayerState(st);
+		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+		overrides.put("id", Byte.valueOf((byte) -1));
+		overrides.put("x", Short.valueOf((short) Math.round(st.x * 32.0D)));
+		overrides.put("y", Short.valueOf((short) Math.round(st.feetY * 32.0D + 51.0D)));
+		overrides.put("z", Short.valueOf((short) Math.round(st.z * 32.0D)));
+		float finalYaw = st.hasAngles ? st.yaw : 0.0F;
+		float finalPitch = st.hasAngles ? st.pitch : 0.0F;
+		overrides.put("yaw", Byte.valueOf(degreesToClassicAngle(finalYaw)));
+		overrides.put("pitch", Byte.valueOf(degreesToClassicAngle(finalPitch)));
+		return makePacket(target, buildTargetValues(target, new LinkedHashMap<String, List<Object>>(), overrides),
+				"classicSelfMoveFromModern");
+	}
+
+	private static double fieldNumber(Map<String, List<Object>> fields, String name) {
+		if (fields == null) return Double.NaN;
+		List<Object> list = fields.get(name);
+		if (list == null || list.isEmpty()) return Double.NaN;
+		Object v = list.get(0);
+		return v instanceof Number ? ((Number) v).doubleValue() : Double.NaN;
 	}
 
 	/** C2S: classic self Position and Orientation -> target server player position/movement packet. */
@@ -5179,6 +5705,30 @@ public class Proxy {
 			overrides.put("pitch", Byte.valueOf(degreesToClassicAngle(pitch)));
 			return makePacket(classic, buildTargetValues(classic, new LinkedHashMap<String, List<Object>>(), overrides),
 					"classicClientTeleport");
+		}
+		// 26.x unified playerMove packet (ClientboundPlayerPositionPacket): VarInt teleport id,
+		// PositionMoveRotation (6 doubles + 2 floats) and Relative set as a big-endian int mask.
+		Packet relativeMove = clientboundPacket(clientVer, PacketType.playerMove, state);
+		if (relativeMove != null && relativeMove.argsDesc != null && relativeMove.argsDesc.contains("change")
+				&& relativeMove.argsDesc.contains("relatives")) {
+			int teleportId = nextClientTeleportId.getAndIncrement();
+			ByteBuffer payload = ByteBuffer.allocate(5 + 48 + 8 + 4);
+			Utils.writeVarInt(payload, teleportId);
+			payload.putDouble(clientX);
+			payload.putDouble(clientFeetY);
+			payload.putDouble(clientZ);
+			payload.putDouble(0.0D);
+			payload.putDouble(0.0D);
+			payload.putDouble(0.0D);
+			payload.putFloat(yaw);
+			payload.putFloat(pitch);
+			payload.putInt(0); // absolute position/rotation
+			byte[] body = new byte[payload.position()];
+			payload.flip();
+			payload.get(body);
+			List<Object> raw = new ArrayList<Object>();
+			raw.add(new DefinedPacket.RawBody(body));
+			return makePacket(relativeMove, raw, "clientTeleport");
 		}
 		Packet p = null;
 		if (PacketCodec.isModernVersion(clientVer)) {
@@ -6508,8 +7058,8 @@ public class Proxy {
 			overrides.put("viewDistance", Integer.valueOf(10));
 		}
 
-		// Legacy plain-text chat / disconnect reasons must become 1.8 JSON text components, or
-		// the modern client disconnects with a Gson MalformedJsonException.
+		// Legacy plain-text chat / disconnect reasons must become 1.8 JSON text components (or
+		// 26.x NBT text components), or the modern client disconnects with a decode error.
 		if (targetPacket.isModern() && !source.packet.isModern()) {
 			if (targetPacket.packetType == PacketType.chatMessage && source.packet.packetType == PacketType.chatMessage
 					&& hasField(targetPacket, "message")) {
@@ -6518,7 +7068,23 @@ public class Proxy {
 			} else if (targetPacket.packetType == PacketType.disconnect && source.packet.packetType == PacketType.disconnect
 					&& hasField(targetPacket, "reason")) {
 				Object reason = firstValue(fields, "reason");
-				if (reason instanceof String) overrides.put("reason", legacyTextToJson((String) reason));
+				if (reason instanceof String) {
+					Class<?> rt = fieldType(targetPacket, "reason");
+					overrides.put("reason", rt == Nbt.class || rt == DefinedPacket.NBT.class
+							? legacyTextToNbtComponent((String) reason) : legacyTextToJson((String) reason));
+				}
+			}
+			// Legacy chatMessage -> 1.19+ systemChat (26.x carries the component as NBT).
+			if (targetPacket.packetType == PacketType.systemChat && source.packet.packetType == PacketType.chatMessage
+					&& hasField(targetPacket, "content")) {
+				Object message = firstValue(fields, "message");
+				if (message == null) message = firstValue(fields, "content");
+				if (message instanceof String) {
+					Class<?> ct = fieldType(targetPacket, "content");
+					overrides.put("content", ct == Nbt.class || ct == DefinedPacket.NBT.class
+							? legacyTextToNbtComponent((String) message) : legacyTextToJson((String) message));
+				}
+				if (hasField(targetPacket, "overlay")) overrides.put("overlay", Byte.valueOf((byte) 0));
 			}
 		}
 

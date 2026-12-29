@@ -65,7 +65,7 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "SERVERBOUND", PacketType.debugSampleSubscription, 23, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.editBook, 24, "VarInt slot, TODO pages, String title").needsReview("NOTE(unmapped codec ByteBufCodecs.stringUtf8(1024).apply(ByteBufCodecs.list(100))); unresolved field in args");
 		reg("PLAY", "SERVERBOUND", PacketType.queryEntityNbt, 25, "VarInt transactionId, VarInt entityId");
-		reg("PLAY", "SERVERBOUND", PacketType.playerInteractEntity, 26, "VarInt entityId, TODO hand, double locationX, double locationY, double locationZ, byte usingSecondaryAction").needsReview("NOTE(unmapped codec InteractionHand.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.playerInteractEntity, 26, "VarInt entityId, VarInt hand, double locationX, double locationY, double locationZ, byte usingSecondaryAction");
 		reg("PLAY", "SERVERBOUND", PacketType.jigsawGenerate, 27, "long pos, VarInt levels, byte keepJigsaws");
 		reg("PLAY", "SERVERBOUND", PacketType.keepAlive, 28, "long id");
 		reg("PLAY", "SERVERBOUND", PacketType.unknownC06708326, 29, "byte locked");
@@ -82,7 +82,7 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "SERVERBOUND", PacketType.playerAbilities, 40, "byte bitfield");
 		reg("PLAY", "SERVERBOUND", PacketType.playerHandAction, 41, "VarInt action, long pos, byte, VarInt sequence");
 		reg("PLAY", "SERVERBOUND", PacketType.playerMovementAction, 42, "VarInt id, VarInt action, VarInt data");
-		reg("PLAY", "SERVERBOUND", PacketType.playerInput, 43, "TODO input").needsReview("NOTE(unmapped codec Input.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "SERVERBOUND", PacketType.playerInput, 43, "byte input");
 		reg("PLAY", "SERVERBOUND", PacketType.playerLoaded, 44, "");
 		reg("PLAY", "SERVERBOUND", PacketType.pong, 45, "int id");
 		reg("PLAY", "SERVERBOUND", PacketType.recipeBookChangeSettings, 46, "VarInt bookType, byte isOpen, byte isFiltering");
@@ -141,7 +141,7 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "CLIENTBOUND", PacketType.worldEvent, 46, "int type, long pos, int data, byte globalEvent");
 		reg("PLAY", "CLIENTBOUND", PacketType.particle, 47, "byte overrideLimiter, byte alwaysShow, double x, double y, double z, float xDist, float yDist, float zDist, float maxSpeed, int count").needsReview("NOTE(helper decode() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 48, "VarInt x, VarInt z, long[] skyYMask, long[] blockYMask, long[] emptySkyYMask, long[] emptyBlockYMask, VarInt skyUpdateCount, skyUpdateCount * [byte[] skyUpdate], VarInt blockUpdateCount, blockUpdateCount * [byte[] blockUpdate]");
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 49, "int i, byte b, VarInt varInt, varInt * [String string], VarInt varInt2, VarInt varInt3, VarInt varInt4, byte b2, byte b3, byte b4, byte b5");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 49, "int id, byte hardcore, VarInt levelCount, levelCount * [String levelName], VarInt maxPlayerCount, VarInt viewDistance, VarInt simulationDistance, byte reducedDebugInfo, byte showDeathScreen, byte doLimitedCrafting, VarInt dimensionType, String dimension, long seed, byte gameType, byte previousGameType, byte isDebug, byte isFlat, byte hasLastDeath, if hasLastDeath [String deathDimension, long deathPosition], VarInt portalCooldown, VarInt seaLevel, byte onlineMode, byte enforcesSecureChat");
 		reg("PLAY", "CLIENTBOUND", PacketType.lowDiskSpaceWarning, 50, "");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 51, "TODO mapId, byte scale, byte locked, TODO decorations, TODO colorPatch").needsReview("NOTE(unmapped codec MapId.STREAM_CODEC); NOTE(unmapped codec MapDecoration.STREAM_CODEC.apply(ByteBufCodecs.list()).apply(ByteBufCodecs::optional)); NOTE(unmapped codec MapPatch.STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 52, "TODO containerId, VarInt villagerLevel, VarInt villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(unmapped stream call readContainerId()); NOTE(helper decode() consumes stream data); unresolved field in args");

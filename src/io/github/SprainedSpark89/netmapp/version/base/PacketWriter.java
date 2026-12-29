@@ -74,6 +74,10 @@ public final class PacketWriter {
 			throw new IllegalArgumentException("Packet " + packet.getClass().getSimpleName() + " ("
 					+ packet.packetType + ") has no values");
 		}
+		if (values.size() == 1 && values.get(0) instanceof DefinedPacket.RawBody) {
+			out.put(((DefinedPacket.RawBody) values.get(0)).data);
+			return;
+		}
 		if (packet.layout != null) {
 			packet.layout.write(out, packet, values);
 			return;
@@ -349,6 +353,14 @@ public final class PacketWriter {
 			}
 		} else if (type == DefinedPacket.Bytes.class) {
 			out.put((byte[]) value);
+		} else if (type == DefinedPacket.TODO.class) {
+			// Some 26.x tables still describe unresolved fields as TODO. Synthetic packets may
+			// provide their already-encoded wire bytes for such a slot (e.g. the GameProfile in
+			// 26.1/26.2 loginSuccess).
+			if (value instanceof byte[]) out.put((byte[]) value);
+			else if (value instanceof DefinedPacket.RawBody) out.put(((DefinedPacket.RawBody) value).data);
+			else throw new UnsupportedOperationException("No writer for unresolved TODO field in "
+					+ packet.packetType + " (" + packet.ownerVersion + ")");
 		} else if (type == short[].class) {
 			for (short s : (short[]) value) out.putShort(s);
 		} else if (type == int[].class) {

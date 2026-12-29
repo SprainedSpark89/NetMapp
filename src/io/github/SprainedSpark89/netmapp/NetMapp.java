@@ -501,6 +501,15 @@ public class NetMapp {
 										continue;
 									}
 								}
+								// LOGIN/CONFIGURATION control packets (loginAcknowledged, brand,
+								// client settings, selectKnownPacks, finishConfiguration) have
+								// no legacy target; the bridge above already handled the login.
+								if (parsed.packet.state != null && !PacketSession.STATUS.equals(parsed.packet.state)
+										&& !PacketSession.PLAY.equals(parsed.packet.state)) {
+									log.fine("Proxy: consumed " + src.version.version + " " + parsed.packet.state
+											+ " packet " + parsed.packet.packetType + " for legacy server");
+									continue;
+								}
 							}
 							// Reverse bridge: a legacy client was already answered with a local handshake
 							// reply; consume the reply to the handshake we synthesized for the legacy target.
