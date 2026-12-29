@@ -52,6 +52,26 @@ public final class WorldSession {
 	public static final int MIN_CLASSIC_VIEW_HEIGHT = 16;
 	public static final int MAX_CLASSIC_VIEW_HEIGHT = 128;
 
+	/**
+	 * When the finite classic view re-centers around the player. {@code EDGE} (default) moves the
+	 * window when the player reaches the edge band, {@code PAGE} uses fixed chunk-aligned pages
+	 * (screen-by-screen), {@code CENTER} keeps the player centered (recenter every chunk change),
+	 * and {@code OFF} only builds the initial window (manual {@code \recenter} still works).
+	 */
+	public enum ClassicRecenterMode {
+		EDGE, PAGE, CENTER, OFF;
+
+		public static ClassicRecenterMode parse(String value) {
+			if (value == null) return EDGE;
+			String v = value.trim().toLowerCase(java.util.Locale.ROOT);
+			if (v.equals("edge") || v.equals("slide") || v.equals("band")) return EDGE;
+			if (v.equals("page") || v.equals("pages") || v.equals("screen") || v.equals("screens")) return PAGE;
+			if (v.equals("center") || v.equals("centre") || v.equals("auto")) return CENTER;
+			if (v.equals("off") || v.equals("manual") || v.equals("none")) return OFF;
+			return null;
+		}
+	}
+
 	/** Mutable copy of the last known player state, always in server space (feet Y). */
 	public static final class PlayerState {
 		public boolean hasPosition;
@@ -137,6 +157,7 @@ public final class WorldSession {
 	// ---- finite view window for limited (classic) clients ----
 	private volatile int classicViewRadius = DEFAULT_CLASSIC_VIEW_RADIUS;
 	private volatile int classicViewHeight = DEFAULT_CLASSIC_VIEW_HEIGHT;
+	private volatile ClassicRecenterMode classicRecenterMode = ClassicRecenterMode.EDGE;
 
 	// ---- optional server-space limits ----
 	private volatile boolean limitsEnabled;
@@ -316,9 +337,19 @@ public final class WorldSession {
 		if (this.classicViewHeight < MIN_CLASSIC_VIEW_HEIGHT) this.classicViewHeight = MIN_CLASSIC_VIEW_HEIGHT;
 	}
 
+	/** How the finite classic view recenters while the player moves. */
+	public ClassicRecenterMode getClassicRecenterMode() {
+		return classicRecenterMode;
+	}
+
+	public void setClassicRecenterMode(ClassicRecenterMode mode) {
+		this.classicRecenterMode = mode == null ? ClassicRecenterMode.EDGE : mode;
+	}
+
 	public void resetClassicView() {
 		this.classicViewRadius = DEFAULT_CLASSIC_VIEW_RADIUS;
 		this.classicViewHeight = DEFAULT_CLASSIC_VIEW_HEIGHT;
+		this.classicRecenterMode = ClassicRecenterMode.EDGE;
 	}
 
 	// ------------------------------------------------------------------ limits

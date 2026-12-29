@@ -211,6 +211,8 @@ public class NetMapp {
 			return;
 		}
 		final Proxy proxy = createProxy(listener.directTranslation);
+		proxy.configureClassicView(listener.classicViewRadius, listener.classicViewHeight, listener.classicViewRecenter,
+				listener.classicRecenterOnRespawn, listener.classicRecenterOnChat);
 		final PacketSession serverSession = new PacketSession(targetVersion, null);
 		final AtomicReference<PacketSession> clientSessionRef = new AtomicReference<PacketSession>();
 		// Legacy server-list ping (0xFE) has no version/login info; relay it raw to the target

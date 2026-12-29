@@ -88,37 +88,68 @@ The default implementation now does the full conversion:
   (with sky light; block light 0; no light arrays before a1.0.10), using the legacy MapChunk
   block-space `chunkX/chunkZ` origins;
 - for 12w07a+/modern targets builds a synthetic 1.3.2 section chunk and runs it through the normal
-  Proxy chunk translators (1.7/1.8/1.9-1.12.2 work directly; 1.14+ converts in full mode, subject to
-  the existing chunk-payload-range limitations); world height is capped at 128 for full-column
-  targets and 256 for section-format targets;
-- in full mode maps classic cloth ids 21-36 to wool id 35 + colour metadata (classic numeric ids
-  are passed through unchanged in direct mode).
+  Proxy chunk translators (1.7/1.8/1.9-1.12.2 work directly); world height is capped at 128 for
+  full-column targets and 256 for section-format targets;
+- for **flattened 1.13+ targets in full mode** maps classic blocks straight to target flattened
+  block-state ids (1.13.x directly; 1.14+ via a synthetic 1.13.2 paletted chunk that the normal
+  1.13.2 -> 1.14+ converter reshapes and state-remaps). Classic cloth ids 21-36 map to the matching
+  coloured wool block; other classic blocks use candidate modern names (stone, grass_block,
+  oak_planks, red_wool, ...). The 1.14+ structural chunk reshape is also allowed for synthetic
+  bridge chunks in direct mode, where state ids remain unmapped numeric values as elsewhere in
+  direct mode.
+- Classic self `addPlayer`/`entityTeleport` (id -1) packets become a client teleport packet for the
+  alpha+ client.
 
-Classic self `addPlayer`/`entityTeleport` (id -1) packets become a client teleport packet for the
-alpha+ client. Classic -> classic streams pass through normally. Override `buildClassicLevelPackets`
-to customise the conversion; the first returned packet becomes the translation result and the rest
-become `followUps`.
+Classic -> classic streams pass through normally. Override `buildClassicLevelPackets` to customise
+the conversion; if `\offset` is changed before the level arrives, the block conversion uses the
+current client offset.
 
-### Infinite alpha/beta world -> classic finite view
+### Infinite world -> classic finite view
 
-For a legacy (alpha/beta/1.0-1.2 full-column) server feeding a classic client, the proxy:
+For an infinite-world server feeding a classic client, the proxy decodes source chunks from **all
+modern chunk layouts** (1.7 grouped zlib, 1.8 raw, 1.9-1.13.2 paletted, 1.14-1.17.1 paletted
+sections, 1.18+ merged block+biome containers, including 25w07a+ fixed-size palette arrays) as well
+as legacy full-column alpha/beta/1.0-1.2 and 12w07a-1.6.x section chunks. It then:
 
-- buffers/decodes the server's full-column `worldChunk` payloads and drops `preChunk`;
+- caches decoded 16x128x16 source columns and drops `preChunk`; partial chunk updates merge only the
+  sections they carry;
 - builds a finite classic level (`startWorldData` + `worldChunk` data chunks + `worldDataEnd` +
-  self `addPlayer`) around the player's chunk when the server teleports the player;
+  self `addPlayer`) around the player's chunk when the server teleports the player (for 1.21.5+
+  servers whose clientbound `playerMove` table is still an unresolved `TODO`, use `\recenter` after
+  the client sends a position packet);
 - sets the session offset to `-viewOrigin` so block updates, commands and the classic client's own
   `Position and Orientation` packets map between world coordinates and classic level-local
   coordinates;
-- translates in-view single/multi block updates to classic `SetBlock` packets, maps classic self
-  movement (id -1) to the server's player-move packet with fixed-point/centre-height and angle
-  conversion, and recenters/resends the level when the player leaves the central chunk band;
+- translates in-view single/multi block updates to classic `SetBlock` packets (modern flattened
+  state ids are mapped to classic blocks in full mode; direct mode keeps low numeric bytes), and
+  maps modern/alpha player entity ids to classic `0..127` ids (classic `-1` stays self);
+- maps classic self movement (id -1) to the server's player-move packet with fixed-point/centre-
+  height (`feet + 51/32`) and byte-angle conversion, and recenters/resends the level according to
+  the configured recenter mode;
 - resends the level (debounced 250 ms) when a new source chunk arrives inside an already-built view.
 
-The finite view defaults to radius 3 chunks (7x7 chunks = 112x112 blocks) and height 64, changeable
-with `\view` (or `WorldSession.setClassicViewRadius/setClassicViewHeight`; radius 0-8 chunks,
-height 16-128 in steps of 16). Modern 1.7+ source chunks are not decoded into classic levels yet
-(they are dropped rather than corrupting the classic client), and classic entity/player id mapping
-beyond self placement is minimal.
+**Finite view sizing** defaults to radius 3 chunks (7x7 chunks = 112x112 blocks) and height 64.
+`\view radius [height]`, `WorldSession.setClassicViewRadius/setClassicViewHeight`, or the listener
+properties below change it (radius 0-8 chunks, height 16-128 in steps of 16).
+
+**Recenter modes** (`\view mode edge|page|center|off`):
+
+- `edge` (default): recenter when the player reaches the edge band of the view;
+- `page`: fixed chunk-aligned pages the size of the view; the whole view flips when the player
+  leaves the current page (screen-by-screen);
+- `center`: keep the player centered (recenter on every chunk change);
+- `off`: initial view only; use `\recenter` manually.
+
+**R/Enter hooks**: classic has no dedicated respawn or recenter packet. Pressing R sends the self
+`Position and Orientation` packet at the spawn point set by Spawn Player (id -1), and submitting
+chat with Enter sends a chat packet. Enable `\view respawn on` (or `classicRecenterOnRespawn=true`)
+to recenter when a self position jumps to the stored spawn point, and `\view chat on` (or
+`classicRecenterOnChat=true`) to recenter whenever a classic client sends a non-command chat message.
+A chat-hook recenter still forwards the chat message normally.
+
+Config properties (`netmapp.properties`, also overrideable per listener as
+`listener.<name>.<key>`): `classicViewRadius=3`, `classicViewHeight=64`,
+`classicViewRecenter=edge`, `classicRecenterOnRespawn=false`, `classicRecenterOnChat=false`.
 
 To plug a custom proxy into the server, subclass `NetMapp` and override
 `createProxy(boolean directTranslation)` to return it.
@@ -131,10 +162,15 @@ Client chat messages starting with `\` are handled inside `Proxy` and never forw
 | Command | Effect |
 |---|---|
 | `\help` | List commands |
+| `\info` | Client/server versions and protocol types, proxy mode, position, offset, limits, view state |
 | `\where` | Show server/client position, yaw/pitch, offset, limits and classic level state |
+| `\block [x y z]` | Identify the block at server coords (source id/name + mapped client id/name + client coords); no args raycasts along your look direction |
+| `\find <name\|id>` | Look up a block by name or numeric id in the client and server content lists |
+| `\chunks` | Show active view origin/size, loaded/missing chunk counts and cached source chunks |
 | `\offset [x y z \| reset]` | Show/set/reset the server-to-client offset |
 | `\limit [minX minY minZ maxX maxY maxZ \| clear]` | Show/set/clear server-space limits |
-| `\view [radius [height] \| reset]` | Finite view radius (chunks) / height for limited (classic) clients; resizes/rebuilds a live classic view |
+| `\view [radius [height] \| reset \| mode edge\|page\|center\|off \| respawn on\|off \| chat on\|off]` | Finite view size, recenter mode, and R-key/chat recenter hooks for limited (classic) clients; resizes/rebuilds a live classic view |
+| `\recenter` | Rebuild the limited-client view around your current position immediately |
 | `\center` | Teleport to the center of the current limits |
 | `\tp <x> <y> <z> [yaw pitch]` | Teleport to server-space coordinates (offset applied for the client) |
 

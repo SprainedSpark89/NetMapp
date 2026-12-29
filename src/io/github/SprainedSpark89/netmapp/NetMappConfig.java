@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -36,6 +37,8 @@ import java.util.Set;
  * listener.classic.types=classic
  * </pre>
  */
+import io.github.SprainedSpark89.netmapp.version.translation.WorldSession;
+
 public class NetMappConfig {
 	public static final String DEFAULT_FILE = "netmapp.properties";
 	public static final int DEFAULT_PORT = 25565;
@@ -61,6 +64,16 @@ public class NetMappConfig {
 		public Set<String> networkTypes = new LinkedHashSet<String>();
 		/** When true, log each proxied source/translated packet with version, named fields and raw bytes. */
 		public boolean dumpPackets = false;
+		/** Limited (classic) client view radius in chunks (0..8; the view is (2r+1)*16 blocks wide/deep). */
+		public int classicViewRadius = WorldSession.DEFAULT_CLASSIC_VIEW_RADIUS;
+		/** Limited (classic) client view height in blocks (16..128, multiple of 16). */
+		public int classicViewHeight = WorldSession.DEFAULT_CLASSIC_VIEW_HEIGHT;
+		/** Limited-client auto-recenter mode: edge, page (screen-by-screen), center or off. */
+		public String classicViewRecenter = "edge";
+		/** Hook the classic R-key respawn position echo to a view recenter. */
+		public boolean classicRecenterOnRespawn = false;
+		/** Hook classic Enter/chat messages (non-commands) to a view recenter. */
+		public boolean classicRecenterOnChat = false;
 		/** Version overrides keyed by {@code networkType:protocolNumber} (e.g. {@code alpha:10}). */
 		public Map<String, String> protocolVersions = new LinkedHashMap<String, String>();
 
@@ -157,6 +170,16 @@ public class NetMappConfig {
 		String proxyVersion = cliProxyVersion != null ? cliProxyVersion : props.getProperty("proxyVersion", DEFAULT_PROXY_VERSION).trim();
 		boolean dumpPackets = cliDumpPackets != null ? cliDumpPackets.booleanValue()
 				: parseBoolean(props.getProperty("dumpPackets", "false").trim(), "dumpPackets");
+		int classicViewRadius = parseClassicViewRadius(props.getProperty("classicViewRadius",
+				String.valueOf(WorldSession.DEFAULT_CLASSIC_VIEW_RADIUS)).trim(), "classicViewRadius");
+		int classicViewHeight = parseClassicViewHeight(props.getProperty("classicViewHeight",
+				String.valueOf(WorldSession.DEFAULT_CLASSIC_VIEW_HEIGHT)).trim(), "classicViewHeight");
+		String classicViewRecenter = parseClassicViewRecenter(props.getProperty("classicViewRecenter", "edge").trim(),
+				"classicViewRecenter");
+		boolean classicRecenterOnRespawn = parseBoolean(props.getProperty("classicRecenterOnRespawn", "false").trim(),
+				"classicRecenterOnRespawn");
+		boolean classicRecenterOnChat = parseBoolean(props.getProperty("classicRecenterOnChat", "false").trim(),
+				"classicRecenterOnChat");
 
 		NetMappConfig config = new NetMappConfig();
 		config.protocolVersions.putAll(parseVersionOverrides(props, "protocol.version."));
@@ -165,7 +188,9 @@ public class NetMappConfig {
 			Listener listener = new Listener("main", bind, port, protocol, parseTypes(types));
 			listener.protocolVersions.putAll(config.protocolVersions);
 			listener.protocolVersions.putAll(parseVersionOverrides(props, "listener.main.protocol.version."));
-			applyProxySettings(listener, props, "listener.main.", directTranslation, dumpPackets, proxyHost, proxyPort, proxyVersion);
+			applyProxySettings(listener, props, "listener.main.", directTranslation, dumpPackets, proxyHost, proxyPort,
+					proxyVersion, classicViewRadius, classicViewHeight, classicViewRecenter, classicRecenterOnRespawn,
+					classicRecenterOnChat);
 			config.listeners.add(listener);
 		} else {
 			for (String rawName : listenersProp.split(",")) {
@@ -179,7 +204,9 @@ public class NetMappConfig {
 				Listener listener = new Listener(name, lBind, lPort, lProtocol, parseTypes(lTypes));
 				listener.protocolVersions.putAll(config.protocolVersions);
 				listener.protocolVersions.putAll(parseVersionOverrides(props, prefix + "protocol.version."));
-				applyProxySettings(listener, props, prefix, directTranslation, dumpPackets, proxyHost, proxyPort, proxyVersion);
+				applyProxySettings(listener, props, prefix, directTranslation, dumpPackets, proxyHost, proxyPort,
+						proxyVersion, classicViewRadius, classicViewHeight, classicViewRecenter,
+						classicRecenterOnRespawn, classicRecenterOnChat);
 				config.listeners.add(listener);
 			}
 		}
@@ -191,9 +218,11 @@ public class NetMappConfig {
 		return config;
 	}
 
-	/** Applies global defaults plus per-listener {@code <prefix>directTranslation/dumpPackets/proxyHost/proxyPort/proxyVersion}. */
+	/** Applies global defaults plus per-listener {@code <prefix>directTranslation/dumpPackets/proxyHost/proxyPort/proxyVersion} and classic view settings. */
 	private static void applyProxySettings(Listener listener, Properties props, String prefix,
-			boolean directTranslation, boolean dumpPackets, String proxyHost, int proxyPort, String proxyVersion) {
+			boolean directTranslation, boolean dumpPackets, String proxyHost, int proxyPort, String proxyVersion,
+			int classicViewRadius, int classicViewHeight, String classicViewRecenter, boolean classicRecenterOnRespawn,
+			boolean classicRecenterOnChat) {
 		listener.directTranslation = parseBoolean(
 				props.getProperty(prefix + "directTranslation", String.valueOf(directTranslation)).trim(),
 				prefix + "directTranslation");
@@ -204,6 +233,58 @@ public class NetMappConfig {
 		listener.proxyPort = parsePort(props.getProperty(prefix + "proxyPort", String.valueOf(proxyPort)).trim(),
 				prefix + "proxyPort");
 		listener.proxyVersion = props.getProperty(prefix + "proxyVersion", proxyVersion).trim();
+		listener.classicViewRadius = parseClassicViewRadius(
+				props.getProperty(prefix + "classicViewRadius", String.valueOf(classicViewRadius)).trim(),
+				prefix + "classicViewRadius");
+		listener.classicViewHeight = parseClassicViewHeight(
+				props.getProperty(prefix + "classicViewHeight", String.valueOf(classicViewHeight)).trim(),
+				prefix + "classicViewHeight");
+		listener.classicViewRecenter = parseClassicViewRecenter(
+				props.getProperty(prefix + "classicViewRecenter", classicViewRecenter).trim(),
+				prefix + "classicViewRecenter");
+		listener.classicRecenterOnRespawn = parseBoolean(
+				props.getProperty(prefix + "classicRecenterOnRespawn", String.valueOf(classicRecenterOnRespawn)).trim(),
+				prefix + "classicRecenterOnRespawn");
+		listener.classicRecenterOnChat = parseBoolean(
+				props.getProperty(prefix + "classicRecenterOnChat", String.valueOf(classicRecenterOnChat)).trim(),
+				prefix + "classicRecenterOnChat");
+	}
+
+	private static int parseClassicViewRadius(String value, String key) {
+		int radius;
+		try {
+			radius = Integer.parseInt(value);
+		} catch (NumberFormatException e) {
+			throw new IllegalArgumentException("Invalid integer for " + key + ": " + value);
+		}
+		if (radius < 0 || radius > WorldSession.MAX_CLASSIC_VIEW_RADIUS) {
+			throw new IllegalArgumentException(key + " must be between 0 and " + WorldSession.MAX_CLASSIC_VIEW_RADIUS);
+		}
+		return radius;
+	}
+
+	private static int parseClassicViewHeight(String value, String key) {
+		int height;
+		try {
+			height = Integer.parseInt(value);
+		} catch (NumberFormatException e) {
+			throw new IllegalArgumentException("Invalid integer for " + key + ": " + value);
+		}
+		if (height < WorldSession.MIN_CLASSIC_VIEW_HEIGHT || height > WorldSession.MAX_CLASSIC_VIEW_HEIGHT
+				|| height % 16 != 0) {
+			throw new IllegalArgumentException(key + " must be a multiple of 16 between "
+					+ WorldSession.MIN_CLASSIC_VIEW_HEIGHT + " and " + WorldSession.MAX_CLASSIC_VIEW_HEIGHT);
+		}
+		return height;
+	}
+
+	private static String parseClassicViewRecenter(String value, String key) {
+		WorldSession.ClassicRecenterMode mode = WorldSession.ClassicRecenterMode.parse(value);
+		if (mode == null) {
+			throw new IllegalArgumentException("Invalid " + key + " '" + value
+					+ "' (expected edge, page, center or off)");
+		}
+		return mode.name().toLowerCase(Locale.ROOT);
 	}
 
 	private static boolean parseBoolean(String value, String key) {

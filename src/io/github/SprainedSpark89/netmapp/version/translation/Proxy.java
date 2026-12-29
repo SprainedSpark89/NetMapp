@@ -10,6 +10,7 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -37,6 +38,7 @@ import io.github.SprainedSpark89.netmapp.version.base.ItemStackData;
 import io.github.SprainedSpark89.netmapp.version.base.Nbt;
 import io.github.SprainedSpark89.netmapp.version.base.Packet;
 import io.github.SprainedSpark89.netmapp.version.base.PacketCodec;
+import io.github.SprainedSpark89.netmapp.version.base.PacketInspector;
 import io.github.SprainedSpark89.netmapp.version.base.PacketLayout;
 import io.github.SprainedSpark89.netmapp.version.base.PacketQueue;
 import io.github.SprainedSpark89.netmapp.version.base.PacketSession;
@@ -83,8 +85,14 @@ public class Proxy {
 	private final AtomicInteger nextClientTeleportId = new AtomicInteger(1);
 
 	// ---- reverse bridge state: infinite legacy server -> finite classic client ----
-	/** Decoded alpha/beta full-column source chunks, keyed by source chunk coordinates. */
+	/** Decoded source chunks (alpha/beta through modern layouts), keyed by source chunk coordinates. */
 	private final Map<Long, LegacySourceChunk> classicSourceChunks = new ConcurrentHashMap<Long, LegacySourceChunk>();
+	/** Sorted default state ids per modern source version, used to resolve flattened block states. */
+	private final Map<Versions, ModernBlockIndex> modernBlockIndexes = new ConcurrentHashMap<Versions, ModernBlockIndex>();
+	/** Source entity id -> classic signed-byte player id translation (0..127; -1 reserved for self). */
+	private final Map<Integer, Integer> serverToClassicEntityIds = new ConcurrentHashMap<Integer, Integer>();
+	private final Map<Integer, Integer> classicToServerEntityIds = new ConcurrentHashMap<Integer, Integer>();
+	private final AtomicInteger nextClassicEntityId = new AtomicInteger(0);
 	private final Object classicViewLock = new Object();
 	private boolean classicViewBuilt;
 	private int classicViewOriginX;
@@ -99,6 +107,23 @@ public class Proxy {
 	private volatile Versions classicViewClientVer;
 	private volatile String classicViewClientState;
 	private final AtomicBoolean classicResendScheduled = new AtomicBoolean();
+	/** R-key (respawn/self-position at spawn) hook: recenter the classic view when the client respawns. */
+	private volatile boolean recenterOnRespawn;
+	/** Enter/chat hook: recenter the classic view whenever the classic client sends a chat message. */
+	private volatile boolean recenterOnChat;
+	/** Classic Spawn Player (id -1) coordinates last sent, used to recognize the R-key respawn packet. */
+	private boolean classicSpawnKnown;
+	private int classicSpawnUnitsX;
+	private int classicSpawnUnitsY;
+	private int classicSpawnUnitsZ;
+	private boolean classicAtSpawn;
+	/** Cached decoded classic world for diagnostics/raycasting in the classic -> alpha+ direction. */
+	private volatile ClassicWorld lastClassicWorld;
+	private volatile Versions lastClassicWorldSourceVer;
+	private volatile Versions lastClassicWorldTargetVer;
+	private volatile int lastClassicWorldOffsetX;
+	private volatile int lastClassicWorldOffsetY;
+	private volatile int lastClassicWorldOffsetZ;
 	/** Shared daemon scheduler used to debounce classic level resends while source chunks stream in. */
 	private static final ScheduledExecutorService CLASSIC_RESEND_EXECUTOR = Executors.newSingleThreadScheduledExecutor(
 			new ThreadFactory() {
@@ -188,6 +213,38 @@ public class Proxy {
 	/** Enables or disables the local {@code \} proxy commands (default enabled). */
 	public void setCommandsEnabled(boolean commandsEnabled) {
 		this.commandsEnabled = commandsEnabled;
+	}
+
+	/** True when a classic client respawn (R key position echo) triggers an automatic recenter. */
+	public boolean isRecenterOnRespawn() {
+		return recenterOnRespawn;
+	}
+
+	public void setRecenterOnRespawn(boolean recenterOnRespawn) {
+		this.recenterOnRespawn = recenterOnRespawn;
+	}
+
+	/** True when a classic client chat message (Enter) triggers an automatic recenter. */
+	public boolean isRecenterOnChat() {
+		return recenterOnChat;
+	}
+
+	public void setRecenterOnChat(boolean recenterOnChat) {
+		this.recenterOnChat = recenterOnChat;
+	}
+
+	/**
+	 * Applies listener/config defaults for limited-client view handling: radius, height, recenter
+	 * mode (edge/page/center/off) and the R-key / chat recenter hooks.
+	 */
+	public void configureClassicView(int radius, int height, String recenterMode, boolean recenterOnRespawn,
+			boolean recenterOnChat) {
+		worldSession.setClassicViewRadius(radius);
+		worldSession.setClassicViewHeight(height);
+		WorldSession.ClassicRecenterMode mode = WorldSession.ClassicRecenterMode.parse(recenterMode);
+		worldSession.setClassicRecenterMode(mode == null ? WorldSession.ClassicRecenterMode.EDGE : mode);
+		this.recenterOnRespawn = recenterOnRespawn;
+		this.recenterOnChat = recenterOnChat;
 	}
 
 	/** True when the target client can resolve this item id in its own Item.itemsList. */
@@ -721,6 +778,11 @@ public class Proxy {
 		if (applyWorldTransforms && sourceVer != null && targetVer != null) {
 			boolean sourceClassic = "classic".equals(sourceVer.networkType);
 			boolean targetClassic = "classic".equals(targetVer.networkType);
+			// Optional Enter/chat hook: any non-command classic chat packet recenters the finite view.
+			if (recenterOnChat && sourceClassic && !targetClassic && Packet.SERVERBOUND.equals(flow)
+					&& sourcePacket.packetType == PacketType.chatMessage) {
+				forceRecenterClassicView(classicViewClientVer, classicViewClientState, classicViewSourceVer);
+			}
 			// Infinite legacy (alpha/beta/1.0-1.2) server -> finite classic client.
 			if (Packet.CLIENTBOUND.equals(flow) && targetClassic && !sourceClassic) {
 				ParsedPacket reverse = handleInfiniteToClassicPacket(source, sourceVer, targetVer, state, flow);
@@ -886,6 +948,9 @@ public class Proxy {
 		// Movement packets get their final values written by wire slot: this handles synthesized
 		// fields, offsets/clamping and versions whose generated spec has unnamed fields.
 		if (playerMovement != null) writePlayerMovementTarget(targetPacket, targetValues, playerMovement, flow);
+		if (applyWorldTransforms && "classic".equals(targetVer.networkType) && Packet.CLIENTBOUND.equals(flow)) {
+			applyClassicEntityMapping(sourcePacket, fields, targetPacket, targetValues);
+		}
 
 		ParsedPacket out = new ParsedPacket();
 		out.packet = targetPacket;
@@ -2796,6 +2861,12 @@ public class Proxy {
 		ClassicWorld world = decodeClassicWorld(level);
 		if (world == null) return null;
 		if (!worldSession.hasLimits()) worldSession.setClassicLimits(world.width, world.height, world.depth);
+		lastClassicWorld = world;
+		lastClassicWorldSourceVer = sourceVer;
+		lastClassicWorldTargetVer = targetVer;
+		lastClassicWorldOffsetX = worldSession.getBlockOffsetX();
+		lastClassicWorldOffsetY = worldSession.getBlockOffsetY();
+		lastClassicWorldOffsetZ = worldSession.getBlockOffsetZ();
 		return buildClassicWorldPackets(world, sourceVer, targetVer, targetState != null ? targetState : Packet.UNKNOWN,
 				flow != null ? flow : Packet.CLIENTBOUND);
 	}
@@ -2959,6 +3030,12 @@ public class Proxy {
 		int chunkMaxZ = Math.floorDiv(offsetZ + world.depth, 16);
 		Versions sectionBase = Utils.getVersionByName("1.3.2");
 		Versions v1132 = targetVer.protocolNumber >= 440 ? Utils.getVersionByName("1.13.2") : null;
+		// 1.13+ clients use flattened block-state ids instead of (blockId<<4)|meta. In full mode
+		// map classic blocks straight to target state ids (via 1.13.2 state ids for 1.14+ targets,
+		// which the normal 1.13.2->1.14 converter then remaps to the exact target states).
+		boolean flattenedTarget = !directTranslation && !fullColumn && targetVer.protocolNumber >= 346;
+		Versions stateTarget = flattenedTarget ? (targetVer.protocolNumber >= 440 ? v1132 : targetVer) : null;
+		int[] classicTargetStates = stateTarget == null ? null : classicStateIdsForTarget(stateTarget);
 		Packet preChunk = targetVer.getPacket(PacketType.preChunk, targetState, flow);
 		List<ParsedPacket> out = new ArrayList<ParsedPacket>();
 		for (int cz = chunkMinZ; cz <= chunkMaxZ; cz++) {
@@ -2967,6 +3044,9 @@ public class Proxy {
 				if (fullColumn) {
 					chunkPacket = buildClassicFullColumnChunk(world, targetChunk, cx, cz, offsetX, offsetY, offsetZ,
 							wallMinY, wallMaxY, targetIds, targetMeta, featureHasChunkLight(targetVer));
+				} else if (flattenedTarget) {
+					chunkPacket = buildClassicFlattenedChunk(world, targetVer, stateTarget, classicTargetStates,
+							targetState, flow, cx, cz, offsetX, offsetY, offsetZ, wallMinY, wallTop);
 				} else {
 					chunkPacket = buildClassicSectionChunk(world, sourceVer, targetVer, targetState, flow, cx, cz,
 							offsetX, offsetY, offsetZ, wallMinY, wallTop, targetIds, targetMeta, sectionBase, v1132);
@@ -3121,24 +3201,508 @@ public class Proxy {
 		if (v1132 != null && PacketCodec.isModernVersion(targetVer)) {
 			ParsedPacket mid = translateInternal(synthetic, sectionBase, v1132, PacketSession.PLAY, flow, false);
 			if (mid == null) return null;
-			converted = translateInternal(mid, v1132, targetVer, targetState, flow, false);
+			boolean previousForce = Boolean.TRUE.equals(forceStructuralChunkConversion.get());
+			if (targetVer.protocolNumber >= 440) forceStructuralChunkConversion.set(Boolean.TRUE);
+			try {
+				converted = translateInternal(mid, v1132, targetVer, targetState, flow, false);
+			} finally {
+				if (targetVer.protocolNumber >= 440) {
+					if (previousForce) forceStructuralChunkConversion.set(Boolean.TRUE);
+					else forceStructuralChunkConversion.remove();
+				}
+			}
 		} else {
 			converted = translateInternal(synthetic, sectionBase, targetVer, targetState, flow, false);
 		}
 		return converted;
 	}
 
+	/** Classic cloth ids 21..36 -> modern wool colour names. */
+	private static final String[] CLASSIC_CLOTH_NAMES = { "red", "orange", "yellow", "lime", "green", "light_blue",
+			"cyan", "light_blue", "blue", "purple", "magenta", "magenta", "pink", "gray", "light_gray", "white" };
+	/** Thread-local flag allowing the structural 1.13.2 -> 1.14 chunk reshape on synthetic bridge chunks in direct mode. */
+	private final ThreadLocal<Boolean> forceStructuralChunkConversion = new ThreadLocal<Boolean>();
+
+	/** Candidate modern block names for each classic 0.30 block id (first match wins). */
+	private static String[] classicModernNameCandidates(int id) {
+		switch (id) {
+		case 1: return new String[] { "stone" };
+		case 2: return new String[] { "grass_block", "grass" };
+		case 3: return new String[] { "dirt" };
+		case 4: return new String[] { "cobblestone" };
+		case 5: return new String[] { "oak_planks", "planks" };
+		case 6: return new String[] { "oak_sapling", "sapling" };
+		case 7: return new String[] { "bedrock" };
+		case 8: return new String[] { "water", "flowing_water" };
+		case 9: return new String[] { "water", "flowing_water" };
+		case 10: return new String[] { "lava", "flowing_lava" };
+		case 11: return new String[] { "lava", "flowing_lava" };
+		case 12: return new String[] { "sand" };
+		case 13: return new String[] { "gravel" };
+		case 14: return new String[] { "gold_ore" };
+		case 15: return new String[] { "iron_ore" };
+		case 16: return new String[] { "coal_ore" };
+		case 17: return new String[] { "oak_log", "log" };
+		case 18: return new String[] { "oak_leaves", "leaves" };
+		case 19: return new String[] { "sponge" };
+		case 20: return new String[] { "glass" };
+		case 37: return new String[] { "dandelion", "yellow_flower" };
+		case 38: return new String[] { "poppy", "red_flower" };
+		case 39: return new String[] { "brown_mushroom", "mushroom1" };
+		case 40: return new String[] { "red_mushroom", "mushroom2" };
+		case 41: return new String[] { "gold_block", "gold" };
+		case 42: return new String[] { "iron_block", "iron" };
+		case 43: return new String[] { "smooth_stone", "double_stone_slab", "slab_full" };
+		case 44: return new String[] { "stone_slab", "slab_half" };
+		case 45: return new String[] { "bricks", "brick" };
+		case 46: return new String[] { "tnt" };
+		case 47: return new String[] { "bookshelf" };
+		case 48: return new String[] { "mossy_cobblestone", "moss_stone" };
+		case 49: return new String[] { "obsidian" };
+		default: return new String[0];
+		}
+	}
+
+	/** Maps each classic block id to the flattened block-state id used by targetVer (1.13+). */
+	private int[] classicStateIdsForTarget(Versions targetVer) {
+		int[] out = new int[256];
+		if (targetVer == null) return out;
+		int stoneState = 0;
+		Block stone = targetVer.getBlockByName("stone");
+		if (stone != null) stoneState = (int) stone.blockId;
+		for (int id = 1; id < 256; id++) {
+			int state = -1;
+			if (id >= 21 && id <= 36) {
+				String colour = CLASSIC_CLOTH_NAMES[id - 21];
+				Block wool = targetVer.getBlockByName(colour + "_wool");
+				if (wool != null) state = (int) wool.blockId;
+				if (state < 0) {
+					Block legacyCloth = targetVer.getBlockByName("wool");
+					if (legacyCloth != null) state = (int) legacyCloth.blockId + CLASSIC_CLOTH_TO_META[id - 21];
+				}
+			} else {
+				for (String name : classicModernNameCandidates(id)) {
+					Block b = targetVer.getBlockByName(name);
+					if (b != null) {
+						state = (int) b.blockId;
+						break;
+					}
+				}
+			}
+			if (state < 0) state = stoneState;
+			out[id] = state;
+		}
+		return out;
+	}
+
+	/** Builds 1.8-layout chunk data (16-bit states, block/sky light, biomes) from the classic sampler. */
+	private static byte[] buildClassicData18(ClassicWorld world, int chunkX, int chunkZ, int offsetX, int offsetY,
+			int offsetZ, int wallMinY, int wallTop, int[] stateIds, int sections) {
+		int perSection = 8192 + 2048 + 2048;
+		byte[] data18 = new byte[sections * perSection + 256];
+		int skyBase = sections * 8192 + sections * 2048;
+		int baseX = chunkX * 16;
+		int baseZ = chunkZ * 16;
+		for (int lx = 0; lx < 16; lx++) {
+			for (int lz = 0; lz < 16; lz++) {
+				int top = -1;
+				for (int y = 0; y < sections * 16; y++) {
+					int classicId = classicClientBlock(world, offsetX, offsetY, offsetZ, wallMinY, wallTop,
+							baseX + lx, y, baseZ + lz);
+					if (classicId == 0) continue;
+					int state = classicId < stateIds.length ? stateIds[classicId] : 0;
+					top = y;
+					int section = y >> 4;
+					int local = (y & 15) * 256 + lz * 16 + lx;
+					int p = section * 8192 + (local << 1);
+					data18[p] = (byte) (state & 0xFF);
+					data18[p + 1] = (byte) ((state >> 8) & 0xFF);
+				}
+				for (int y = top + 1; y < sections * 16; y++) {
+					int section = y >> 4;
+					int local = (y & 15) * 256 + lz * 16 + lx;
+					putNibble(data18, skyBase + section * 2048, local, 15);
+				}
+			}
+		}
+		int biomeBase = sections * perSection;
+		for (int i = 0; i < 256; i++) data18[biomeBase + i] = 1; // plains
+		return data18;
+	}
+
+	/**
+	 * Full-mode 1.13+ chunk: classic blocks are mapped to target flattened state ids. 1.13.x targets
+	 * are built directly; 1.14+ targets go through a synthetic 1.13.2 paletted chunk that the
+	 * normal 1.13.2 -> 1.14+ converter reshapes and remaps.
+	 */
+	private ParsedPacket buildClassicFlattenedChunk(ClassicWorld world, Versions targetVer, Versions stateSourceVer,
+			int[] stateIds, String targetState, String flow, int chunkX, int chunkZ, int offsetX, int offsetY,
+			int offsetZ, int wallMinY, int wallTop) {
+		int maxY = Math.min(SECTION_FORMAT_MAX_HEIGHT - 1, Math.max(offsetY + world.height - 1, wallTop));
+		int sections = Math.max(1, Math.min(SECTION_FORMAT_MAX_HEIGHT / 16, maxY / 16 + 1));
+		int mask = sections >= 16 ? 0xFFFF : ((1 << sections) - 1);
+		byte[] data18 = buildClassicData18(world, chunkX, chunkZ, offsetX, offsetY, offsetZ, wallMinY, wallTop, stateIds,
+				sections);
+		if (targetVer.protocolNumber >= 440) {
+			Versions v1132 = Utils.getVersionByName("1.13.2");
+			if (v1132 == null) return null;
+			Packet packet13 = v1132.getPacket(PacketType.worldChunk);
+			ParsedPacket mid = buildModernChunkPacket(packet13, chunkX, chunkZ, mask, data18, true, v1132);
+			if (mid == null) return null;
+			return translateInternal(mid, v1132, targetVer, targetState, flow, false);
+		}
+		Packet targetSingle = targetVer.getPacket(PacketType.worldChunk, targetState, flow);
+		if (targetSingle == null) targetSingle = targetVer.getPacket(PacketType.worldChunk);
+		if (targetSingle == null) return null;
+		ParsedPacket built = buildModernChunkPacket(targetSingle, chunkX, chunkZ, mask, data18, true, targetVer);
+		if (built == null) return null;
+		return makePacket(built.packet, built.values, "classicChunk");
+	}
+
 	// ------------------------------------------------------------------ reverse bridge: infinite legacy server -> finite classic client
 
-	/** Decoded alpha/beta full-column source chunk (blocks + metadata nibbles, no lighting). */
+	/**
+	 * Decoded source chunk in the classic/alpha column layout: 16x128x16, indexed
+	 * {@code (x << 11) | (z << 7) | y}. Each entry is either packed legacy {@code (blockId<<4)|meta}
+	 * (pre-1.13 sources) or a flattened block-state id (1.13+ sources).
+	 */
 	private static final class LegacySourceChunk {
-		final byte[] blocks; // 32768 bytes, index = (x << 11) | (z << 7) | y
-		final byte[] meta; // 16384 bytes, 4-bit nibbles with the same block index
+		final int[] states;
 
-		LegacySourceChunk(byte[] blocks, byte[] meta) {
-			this.blocks = blocks;
-			this.meta = meta;
+		LegacySourceChunk(int[] states) {
+			this.states = states;
 		}
+	}
+
+	/** Result of decoding one source chunk packet: states + stored section mask for partial updates. */
+	private static final class DecodedSourceChunk {
+		final int[] states;
+		final int storedMask; // bits 0..7 = Y sections 0..127 present in states
+		final boolean full;
+
+		DecodedSourceChunk(int[] states, int storedMask, boolean full) {
+			this.states = states;
+			this.storedMask = storedMask;
+			this.full = full;
+		}
+	}
+
+	private static boolean versionAtOrAfter(Versions version, String label) {
+		int index = Utils.versionList.indexOf(version);
+		Versions from = Utils.getVersionByName(label);
+		int fromIndex = from == null ? -1 : Utils.versionList.indexOf(from);
+		return index >= 0 && fromIndex >= 0 && index >= fromIndex;
+	}
+
+	private static boolean versionBefore(Versions version, String label) {
+		return !versionAtOrAfter(version, label);
+	}
+
+	/**
+	 * 25w07a changed block/biome palette long arrays from a VarInt length prefix to a fixed size
+	 * computed from the bits-per-entry. Snapshot protocol numbers live in a separate high range,
+	 * so this cannot use version-list order (which puts release tables first).
+	 */
+	private static boolean usesFixedPaletteLongs(Versions version) {
+		if (version == null) return false;
+		int protocol = version.protocolNumber;
+		return protocol >= 776 || protocol >= 1073742058;
+	}
+
+	private static int numberValue(Object value, int fallback) {
+		return value instanceof Number ? ((Number) value).intValue() : fallback;
+	}
+
+	private static int sectionMask(Object value) {
+		if (value instanceof Number) return ((Number) value).intValue() & 0xFFFF;
+		if (value instanceof long[]) {
+			long[] words = (long[]) value;
+			return words.length == 0 ? 0 : (int) (words[0] & 0xFFFFL);
+		}
+		if (value instanceof int[]) {
+			int[] words = (int[]) value;
+			return words.length == 0 ? 0 : words[0] & 0xFFFF;
+		}
+		return 0;
+	}
+
+	private static int readVarIntBuf(ByteBuffer buf) {
+		int value = 0;
+		for (int shift = 0; shift < 35; shift += 7) {
+			if (!buf.hasRemaining()) return Integer.MIN_VALUE;
+			int b = buf.get() & 0xFF;
+			value |= (b & 0x7F) << shift;
+			if ((b & 0x80) == 0) return value;
+		}
+		return Integer.MIN_VALUE;
+	}
+
+	private static int paddedLongCount(int entries, int bits) {
+		if (bits <= 0) return 0;
+		int perLong = 64 / bits;
+		if (perLong <= 0) return 0;
+		return (entries + perLong - 1) / perLong;
+	}
+
+	private static int bitStorageGetPadded(long[] data, int bits, long mask, int index) {
+		int perLong = 64 / bits;
+		int longIndex = index / perLong;
+		if (longIndex < 0 || longIndex >= data.length) return 0;
+		int offset = (index % perLong) * bits;
+		return (int) ((data[longIndex] >>> offset) & mask);
+	}
+
+	/**
+	 * Reads one 1.14+ block palette container. For 1.18+ a bits-per-entry of 0 means a single
+	 * VarInt value; for 25w07a+ containers the long array has no VarInt length prefix.
+	 */
+	private static int[] readModernPaletteContainer(ByteBuffer in, int entries, boolean padded, boolean allowSingleValue,
+			boolean fixedLongs) {
+		if (!in.hasRemaining()) return null;
+		int bits = in.get() & 0xFF;
+		int[] out = new int[entries];
+		if (bits == 0 && allowSingleValue) {
+			int single = readVarIntBuf(in);
+			if (single == Integer.MIN_VALUE) return null;
+			Arrays.fill(out, single);
+			return out;
+		}
+		if (bits < 0 || bits > 24) return null;
+		int[] palette = null;
+		if (bits <= 8) {
+			int paletteSize = readVarIntBuf(in);
+			if (paletteSize < 1 || paletteSize > 4096) return null;
+			palette = new int[paletteSize];
+			for (int i = 0; i < paletteSize; i++) {
+				palette[i] = readVarIntBuf(in);
+				if (palette[i] == Integer.MIN_VALUE) return null;
+			}
+		}
+		if (bits == 0) {
+			int state = palette != null && palette.length > 0 ? palette[0] : 0;
+			Arrays.fill(out, state);
+			return out;
+		}
+		int longCount;
+		if (fixedLongs) {
+			longCount = paddedLongCount(entries, bits);
+		} else {
+			longCount = readVarIntBuf(in);
+			if (longCount < 0 || longCount > 16384) return null;
+		}
+		int expected = padded ? paddedLongCount(entries, bits) : (entries * bits + 63) / 64;
+		if (longCount < expected) return null;
+		if ((long) in.remaining() < (long) longCount * 8L) return null;
+		long[] storage = new long[longCount];
+		for (int i = 0; i < longCount; i++) storage[i] = in.getLong();
+		long mask = (1L << bits) - 1L;
+		for (int i = 0; i < entries; i++) {
+			int value = padded ? bitStorageGetPadded(storage, bits, mask, i) : bitStorageGet(storage, bits, mask, i);
+			if (palette == null) {
+				out[i] = value;
+			} else {
+				out[i] = value >= 0 && value < palette.length ? palette[value] : 0;
+			}
+		}
+		return out;
+	}
+
+	private static void storeLegacyStates(int[] target, int[] sectionStates, int section) {
+		if (section < 0 || section >= 8 || sectionStates == null) return;
+		for (int k = 0; k < 4096; k++) {
+			int lx = k & 15;
+			int lz = (k >> 4) & 15;
+			int ly = (k >> 8) & 15;
+			target[(lx << 11) | (lz << 7) | (section * 16 + ly)] = sectionStates[k];
+		}
+	}
+
+	/** Decodes a 1.8-layout chunk payload (raw states, light, biomes) into classic-order states. */
+	private static DecodedSourceChunk decode18ChunkStates(byte[] data18, int mask, boolean full, boolean hasSky) {
+		if (data18 == null) return null;
+		int lc = Integer.bitCount(mask & 0xFFFF);
+		int per = 8192 + 2048 + (hasSky ? 2048 : 0);
+		int needed = lc * per + (full ? 256 : 0);
+		if (data18.length < needed) return null;
+		int[] states = new int[32768];
+		int storedMask = 0;
+		int sectionIndex = 0;
+		for (int section = 0; section < 16; section++) {
+			if ((mask & (1 << section)) == 0) continue;
+			int base = sectionIndex * 8192;
+			if (section < 8) {
+				storedMask |= 1 << section;
+				for (int k = 0; k < 4096; k++) {
+					int state = (data18[base + (k << 1)] & 0xFF) | ((data18[base + (k << 1) + 1] & 0xFF) << 8);
+					int lx = k & 15, lz = (k >> 4) & 15, ly = (k >> 8) & 15;
+					states[(lx << 11) | (lz << 7) | (section * 16 + ly)] = state;
+				}
+			}
+			sectionIndex++;
+		}
+		return new DecodedSourceChunk(states, storedMask, full);
+	}
+
+	/** Decodes a 1.14-1.17.1 chunk `data` blob (sections: nonAir short + block palette container). */
+	private static DecodedSourceChunk decode114ChunkStates(byte[] data, int mask, boolean full, Versions sourceVer) {
+		if (data == null) return null;
+		ByteBuffer in = ByteBuffer.wrap(data);
+		boolean padded = versionAtOrAfter(sourceVer, "20w17a");
+		int[] states = new int[32768];
+		int storedMask = 0;
+		try {
+			for (int section = 0; section < 16; section++) {
+				if ((mask & (1 << section)) == 0) continue;
+				if (in.remaining() < 2) return null;
+				in.getShort(); // non-air block count
+				int[] sectionStates = readModernPaletteContainer(in, 4096, padded, false, false);
+				if (sectionStates == null) return null;
+				if (section < 8) {
+					storedMask |= 1 << section;
+					storeLegacyStates(states, sectionStates, section);
+				}
+			}
+		} catch (RuntimeException e) {
+			return null;
+		}
+		return new DecodedSourceChunk(states, storedMask, full);
+	}
+
+	/** Decodes a 1.18+ chunk `data` blob (24 sections, each block palette container + biome container). */
+	private static DecodedSourceChunk decode118ChunkStates(byte[] data, Versions sourceVer) {
+		if (data == null) return null;
+		ByteBuffer in = ByteBuffer.wrap(data);
+		boolean fixedLongs = usesFixedPaletteLongs(sourceVer);
+		int[] states = new int[32768];
+		try {
+			for (int section = 0; section < 8; section++) {
+				int[] blockStates = readModernPaletteContainer(in, 4096, true, true, fixedLongs);
+				if (blockStates == null) return null;
+				storeLegacyStates(states, blockStates, section);
+				int[] biomes = readModernPaletteContainer(in, 64, true, true, fixedLongs);
+				if (biomes == null) return null;
+			}
+		} catch (RuntimeException e) {
+			return null;
+		}
+		return new DecodedSourceChunk(states, 0xFF, true);
+	}
+
+	private DecodedSourceChunk decodeLegacyFullColumnSourceChunk(ParsedPacket source, Versions sourceVer) {
+		Packet p = source.packet;
+		if (!hasField(p, "sizeX") || !hasField(p, "sizeY") || !hasField(p, "sizeZ")) return null;
+		if (packetInt(source, "sizeX", -1) != 15 || packetInt(source, "sizeY", -1) != 127
+				|| packetInt(source, "sizeZ", -1) != 15) return null;
+		Object raw = packetField(source, "data");
+		if (!(raw instanceof byte[])) return null;
+		boolean hasLight = features.has(sourceVer, ProtocolFeatures.CHUNK_LIGHT);
+		int expected = 32768 + 16384 + (hasLight ? 16384 + 16384 : 0);
+		byte[] inflated = inflateZlib((byte[]) raw, expected);
+		if (inflated == null || inflated.length < expected) return null;
+		int[] states = new int[32768];
+		for (int i = 0; i < 32768; i++) {
+			states[i] = ((inflated[i] & 0xFF) << 4) | nibbleAt(inflated, 32768, i);
+		}
+		return new DecodedSourceChunk(states, 0xFF, true);
+	}
+
+	/** Decodes 12w07a-1.6.x legacy per-section chunks (chunk indices, grouped zlib payload). */
+	private DecodedSourceChunk decodeLegacySectionSourceChunk(ParsedPacket source) {
+		Object raw = packetField(source, "data");
+		if (!(raw instanceof byte[])) return null;
+		int lowMask = valueInt(source, 0, "sectionsWithData") & 0xFFFF;
+		int highMask = valueInt(source, 0, "sectionsWithBlockIdsUpper") & 0xFFFF;
+		boolean full = truthyValue(packetField(source, "full"));
+		int lc = Integer.bitCount(lowMask);
+		int hc = Integer.bitCount(highMask & lowMask);
+		int noSkyLen = lc * (4096 + 2048 + 2048) + hc * 2048 + (full ? 256 : 0);
+		int skyLen = lc * (4096 + 2048 + 2048 + 2048) + hc * 2048 + (full ? 256 : 0);
+		byte[] inflated = inflateZlib((byte[]) raw, skyLen);
+		boolean sourceHasSky = inflated != null;
+		if (inflated == null) inflated = inflateZlib((byte[]) raw, noSkyLen);
+		if (inflated == null) return null;
+		int idsOff = 0;
+		int metaOff = idsOff + lc * 4096;
+		int blockLightOff = metaOff + lc * 2048;
+		int skyLightOff = blockLightOff + lc * 2048;
+		int upperOff = skyLightOff + (sourceHasSky ? lc * 2048 : 0);
+		int[] states = new int[32768];
+		int storedMask = 0;
+		int sectionIndex = 0;
+		int upperIndex = 0;
+		for (int section = 0; section < 16; section++) {
+			if ((lowMask & (1 << section)) == 0) continue;
+			boolean hasUpper = (highMask & (1 << section)) != 0;
+			if (section < 8) {
+				storedMask |= 1 << section;
+				int idsBase = idsOff + sectionIndex * 4096;
+				int metaBase = metaOff + sectionIndex * 2048;
+				int upperBase = hasUpper ? upperOff + upperIndex * 2048 : -1;
+				for (int k = 0; k < 4096; k++) {
+					int lower = inflated[idsBase + k] & 0xFF;
+					int meta = nibbleAt(inflated, metaBase, k);
+					int upper = hasUpper ? nibbleAt(inflated, upperBase, k) : 0;
+					int state = (upper << 12) | (lower << 4) | meta;
+					int lx = k & 15, lz = (k >> 4) & 15, ly = (k >> 8) & 15;
+					states[(lx << 11) | (lz << 7) | (section * 16 + ly)] = state;
+				}
+			}
+			if (hasUpper) upperIndex++;
+			sectionIndex++;
+		}
+		return new DecodedSourceChunk(states, storedMask, full);
+	}
+
+	private DecodedSourceChunk decodeModernSourceChunk(ParsedPacket source, Versions sourceVer) {
+		Map<String, List<Object>> fields = PacketInspector.fields(source);
+		Object rawData = firstValue(fields, "data");
+		if (!(rawData instanceof byte[])) return null;
+		byte[] data = (byte[]) rawData;
+		Packet p = source.packet;
+		if (hasField(p, "sectionsWithData")) {
+			// 1.7 single chunk: zlib grouped sections
+			int lowMask = numberValue(firstValue(fields, "sectionsWithData"), 0) & 0xFFFF;
+			int upperMask = numberValue(firstValue(fields, "sectionsWithBlockIdsUpper"), 0) & 0xFFFF;
+			boolean full = truthyValue(firstValue(fields, "full"));
+			byte[] inflated = inflateZlib(data, size17Chunk(lowMask, upperMask, targetHasSkyLight, full));
+			if (inflated == null) return null;
+			byte[] data18 = convert17ChunkTo18(inflated, 0, lowMask, upperMask, targetHasSkyLight, full);
+			if (data18 == null) return null;
+			return decode18ChunkStates(data18, lowMask, full, targetHasSkyLight);
+		}
+		if (hasField(p, "full") && hasField(p, "sections") && !hasField(p, "dataLength")) {
+			// 1.8 raw chunk
+			boolean full = truthyValue(firstValue(fields, "full"));
+			int mask = sectionMask(firstValue(fields, "sections"));
+			return decode18ChunkStates(data, mask, full, targetHasSkyLight);
+		}
+		if (versionBefore(sourceVer, "18w43a")) {
+			// 1.9-1.13.2 paletted chunk (still includes inline block/sky light arrays)
+			boolean full = truthyValue(firstValue(fields, "full"));
+			int mask = sectionMask(firstValue(fields, "sections"));
+			byte[] data18 = convertModernChunk19To18(data, mask, full, targetHasSkyLight,
+					sourceVer.protocolNumber >= 393);
+			if (data18 == null) return null;
+			return decode18ChunkStates(data18, mask, full, targetHasSkyLight);
+		}
+		if (versionBefore(sourceVer, "1.18")) {
+			// 1.14-1.17.1 sections (short nonAir + palette containers)
+			boolean full = hasField(p, "full") ? truthyValue(firstValue(fields, "full")) : true;
+			int mask = sectionMask(firstValue(fields, "sections"));
+			return decode114ChunkStates(data, mask, full, sourceVer);
+		}
+		// 1.18+ merged chunk sections (24 palette block containers + biome containers)
+		return decode118ChunkStates(data, sourceVer);
+	}
+
+	private DecodedSourceChunk decodeSourceChunk(ParsedPacket source, Versions sourceVer) {
+		if (sourceVer == null || sourceVer.networkType == null || "classic".equals(sourceVer.networkType)) return null;
+		if (PacketCodec.isModernVersion(sourceVer)) return decodeModernSourceChunk(source, sourceVer);
+		if (hasField(source.packet, "sizeX")) return decodeLegacyFullColumnSourceChunk(source, sourceVer);
+		if (hasField(source.packet, "sectionsWithData") && hasField(source.packet, "full")) {
+			return decodeLegacySectionSourceChunk(source);
+		}
+		return null;
 	}
 
 	private static long chunkKey(int cx, int cz) {
@@ -3186,11 +3750,33 @@ public class Proxy {
 			String state, String flow) {
 		PacketType type = source.packet.packetType;
 		if (type == PacketType.worldChunk) {
-			LegacySourceChunk chunk = decodeLegacySourceChunk(source, sourceVer);
-			if (chunk != null) {
-				int cx = Math.floorDiv(packetInt(source, "chunkX", 0), 16);
-				int cz = Math.floorDiv(packetInt(source, "chunkZ", 0), 16);
-				classicSourceChunks.put(Long.valueOf(chunkKey(cx, cz)), chunk);
+			DecodedSourceChunk decoded = decodeSourceChunk(source, sourceVer);
+			if (decoded != null) {
+				// Legacy full-column MapChunk X/Z are block origins; modern/section chunks use chunk indices.
+				boolean legacyFullColumn = !PacketCodec.isModernVersion(sourceVer) && hasField(source.packet, "sizeX");
+				int rawCx = packetInt(source, "chunkX", 0);
+				int rawCz = packetInt(source, "chunkZ", 0);
+				int cx = legacyFullColumn ? Math.floorDiv(rawCx, 16) : rawCx;
+				int cz = legacyFullColumn ? Math.floorDiv(rawCz, 16) : rawCz;
+				long key = chunkKey(cx, cz);
+				int[] merged = decoded.states;
+				if (!decoded.full) {
+					LegacySourceChunk previous = classicSourceChunks.get(Long.valueOf(key));
+					if (previous != null) {
+						merged = previous.states.clone();
+						int mask = decoded.storedMask & 0xFF;
+						for (int section = 0; section < 8; section++) {
+							if ((mask & (1 << section)) == 0) continue;
+							for (int lx = 0; lx < 16; lx++) {
+								for (int lz = 0; lz < 16; lz++) {
+									int base = (lx << 11) | (lz << 7) | (section * 16);
+									for (int ly = 0; ly < 16; ly++) merged[base | ly] = decoded.states[base | ly];
+								}
+							}
+						}
+					}
+				}
+				classicSourceChunks.put(Long.valueOf(key), new LegacySourceChunk(merged));
 				synchronized (classicViewLock) {
 					if (classicViewBuilt && chunkInsideCurrentView(cx, cz)) {
 						classicViewSourceVer = sourceVer;
@@ -3212,9 +3798,8 @@ public class Proxy {
 			synchronized (classicViewLock) {
 				int pcx = Math.floorDiv((int) Math.floor(snapshot.x), 16);
 				int pcz = Math.floorDiv((int) Math.floor(snapshot.z), 16);
-				int radius = Math.max(1, worldSession.getClassicViewRadius());
-				boolean recenter = !classicViewBuilt || Math.abs(pcx - classicViewCenterChunkX) >= radius
-						|| Math.abs(pcz - classicViewCenterChunkZ) >= radius;
+				boolean recenter = needsClassicRecenterLocked(pcx, pcz, worldSession.getClassicViewRadius(),
+						worldSession.getClassicRecenterMode());
 				List<ParsedPacket> stream = null;
 				if (recenter) stream = recenterClassicViewLocked(targetVer, state, snapshot.x, snapshot.z, sourceVer);
 				ParsedPacket self = buildClassicSelfPacket(targetVer, state, snapshot, recenter);
@@ -3231,23 +3816,23 @@ public class Proxy {
 		return null;
 	}
 
-	/** Decodes an alpha/beta full-column MapChunk (block-space X/Z origin) into a cached source chunk. */
-	private LegacySourceChunk decodeLegacySourceChunk(ParsedPacket source, Versions sourceVer) {
-		if (sourceVer == null || sourceVer.networkType == null || "classic".equals(sourceVer.networkType)) return null;
-		if (PacketCodec.isModernVersion(sourceVer)) return null;
-		Packet p = source.packet;
-		if (!hasField(p, "sizeX") || !hasField(p, "sizeY") || !hasField(p, "sizeZ")) return null;
-		if (packetInt(source, "sizeX", -1) != 15 || packetInt(source, "sizeY", -1) != 127
-				|| packetInt(source, "sizeZ", -1) != 15) return null;
-		Object raw = packetField(source, "data");
-		if (!(raw instanceof byte[])) return null;
-		boolean hasLight = features.has(sourceVer, ProtocolFeatures.CHUNK_LIGHT);
-		int expected = 32768 + 16384 + (hasLight ? 16384 + 16384 : 0);
-		byte[] inflated = inflateZlib((byte[]) raw, expected);
-		if (inflated == null || inflated.length < expected) return null;
-		byte[] blocks = Arrays.copyOfRange(inflated, 0, 32768);
-		byte[] meta = Arrays.copyOfRange(inflated, 32768, 32768 + 16384);
-		return new LegacySourceChunk(blocks, meta);
+	/** Rebuilds and queues the finite classic view around the player's current server position. */
+	private boolean forceRecenterClassicView(Versions classicClient, String clientState, Versions mapSource) {
+		if (classicClient == null || !"classic".equals(classicClient.networkType)) return false;
+		WorldSession.PlayerState st = worldSession.getPlayerState();
+		if (!st.hasPosition) return false;
+		List<ParsedPacket> stream;
+		synchronized (classicViewLock) {
+			Versions source = mapSource != null ? mapSource : classicViewSourceVer;
+			stream = recenterClassicViewLocked(classicClient, clientState, st.x, st.z, source);
+			if (stream != null) {
+				ParsedPacket self = buildClassicSelfPacket(classicClient, clientState, st, true);
+				if (self != null) stream.add(self);
+			}
+		}
+		if (stream == null) return false;
+		for (ParsedPacket packet : stream) queueToClient(packet);
+		return true;
 	}
 
 	private boolean chunkInsideCurrentView(int cx, int cz) {
@@ -3259,19 +3844,56 @@ public class Proxy {
 		return cx >= minCx && cx < minCx + chunksX && cz >= minCz && cz < minCz + chunksZ;
 	}
 
-	/** Re-centers the finite classic view on the player's current chunk and returns the level stream. */
+	private boolean needsClassicRecenterLocked(int pcx, int pcz, int radius, WorldSession.ClassicRecenterMode mode) {
+		if (!classicViewBuilt) return true;
+		if (mode == null) mode = WorldSession.ClassicRecenterMode.EDGE;
+		switch (mode) {
+		case OFF:
+			return false;
+		case CENTER:
+			return pcx != classicViewCenterChunkX || pcz != classicViewCenterChunkZ;
+		case PAGE: {
+			int chunks = 2 * radius + 1;
+			int pageX = Math.floorDiv(pcx, chunks) * chunks;
+			int pageZ = Math.floorDiv(pcz, chunks) * chunks;
+			return pageX != Math.floorDiv(classicViewOriginX, 16)
+					|| pageZ != Math.floorDiv(classicViewOriginZ, 16);
+		}
+		case EDGE:
+		default: {
+			int band = Math.max(1, radius);
+			return Math.abs(pcx - classicViewCenterChunkX) >= band
+					|| Math.abs(pcz - classicViewCenterChunkZ) >= band;
+		}
+		}
+	}
+
+	/** Re-centers the finite classic view on the player's current chunk/page and returns the level stream. */
 	private List<ParsedPacket> recenterClassicViewLocked(Versions classicClient, String clientState, double serverX,
 			double serverZ, Versions sourceVer) {
 		int radius = worldSession.getClassicViewRadius();
 		int height = worldSession.getClassicViewHeight();
+		WorldSession.ClassicRecenterMode mode = worldSession.getClassicRecenterMode();
 		int pcx = Math.floorDiv((int) Math.floor(serverX), 16);
 		int pcz = Math.floorDiv((int) Math.floor(serverZ), 16);
 		int chunks = 2 * radius + 1;
-		classicViewOriginX = (pcx - radius) * 16;
+		int originChunkX;
+		int originChunkZ;
+		if (mode == WorldSession.ClassicRecenterMode.PAGE) {
+			// Fixed chunk-aligned pages, same size as the view; the page flips when the player leaves it.
+			originChunkX = Math.floorDiv(pcx, chunks) * chunks;
+			originChunkZ = Math.floorDiv(pcz, chunks) * chunks;
+			classicViewCenterChunkX = originChunkX + radius;
+			classicViewCenterChunkZ = originChunkZ + radius;
+		} else {
+			originChunkX = pcx - radius;
+			originChunkZ = pcz - radius;
+			classicViewCenterChunkX = pcx;
+			classicViewCenterChunkZ = pcz;
+		}
+		classicViewOriginX = originChunkX * 16;
 		classicViewOriginY = 0;
-		classicViewOriginZ = (pcz - radius) * 16;
-		classicViewCenterChunkX = pcx;
-		classicViewCenterChunkZ = pcz;
+		classicViewOriginZ = originChunkZ * 16;
 		classicViewWidth = chunks * 16;
 		classicViewHeight = height;
 		classicViewDepth = chunks * 16;
@@ -3340,10 +3962,9 @@ public class Proxy {
 					int serverY = classicViewOriginY + ly;
 					if (serverY < 0 || serverY >= 128) continue;
 					int idx = sourceBase | serverY;
-					int sourceId = chunk.blocks[idx] & 0xFF;
-					if (sourceId == 0) continue;
-					int meta = nibbleAt(chunk.meta, 0, idx);
-					int classicId = classicBlockFromSource(sourceVer, classicClient, sourceId, meta, mapCache);
+					int sourceState = chunk.states[idx];
+					if (sourceState == 0) continue;
+					int classicId = classicBlockFromSourceState(sourceVer, classicClient, sourceState, mapCache);
 					if (classicId != 0) blocks[columnBase + ly * width * depth] = (byte) classicId;
 				}
 			}
@@ -3374,25 +3995,190 @@ public class Proxy {
 		return out;
 	}
 
-	/** Maps a source alpha/beta block+metadata to the classic client's block registry. */
+	/** Modern source block index: default state id -> block, used to resolve flattened state ids. */
+	private static final class ModernBlockIndex {
+		final long[] stateIds;
+		final Block[] blocks;
+
+		ModernBlockIndex(long[] stateIds, Block[] blocks) {
+			this.stateIds = stateIds;
+			this.blocks = blocks;
+		}
+	}
+
+	private ModernBlockIndex modernBlockIndex(Versions sourceVer) {
+		ModernBlockIndex cached = modernBlockIndexes.get(sourceVer);
+		if (cached != null) return cached;
+		List<Block> blocks = new ArrayList<Block>();
+		if (sourceVer != null && sourceVer.blocks != null) {
+			for (Block b : sourceVer.blocks) if (b != null) blocks.add(b);
+		}
+		Collections.sort(blocks, new java.util.Comparator<Block>() {
+			@Override
+			public int compare(Block a, Block b) {
+				return Long.compare(a.blockId, b.blockId);
+			}
+		});
+		long[] ids = new long[blocks.size()];
+		for (int i = 0; i < blocks.size(); i++) ids[i] = blocks.get(i).blockId;
+		ModernBlockIndex index = new ModernBlockIndex(ids, blocks.toArray(new Block[blocks.size()]));
+		ModernBlockIndex previous = modernBlockIndexes.putIfAbsent(sourceVer, index);
+		return previous != null ? previous : index;
+	}
+
+	private static String normalizedBlockName(Block block) {
+		if (block == null) return "";
+		String name = block.blockName != null && !block.blockName.isEmpty() ? block.blockName : block.blockIdString;
+		if (name == null) return "";
+		name = name.toLowerCase(Locale.ROOT);
+		int colon = name.indexOf(':');
+		if (colon >= 0) name = name.substring(colon + 1);
+		return name;
+	}
+
+	/** Resolves a modern flattened state id to its base block using the nearest default state id. */
+	private Block modernBlockForState(Versions sourceVer, int state) {
+		ModernBlockIndex index = modernBlockIndex(sourceVer);
+		int lo = 0, hi = index.stateIds.length - 1, found = -1;
+		long wanted = state & 0xFFFFFFFFL;
+		while (lo <= hi) {
+			int mid = (lo + hi) >>> 1;
+			if (index.stateIds[mid] <= wanted) {
+				found = mid;
+				lo = mid + 1;
+			} else {
+				hi = mid - 1;
+			}
+		}
+		return found >= 0 ? index.blocks[found] : null;
+	}
+
+	/** Maps a modern (1.13+ flattened) block-state id to the classic client's 0..49 block registry. */
+	private int modernStateToClassicBlock(Versions sourceVer, Versions classicClient, int state) {
+		Block sourceBlock = modernBlockForState(sourceVer, state);
+		if (sourceBlock == null) return 1;
+		String name = normalizedBlockName(sourceBlock);
+		if (name.isEmpty() || "air".equals(name) || "cave_air".equals(name) || "void_air".equals(name)) return 0;
+		int mapped = classicBlockIdForModernName(name);
+		if (mapped >= 0) return mapped;
+		// Fall back to the content remapper for less common names.
+		ContentRemapper.BlockTable table = contentRemapper.blockTable(sourceVer, classicClient);
+		ContentRemapper.Match<Block> match = table.match(sourceBlock);
+		if (match != null && match.isMapped() && match.target != null) {
+			long id = match.target.blockId;
+			if (id >= 0 && id <= 49) return (int) id;
+		}
+		return 1; // stone fallback
+	}
+
+	/** Explicit modern block name -> classic 0.30 block id mapping (returns -1 when unknown). */
+	private static int classicBlockIdForModernName(String name) {
+		if (name.endsWith("_wool") || "wool".equals(name) || name.startsWith("cloth")) {
+			String color = name;
+			if (color.endsWith("_wool")) color = color.substring(0, color.length() - 5);
+			if ("white".equals(color)) return 36;
+			if ("orange".equals(color)) return 22;
+			if ("magenta".equals(color)) return 32;
+			if ("light_blue".equals(color)) return 28;
+			if ("yellow".equals(color)) return 23;
+			if ("lime".equals(color)) return 24;
+			if ("pink".equals(color)) return 33;
+			if ("gray".equals(color)) return 34;
+			if ("light_gray".equals(color) || "silver".equals(color)) return 35;
+			if ("cyan".equals(color)) return 27;
+			if ("purple".equals(color)) return 30;
+			if ("blue".equals(color)) return 29;
+			if ("brown".equals(color)) return 31;
+			if ("green".equals(color)) return 25;
+			if ("red".equals(color)) return 21;
+			if ("black".equals(color)) return 34;
+			return 35;
+		}
+		if (name.equals("stone") || name.equals("granite") || name.equals("polished_granite") || name.equals("diorite")
+				|| name.equals("polished_diorite") || name.equals("andesite") || name.equals("polished_andesite")
+				|| name.equals("stone_bricks") || name.equals("mossy_stone_bricks") || name.equals("cracked_stone_bricks")
+				|| name.equals("chiseled_stone_bricks") || name.equals("smooth_stone") || name.equals("infested_stone")
+				|| name.equals("stone_stairs") || name.equals("stone_slab") || name.equals("smooth_stone_slab")
+				|| name.equals("smooth_sandstone") || name.equals("cut_sandstone") || name.equals("chiseled_sandstone")) {
+			if (name.equals("stone_slab") || name.equals("smooth_stone_slab")) return 44;
+			return 1;
+		}
+		if (name.equals("grass_block") || name.equals("grass")) return 2;
+		if (name.equals("dirt") || name.equals("coarse_dirt") || name.equals("podzol") || name.equals("mycelium")
+				|| name.equals("grass_path") || name.equals("dirt_path") || name.equals("farmland")) return 3;
+		if (name.equals("cobblestone") || name.equals("cobblestone_stairs") || name.equals("cobblestone_slab")) {
+			if (name.equals("cobblestone_slab")) return 44;
+			return 4;
+		}
+		if (name.equals("planks") || name.endsWith("_planks")) return 5;
+		if (name.equals("sapling") || name.endsWith("_sapling")) return 6;
+		if (name.equals("bedrock")) return 7;
+		if (name.equals("flowing_water")) return 8;
+		if (name.equals("water") || name.equals("water_still") || name.equals("water_moving")) return 9;
+		if (name.equals("flowing_lava")) return 10;
+		if (name.equals("lava") || name.equals("lava_still") || name.equals("lava_moving")) return 11;
+		if (name.equals("sand") || name.equals("red_sand") || name.equals("suspicious_sand")) return 12;
+		if (name.equals("gravel") || name.equals("suspicious_gravel")) return 13;
+		if (name.equals("gold_ore") || name.equals("deepslate_gold_ore")) return 14;
+		if (name.equals("iron_ore") || name.equals("deepslate_iron_ore")) return 15;
+		if (name.equals("coal_ore") || name.equals("deepslate_coal_ore")) return 16;
+		if (name.equals("log") || name.endsWith("_log") || name.endsWith("_wood") || name.endsWith("_stem")
+				|| name.endsWith("_hyphae")) return 17;
+		if (name.equals("leaves") || name.endsWith("_leaves")) return 18;
+		if (name.equals("sponge") || name.equals("wet_sponge")) return 19;
+		if (name.equals("glass") || name.equals("glass_pane") || name.endsWith("_stained_glass")
+				|| name.endsWith("_stained_glass_pane")) return 20;
+		if (name.equals("yellow_flower") || name.equals("dandelion") || name.equals("flower")) return 37;
+		if (name.equals("red_flower") || name.equals("poppy") || name.equals("rose") || name.endsWith("_tulip")
+				|| name.equals("oxeye_daisy") || name.equals("cornflower") || name.equals("lily_of_the_valley")
+				|| name.equals("azure_bluet") || name.equals("blue_orchid") || name.equals("allium")
+				|| name.equals("wither_rose") || name.equals("sunflower") || name.equals("lilac")
+				|| name.equals("rose_bush") || name.equals("peony")) return 38;
+		if (name.equals("brown_mushroom") || name.equals("mushroom1")) return 39;
+		if (name.equals("red_mushroom") || name.equals("mushroom2")) return 40;
+		if (name.equals("gold_block") || name.equals("gold")) return 41;
+		if (name.equals("iron_block") || name.equals("iron")) return 42;
+		if (name.equals("double_stone_slab") || name.equals("slab_full") || name.endsWith("_slab")
+				&& name.startsWith("double_")) return 43;
+		if (name.equals("bricks") || name.equals("brick_block") || name.equals("brick")) return 45;
+		if (name.equals("tnt")) return 46;
+		if (name.equals("bookshelf")) return 47;
+		if (name.equals("mossy_cobblestone") || name.equals("moss_stone")) return 48;
+		if (name.equals("obsidian")) return 49;
+		return -1;
+	}
+
+	/** Maps a source chunk/block state (legacy packed or modern flattened) to the classic block registry. */
+	private int classicBlockFromSourceState(Versions sourceVer, Versions classicClient, int state,
+			Map<Integer, Integer> cache) {
+		Integer cached = cache.get(Integer.valueOf(state));
+		if (cached != null) return cached.intValue();
+		boolean flattened = sourceVer != null && sourceVer.protocolNumber >= 346;
+		int out;
+		if (flattened) {
+			out = directTranslation ? (state & 0xFF) : modernStateToClassicBlock(sourceVer, classicClient, state);
+		} else {
+			int sourceId = (state >> 4) & 0xFFF;
+			int meta = state & 0xF;
+			if (directTranslation) {
+				out = sourceId & 0xFF;
+			} else if (sourceId == 35) {
+				out = CLASSIC_CLOTH_FROM_META[meta & 0xF];
+			} else if ((sourceId >= 0 && sourceId <= 20) || (sourceId >= 37 && sourceId <= 49)) {
+				out = sourceId;
+			} else {
+				Block mapped = remapBlockByWireId(sourceId, meta, sourceVer, classicClient);
+				out = mapped != null ? (int) (mapped.blockId & 0xFF) : 1; // fallback: stone
+			}
+		}
+		cache.put(Integer.valueOf(state), Integer.valueOf(out));
+		return out;
+	}
+
+	/** Maps a legacy source alpha/beta block id + metadata to the classic client's block registry. */
 	private int classicBlockFromSource(Versions sourceVer, Versions classicClient, int sourceId, int meta,
 			Map<Integer, Integer> cache) {
-		int key = ((sourceId & 0xFFF) << 4) | (meta & 0xF);
-		Integer cached = cache.get(Integer.valueOf(key));
-		if (cached != null) return cached.intValue();
-		int out;
-		if (directTranslation) {
-			out = sourceId & 0xFF;
-		} else if (sourceId == 35) {
-			out = CLASSIC_CLOTH_FROM_META[meta & 0xF];
-		} else if ((sourceId >= 0 && sourceId <= 20) || (sourceId >= 37 && sourceId <= 49)) {
-			out = sourceId;
-		} else {
-			Block mapped = remapBlockByWireId(sourceId, meta, sourceVer, classicClient);
-			out = mapped != null ? (int) (mapped.blockId & 0xFF) : 1; // fallback: stone
-		}
-		cache.put(Integer.valueOf(key), Integer.valueOf(out));
-		return out;
+		return classicBlockFromSourceState(sourceVer, classicClient, ((sourceId & 0xFFF) << 4) | (meta & 0xF), cache);
 	}
 
 	/** Builds a classic self spawn/teleport packet from a server-space player state. */
@@ -3420,6 +4206,16 @@ public class Proxy {
 		overrides.put("z", Short.valueOf((short) fz));
 		overrides.put("yaw", Byte.valueOf(degreesToClassicAngle(yaw)));
 		overrides.put("pitch", Byte.valueOf(degreesToClassicAngle(pitch)));
+		if (spawn && packet.packetType == PacketType.addPlayer) {
+			// Spawn Player (id -1) sets the classic client's respawn point (used by the R key).
+			synchronized (classicViewLock) {
+				classicSpawnKnown = true;
+				classicSpawnUnitsX = fx;
+				classicSpawnUnitsY = fy;
+				classicSpawnUnitsZ = fz;
+				classicAtSpawn = true;
+			}
+		}
 		return makePacket(packet, buildTargetValues(packet, new LinkedHashMap<String, List<Object>>(), overrides),
 				spawn ? "classicSelfSpawn" : "classicSelfTeleport");
 	}
@@ -3429,11 +4225,26 @@ public class Proxy {
 			String state, String flow) {
 		int id = packetInt(source, "id", 0);
 		if (id != -1 && id != 255) return null;
-		double clientX = packetInt(source, "x", 0) / 32.0D;
-		double centerY = packetInt(source, "y", 0) / 32.0D;
-		double clientZ = packetInt(source, "z", 0) / 32.0D;
+		int unitsX = packetInt(source, "x", 0);
+		int unitsY = packetInt(source, "y", 0);
+		int unitsZ = packetInt(source, "z", 0);
+		double clientX = unitsX / 32.0D;
+		double centerY = unitsY / 32.0D;
+		double clientZ = unitsZ / 32.0D;
 		float yaw = classicAngleToDegrees(packetInt(source, "yaw", 0));
 		float pitch = classicAngleToDegrees(packetInt(source, "pitch", 0));
+		boolean respawnPressed = false;
+		synchronized (classicViewLock) {
+			if (classicSpawnKnown) {
+				boolean atSpawn = Math.abs(unitsX - classicSpawnUnitsX) <= 2
+						&& Math.abs(unitsY - classicSpawnUnitsY) <= 2
+						&& Math.abs(unitsZ - classicSpawnUnitsZ) <= 2;
+				// Classic has no dedicated respawn packet: pressing R moves the player to the spawn
+				// point set by Spawn Player (0x07 id -1) and sends that position. Detect the jump.
+				if (recenterOnRespawn && atSpawn && !classicAtSpawn) respawnPressed = true;
+				classicAtSpawn = atSpawn;
+			}
+		}
 		double serverX = worldSession.clientToServerX(clientX);
 		double serverFeetY = worldSession.clientToServerY(centerY - WorldSession.CLASSIC_PLAYER_CENTER_HEIGHT);
 		double serverZ = worldSession.clientToServerZ(clientZ);
@@ -3458,9 +4269,9 @@ public class Proxy {
 			if (classicViewBuilt) {
 				int pcx = Math.floorDiv((int) Math.floor(serverX), 16);
 				int pcz = Math.floorDiv((int) Math.floor(serverZ), 16);
-				int radius = Math.max(1, worldSession.getClassicViewRadius());
-				if (Math.abs(pcx - classicViewCenterChunkX) >= radius
-						|| Math.abs(pcz - classicViewCenterChunkZ) >= radius) {
+				boolean recenter = respawnPressed || needsClassicRecenterLocked(pcx, pcz,
+						worldSession.getClassicViewRadius(), worldSession.getClassicRecenterMode());
+				if (recenter) {
 					resend = recenterClassicViewLocked(classicVer, state, serverX, serverZ, serverVer);
 				}
 				if (resend != null) {
@@ -3526,21 +4337,40 @@ public class Proxy {
 			if (setBlock == null) return ParsedPacket.consumed();
 			Map<Integer, Integer> mapCache = new HashMap<Integer, Integer>();
 			List<ParsedPacket> updates = new ArrayList<ParsedPacket>();
+			Map<String, List<Object>> fields = PacketInspector.fields(source);
 			if (type == PacketType.blockUpdate) {
 				int x = packetInt(source, "x", 0);
 				int y = packetInt(source, "y", 0);
 				int z = packetInt(source, "z", 0);
-				int blockId = packetInt(source, "blockId", 0);
-				int meta = packetInt(source, "metadata", 0);
-				ParsedPacket one = classicSetBlockPacket(setBlock, classicVer, sourceVer, x, y, z, blockId, meta,
+				Object packedPos = firstValue(fields, "pos");
+				if (firstValue(fields, "x") == null && packedPos instanceof Number) {
+					long packed = ((Number) packedPos).longValue();
+					x = (int) (packed >> 38);
+					y = (int) ((packed >> 26) & 0xFFFL);
+					z = (int) ((packed << 38) >> 38);
+				}
+				int sourceState;
+				Object blockState = firstValue(fields, "blockState");
+				if (blockState instanceof Number) {
+					sourceState = ((Number) blockState).intValue();
+					// Pre-1.13 legacy wire states are packed (id<<4)|meta; 1.13+ are flattened state ids.
+					if (sourceVer.protocolNumber < 346 && !PacketCodec.isModernVersion(sourceVer)) {
+						sourceState = sourceState & 0xFFFF;
+					}
+				} else {
+					int blockId = packetInt(source, "blockId", 0);
+					int meta = packetInt(source, "metadata", 0);
+					sourceState = ((blockId & 0xFFF) << 4) | (meta & 0xF);
+				}
+				ParsedPacket one = classicSetBlockPacketState(setBlock, classicVer, sourceVer, x, y, z, sourceState,
 						mapCache);
 				if (one != null) updates.add(one);
 			} else {
 				int chunkX = packetInt(source, "chunkX", 0);
 				int chunkZ = packetInt(source, "chunkZ", 0);
-				Object posObj = packetField(source, "positions");
-				Object idsObj = packetField(source, "blockIds");
-				Object metaObj = packetField(source, "metadata");
+				Object posObj = firstValue(fields, "positions");
+				Object idsObj = firstValue(fields, "blockIds");
+				Object metaObj = firstValue(fields, "metadata");
 				if (posObj instanceof short[] && idsObj instanceof byte[]) {
 					short[] positions = (short[]) posObj;
 					byte[] ids = (byte[]) idsObj;
@@ -3553,9 +4383,28 @@ public class Proxy {
 						int y = packed & 0xFF;
 						int blockId = ids[i] & 0xFF;
 						int meta = i < metas.length ? metas[i] & 0xF : 0;
-						ParsedPacket one = classicSetBlockPacket(setBlock, classicVer, sourceVer,
-								chunkX * 16 + lx, y, chunkZ * 16 + lz, blockId, meta, mapCache);
+						int sourceState = ((blockId & 0xFFF) << 4) | (meta & 0xF);
+						ParsedPacket one = classicSetBlockPacketState(setBlock, classicVer, sourceVer,
+								chunkX * 16 + lx, y, chunkZ * 16 + lz, sourceState, mapCache);
 						if (one != null) updates.add(one);
+					}
+				} else {
+					// Modern repeated [packedPosition, blockState] records (visitable through layout fields).
+					List<Object> positions = fields.get("packedPosition");
+					List<Object> states = fields.get("blockState");
+					if (positions != null && states != null) {
+						int n = Math.min(positions.size(), states.size());
+						for (int i = 0; i < n; i++) {
+							Object p = positions.get(i), s = states.get(i);
+							if (!(p instanceof Number) || !(s instanceof Number)) continue;
+							int packed = ((Number) p).intValue() & 0xFFFF;
+							int lx = (packed >> 12) & 0xF;
+							int lz = (packed >> 8) & 0xF;
+							int y = packed & 0xFF;
+							ParsedPacket one = classicSetBlockPacketState(setBlock, classicVer, sourceVer,
+									chunkX * 16 + lx, y, chunkZ * 16 + lz, ((Number) s).intValue(), mapCache);
+							if (one != null) updates.add(one);
+						}
 					}
 				}
 			}
@@ -3565,6 +4414,12 @@ public class Proxy {
 
 	private ParsedPacket classicSetBlockPacket(Packet setBlock, Versions classicVer, Versions sourceVer,
 			int serverX, int serverY, int serverZ, int blockId, int meta, Map<Integer, Integer> mapCache) {
+		return classicSetBlockPacketState(setBlock, classicVer, sourceVer, serverX, serverY, serverZ,
+				((blockId & 0xFFF) << 4) | (meta & 0xF), mapCache);
+	}
+
+	private ParsedPacket classicSetBlockPacketState(Packet setBlock, Versions classicVer, Versions sourceVer,
+			int serverX, int serverY, int serverZ, int sourceState, Map<Integer, Integer> mapCache) {
 		int clientX = worldSession.serverToClientBlockX(serverX);
 		int clientY = worldSession.serverToClientBlockY(serverY);
 		int clientZ = worldSession.serverToClientBlockZ(serverZ);
@@ -3572,7 +4427,7 @@ public class Proxy {
 				|| clientY >= classicViewHeight || clientZ >= classicViewDepth) {
 			return null;
 		}
-		int classicId = classicBlockFromSource(sourceVer, classicVer, blockId, meta, mapCache);
+		int classicId = classicBlockFromSourceState(sourceVer, classicVer, sourceState, mapCache);
 		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
 		overrides.put("x", Short.valueOf((short) clientX));
 		overrides.put("y", Short.valueOf((short) clientY));
@@ -3631,6 +4486,60 @@ public class Proxy {
 		return ParsedPacket.consumed();
 	}
 
+	// ------------------------------------------------------------------ classic target entity ids
+
+	private synchronized int classicEntityIdForServer(int serverId) {
+		Integer existing = serverToClassicEntityIds.get(Integer.valueOf(serverId));
+		if (existing != null) return existing.intValue();
+		int candidate = -1;
+		for (int attempt = 0; attempt < 128; attempt++) {
+			int id = nextClassicEntityId.getAndIncrement() & 0x7F;
+			if (!classicToServerEntityIds.containsKey(Integer.valueOf(id))) {
+				candidate = id;
+				break;
+			}
+		}
+		if (candidate < 0) candidate = serverId & 0x7F; // all 128 slots busy: fall back to low bits
+		serverToClassicEntityIds.put(Integer.valueOf(serverId), Integer.valueOf(candidate));
+		classicToServerEntityIds.put(Integer.valueOf(candidate), Integer.valueOf(serverId));
+		return candidate;
+	}
+
+	private synchronized Integer classicEntityIdLookup(int serverId) {
+		Integer mapped = serverToClassicEntityIds.get(Integer.valueOf(serverId));
+		return mapped;
+	}
+
+	/** Rewrites the entity/player id field of classic-target packets to a valid 0..127 classic id. */
+	private void applyClassicEntityMapping(Packet sourcePacket, Map<String, List<Object>> fields, Packet targetPacket,
+			List<Object> targetValues) {
+		if (sourcePacket == null || targetPacket == null || targetPacket.argsDesc == null) return;
+		int idIndex = targetPacket.argsDesc.indexOf("id");
+		if (idIndex < 0 || idIndex >= targetValues.size()) return;
+		PacketType type = targetPacket.packetType;
+		boolean spawn = type == PacketType.addPlayer || type == PacketType.addMob || type == PacketType.addEntity;
+		boolean tracked = spawn || type == PacketType.entityTeleport || type == PacketType.entityMove
+				|| type == PacketType.entityMovePosition || type == PacketType.entityMoveAngles
+				|| type == PacketType.entityMovePositionAndAngles || type == PacketType.entityData
+				|| type == PacketType.entityEquipment || type == PacketType.entityAnimation
+				|| type == PacketType.entityHeadAngles || type == PacketType.entityVelocity
+				|| type == PacketType.entityPassengers;
+		if (!tracked) return;
+		Object rawId = firstValue(fields, "id");
+		if (!(rawId instanceof Number)) return;
+		int serverId = ((Number) rawId).intValue();
+		int classicId;
+		if (serverId < 0) {
+			classicId = -1; // classic self id
+		} else if (spawn) {
+			classicId = classicEntityIdForServer(serverId);
+		} else {
+			Integer mapped = classicEntityIdLookup(serverId);
+			classicId = mapped != null ? mapped.intValue() : (serverId & 0x7F);
+		}
+		targetValues.set(idIndex, Byte.valueOf((byte) classicId));
+	}
+
 	// ------------------------------------------------------------------ local proxy commands
 
 	/**
@@ -3649,10 +4558,15 @@ public class Proxy {
 		WorldSession session = worldSession;
 		if ("help".equals(cmd)) {
 			reply(clientVer, state, "NetMapp proxy commands (prefix \\, handled locally, never sent to the server):\n"
+					+ "\\info - client/server versions, mode, position, offset, limits, view state\n"
 					+ "\\where - show server/client position, yaw/pitch, offset and world limits\n"
+					+ "\\block [x y z] - identify the block at server coords (or the block you are looking at)\n"
+					+ "\\find <name|id> - find a block by name/id in client and server content lists\n"
+					+ "\\chunks - show cached/missing chunks in the limited-client view\n"
 					+ "\\offset [x y z | reset] - show or set the offset (client coordinate = server coordinate + offset)\n"
 					+ "\\limit [minX minY minZ maxX maxY maxZ | clear] - show or set server-space world limits\n"
-					+ "\\view [radius [height] | reset] - finite view size for limited (classic) clients\n"
+					+ "\\view [radius [height] | reset | mode edge|page|center|off | respawn on|off | chat on|off]\n"
+					+ "\\recenter - rebuild the limited-client view around your current position\n"
 					+ "\\center - teleport to the center of the configured world limits\n"
 					+ "\\tp <x> <y> <z> [yaw pitch] - teleport to server-space coordinates");
 			return true;
@@ -3662,11 +4576,31 @@ public class Proxy {
 				reply(clientVer, state, describeClassicView(session));
 				return true;
 			}
+			boolean changed = false;
 			if (parts.length == 2 && "reset".equalsIgnoreCase(parts[1])) {
 				session.resetClassicView();
+				changed = true;
+			} else if (parts.length == 3 && "mode".equalsIgnoreCase(parts[1])) {
+				WorldSession.ClassicRecenterMode mode = WorldSession.ClassicRecenterMode.parse(parts[2]);
+				if (mode == null) {
+					reply(clientVer, state, "Usage: \\view mode edge|page|center|off");
+					return true;
+				}
+				session.setClassicRecenterMode(mode);
+				changed = true;
+			} else if (parts.length == 3 && "respawn".equalsIgnoreCase(parts[1])
+					&& ("on".equalsIgnoreCase(parts[2]) || "off".equalsIgnoreCase(parts[2]))) {
+				setRecenterOnRespawn("on".equalsIgnoreCase(parts[2]));
+				reply(clientVer, state, "R-key respawn recenter hook is " + (recenterOnRespawn ? "on." : "off."));
+				return true;
+			} else if (parts.length == 3 && "chat".equalsIgnoreCase(parts[1])
+					&& ("on".equalsIgnoreCase(parts[2]) || "off".equalsIgnoreCase(parts[2]))) {
+				setRecenterOnChat("on".equalsIgnoreCase(parts[2]));
+				reply(clientVer, state, "Enter/chat recenter hook is " + (recenterOnChat ? "on." : "off."));
+				return true;
 			} else {
 				if (parts.length < 2 || parts.length > 3) {
-					reply(clientVer, state, "Usage: \\view [radius [height] | reset]");
+					reply(clientVer, state, "Usage: \\view [radius [height] | reset | mode edge|page|center|off | respawn on|off | chat on|off]");
 					return true;
 				}
 				int radius;
@@ -3675,7 +4609,7 @@ public class Proxy {
 					radius = Integer.parseInt(parts[1]);
 					if (parts.length == 3) height = Integer.parseInt(parts[2]);
 				} catch (NumberFormatException e) {
-					reply(clientVer, state, "Usage: \\view [radius [height] | reset]");
+					reply(clientVer, state, "Usage: \\view [radius [height] | reset | mode edge|page|center|off | respawn on|off | chat on|off]");
 					return true;
 				}
 				if (radius < 0 || radius > WorldSession.MAX_CLASSIC_VIEW_RADIUS) {
@@ -3692,26 +4626,70 @@ public class Proxy {
 				}
 				session.setClassicViewRadius(radius);
 				session.setClassicViewHeight(height);
+				changed = true;
 			}
-			onWorldTransformChanged(session, clientVer, serverVer, state);
-			WorldSession.PlayerState st = session.getPlayerState();
-			List<ParsedPacket> rebuilt = null;
-			if ("classic".equals(clientVer.networkType) && !"classic".equals(serverVer.networkType)
-					&& st.hasPosition) {
+			if (changed) onWorldTransformChanged(session, clientVer, serverVer, state);
+			boolean rebuilt = false;
+			if ("classic".equals(clientVer.networkType) && !"classic".equals(serverVer.networkType)) {
 				Versions mapSource = classicViewSourceVer != null ? classicViewSourceVer : serverVer;
-				synchronized (classicViewLock) {
-					rebuilt = recenterClassicViewLocked(clientVer, state, st.x, st.z, mapSource);
-					if (rebuilt != null) {
-						ParsedPacket self = buildClassicSelfPacket(clientVer, state, st, true);
-						if (self != null) rebuilt.add(self);
-					}
-				}
-				if (rebuilt != null) {
-					for (ParsedPacket packet : rebuilt) queueToClient(packet);
-				}
+				rebuilt = forceRecenterClassicView(clientVer, state, mapSource);
 			}
 			reply(clientVer, state, describeClassicView(session)
-					+ (rebuilt != null ? " Rebuilding the finite level." : ""));
+					+ (rebuilt ? " Rebuilding the finite level." : ""));
+			return true;
+		}
+		if ("recenter".equals(cmd) || "refresh".equals(cmd)) {
+			if (!"classic".equals(clientVer.networkType) || "classic".equals(serverVer.networkType)) {
+				reply(clientVer, state, "\\recenter is only used by a limited (classic) client viewing an infinite server.");
+				return true;
+			}
+			Versions mapSource = classicViewSourceVer != null ? classicViewSourceVer : serverVer;
+			boolean ok = forceRecenterClassicView(clientVer, state, mapSource);
+			reply(clientVer, state, ok ? "Recentered the limited-client view." : "Could not recenter: no player position/world data yet.");
+			return true;
+		}
+		if ("info".equals(cmd) || "versions".equals(cmd) || "version".equals(cmd)) {
+			WorldSession.PlayerState st = session.getPlayerState();
+			StringBuilder sb = new StringBuilder();
+			sb.append("Client: ").append(clientVer == null ? "?" : clientVer.version + " (" + clientVer.networkType + ")");
+			sb.append(" | Server: ").append(serverVer == null ? "?" : serverVer.version + " (" + serverVer.networkType + ")");
+			sb.append(" | Mode: ").append(directTranslation ? "direct (structural only)" : "full (content remap)");
+			sb.append(" | Commands: ").append(commandsEnabled ? "on" : "off");
+			sb.append(String.format(Locale.ROOT, " | Offset: %.2f, %.2f, %.2f", session.getOffsetX(),
+					session.getOffsetY(), session.getOffsetZ()));
+			sb.append(" | Limits: ").append(describeLimits(session));
+			if (st.hasPosition) {
+				sb.append(String.format(Locale.ROOT, " | Player server: %.2f, %.2f, %.2f", st.x, st.feetY, st.z));
+				if (st.hasAngles) sb.append(String.format(Locale.ROOT, " yaw/pitch %.1f/%.1f", st.yaw, st.pitch));
+			} else {
+				sb.append(" | Player: unknown");
+			}
+			sb.append(" | ").append(describeClassicView(session));
+			synchronized (classicViewLock) {
+				if (classicViewBuilt) {
+					sb.append(String.format(Locale.ROOT, " | View origin: %d, %d, %d size %dx%dx%d (center chunk %d, %d)",
+							classicViewOriginX, classicViewOriginY, classicViewOriginZ, classicViewWidth, classicViewHeight,
+							classicViewDepth, classicViewCenterChunkX, classicViewCenterChunkZ));
+				}
+			}
+			if (lastClassicWorld != null) {
+				sb.append(" | Classic world: ").append(lastClassicWorld.width).append("x").append(lastClassicWorld.height)
+						.append("x").append(lastClassicWorld.depth).append(" -> ")
+						.append(lastClassicWorldTargetVer == null ? "?" : lastClassicWorldTargetVer.version);
+			}
+			reply(clientVer, state, sb.toString());
+			return true;
+		}
+		if ("block".equals(cmd) || "what".equals(cmd) || "look".equals(cmd)) {
+			handleBlockIdentifyCommand(parts, clientVer, serverVer, state);
+			return true;
+		}
+		if ("find".equals(cmd) || "id".equals(cmd) || "blockid".equals(cmd)) {
+			handleFindCommand(parts, clientVer, serverVer, state);
+			return true;
+		}
+		if ("chunks".equals(cmd) || "viewinfo".equals(cmd)) {
+			reply(clientVer, state, describeClassicView(session) + " | " + describeViewChunks());
 			return true;
 		}
 		if ("where".equals(cmd)) {
@@ -3828,10 +4806,239 @@ public class Proxy {
 		return true;
 	}
 
-	private static String describeClassicView(WorldSession session) {
+	private String describeClassicView(WorldSession session) {
 		return "Finite view for limited clients: radius " + session.getClassicViewRadius() + " chunk(s), "
 				+ session.getClassicViewWidth() + "x" + session.getClassicViewHeight() + "x"
-				+ session.getClassicViewWidth() + " blocks (height " + session.getClassicViewHeight() + ")";
+				+ session.getClassicViewWidth() + " blocks, mode "
+				+ session.getClassicRecenterMode().name().toLowerCase(Locale.ROOT) + ", respawn hook "
+				+ (recenterOnRespawn ? "on" : "off") + ", chat hook " + (recenterOnChat ? "on" : "off");
+	}
+
+	private String describeViewChunks() {
+		synchronized (classicViewLock) {
+			if (!classicViewBuilt) return "No active classic view";
+			int chunksX = (classicViewWidth + 15) / 16;
+			int chunksZ = (classicViewDepth + 15) / 16;
+			int minCx = Math.floorDiv(classicViewOriginX, 16);
+			int minCz = Math.floorDiv(classicViewOriginZ, 16);
+			int loaded = 0;
+			int missing = 0;
+			StringBuilder missingList = new StringBuilder();
+			for (int cz = minCz; cz < minCz + chunksZ; cz++) {
+				for (int cx = minCx; cx < minCx + chunksX; cx++) {
+					if (classicSourceChunks.containsKey(Long.valueOf(chunkKey(cx, cz)))) {
+						loaded++;
+					} else {
+						missing++;
+						if (missingList.length() < 70) {
+							if (missingList.length() > 0) missingList.append(" ");
+							missingList.append(cx).append(",").append(cz);
+						}
+					}
+				}
+			}
+			StringBuilder sb = new StringBuilder();
+			sb.append("Active view: ").append(loaded).append("/").append(chunksX * chunksZ).append(" chunks loaded");
+			if (missing > 0) sb.append(" (").append(missing).append(" missing: ").append(missingList).append(missing > 4 ? " ..." : "").append(")");
+			sb.append(" | origin=").append(classicViewOriginX).append(",").append(classicViewOriginY).append(",")
+					.append(classicViewOriginZ).append(" size=").append(classicViewWidth).append("x")
+					.append(classicViewHeight).append("x").append(classicViewDepth);
+			sb.append(" | centerChunk=").append(classicViewCenterChunkX).append(",").append(classicViewCenterChunkZ);
+			sb.append(" | cachedSourceChunks=").append(classicSourceChunks.size());
+			return sb.toString();
+		}
+	}
+
+	/** Returns the source block state at server-space coords, 0 for air, or -1 when not known/cached. */
+	private int lookupServerBlockState(int x, int y, int z) {
+		ClassicWorld classicWorld = lastClassicWorld;
+		if (classicWorld != null) {
+			if (x < 0 || y < 0 || z < 0 || x >= classicWorld.width || y >= classicWorld.height || z >= classicWorld.depth) {
+				return 0;
+			}
+			return classicWorld.blocks[x + z * classicWorld.width + y * classicWorld.width * classicWorld.depth] & 0xFF;
+		}
+		LegacySourceChunk chunk = classicSourceChunks.get(Long.valueOf(chunkKey(Math.floorDiv(x, 16), Math.floorDiv(z, 16))));
+		if (chunk == null) return -1;
+		if (y < 0 || y >= 128) return 0;
+		int lx = Math.floorMod(x, 16);
+		int lz = Math.floorMod(z, 16);
+		return chunk.states[(lx << 11) | (lz << 7) | y];
+	}
+
+	/** Ray-casts from the player's eye along their look direction; returns server block coords or null. */
+	private int[] raycastBlock(int maxDistance) {
+		WorldSession.PlayerState st = worldSession.getPlayerState();
+		if (!st.hasPosition) return null;
+		double yaw = Math.toRadians(st.hasAngles ? st.yaw : 0.0D);
+		double pitch = Math.toRadians(st.hasAngles ? st.pitch : 0.0D);
+		double dx = -Math.sin(yaw) * Math.cos(pitch);
+		double dy = -Math.sin(pitch);
+		double dz = Math.cos(yaw) * Math.cos(pitch);
+		double eyeX = st.x;
+		double eyeY = st.feetY + WorldSession.EYE_HEIGHT;
+		double eyeZ = st.z;
+		int lastX = Integer.MIN_VALUE, lastY = 0, lastZ = 0;
+		for (double t = 0.0D; t <= maxDistance; t += 0.05D) {
+			int bx = (int) Math.floor(eyeX + dx * t);
+			int by = (int) Math.floor(eyeY + dy * t);
+			int bz = (int) Math.floor(eyeZ + dz * t);
+			if (bx == lastX && by == lastY && bz == lastZ) continue;
+			lastX = bx;
+			lastY = by;
+			lastZ = bz;
+			int state = lookupServerBlockState(bx, by, bz);
+			if (state > 0) return new int[] { bx, by, bz };
+		}
+		return null;
+	}
+
+	private static String legacyBlockName(Versions ver, int blockId, int meta) {
+		if (ver == null) return "?";
+		String fallback = null;
+		for (Block b : ver.blocks) {
+			if (b.blockId == (blockId & 0xFFFFFFFFL)) {
+				String name = normalizedBlockName(b);
+				if ((int) b.damageValue == (meta & 0xF)) return name;
+				if (fallback == null) fallback = name;
+			}
+		}
+		return fallback != null ? fallback : "unknown";
+	}
+
+	private void handleBlockIdentifyCommand(String[] parts, Versions clientVer, Versions serverVer, String state) {
+		int x, y, z;
+		boolean fromLook = false;
+		if (parts.length == 1 || (parts.length == 2 && ("look".equalsIgnoreCase(parts[1]) || "target".equalsIgnoreCase(parts[1])))) {
+			int[] hit = raycastBlock(8);
+			if (hit == null) {
+				reply(clientVer, state, "No block found within 8 blocks of your look direction (or no player position/world cache yet).");
+				return;
+			}
+			x = hit[0]; y = hit[1]; z = hit[2];
+			fromLook = true;
+		} else if (parts.length == 4) {
+			double[] v = parseNumbers(parts, 1, 3);
+			if (v == null) {
+				reply(clientVer, state, "Usage: \\block [x y z]");
+				return;
+			}
+			x = (int) Math.floor(v[0]); y = (int) Math.floor(v[1]); z = (int) Math.floor(v[2]);
+		} else {
+			reply(clientVer, state, "Usage: \\block [x y z]");
+			return;
+		}
+		int sourceState = lookupServerBlockState(x, y, z);
+		if (sourceState < 0) {
+			reply(clientVer, state, "Block at server (" + x + ", " + y + ", " + z + "): not known yet (no cached world data there).");
+			return;
+		}
+		StringBuilder sb = new StringBuilder();
+		sb.append(fromLook ? "Looking at " : "Block at ");
+		sb.append("server (").append(x).append(", ").append(y).append(", ").append(z).append("): ");
+		ClassicWorld classicWorld = lastClassicWorld;
+		if (classicWorld != null) {
+			int classicId = sourceState;
+			sb.append("classic[").append(lastClassicWorldSourceVer == null ? "?" : lastClassicWorldSourceVer.version).append("] id ")
+					.append(classicId).append(" (").append(legacyBlockName(lastClassicWorldSourceVer, classicId, 0)).append(")");
+			if (clientVer != null) {
+				if (clientVer.protocolNumber >= 346 && !directTranslation) {
+					int[] stateIds = classicStateIdsForTarget(clientVer);
+					int mappedState = classicId < stateIds.length ? stateIds[classicId] : 0;
+					Block targetBlock = modernBlockForState(clientVer, mappedState);
+					sb.append(" -> client[").append(clientVer.version).append("] state ").append(mappedState);
+					if (targetBlock != null) sb.append(" (").append(normalizedBlockName(targetBlock)).append(")");
+				} else if (directTranslation) {
+					sb.append(" -> client[").append(clientVer.version).append("] id ").append(classicId).append(" (")
+							.append(legacyBlockName(clientVer, classicId, 0)).append(") [direct: unmapped]");
+				} else {
+					int[] meta = new int[1];
+					int mappedId = mapClassicBlockToTarget(classicId, meta);
+					sb.append(" -> client[").append(clientVer.version).append("] id ").append(mappedId);
+					if (meta[0] != 0) sb.append(" meta ").append(meta[0]);
+					sb.append(" (").append(legacyBlockName(clientVer, mappedId, meta[0])).append(")");
+				}
+			}
+			sb.append(" | client coords (").append(worldSession.serverToClientBlockX(x)).append(", ")
+					.append(worldSession.serverToClientBlockY(y)).append(", ").append(worldSession.serverToClientBlockZ(z)).append(")");
+			if (x < 0 || y < 0 || z < 0 || x >= classicWorld.width || y >= classicWorld.height || z >= classicWorld.depth) {
+				sb.append(" [outside classic map]");
+			}
+		} else {
+			Versions sourceVer = classicViewSourceVer != null ? classicViewSourceVer : serverVer;
+			boolean flattened = sourceVer != null && sourceVer.protocolNumber >= 346;
+			if (flattened) {
+				Block sourceBlock = modernBlockForState(sourceVer, sourceState);
+				sb.append("source[").append(sourceVer == null ? "?" : sourceVer.version).append("] state ").append(sourceState)
+						.append(" (").append(sourceBlock == null ? "air/unknown" : normalizedBlockName(sourceBlock)).append(")");
+			} else {
+				int id = (sourceState >> 4) & 0xFFF;
+				int meta = sourceState & 0xF;
+				sb.append("source[").append(sourceVer == null ? "?" : sourceVer.version).append("] id ").append(id);
+				if (meta != 0) sb.append(" meta ").append(meta);
+				sb.append(" (").append(legacyBlockName(sourceVer, id, meta)).append(")");
+			}
+			if (clientVer != null) {
+				sb.append(" -> client[").append(clientVer.version).append("]");
+				if ("classic".equals(clientVer.networkType)) {
+					Map<Integer, Integer> cache = new HashMap<Integer, Integer>();
+					int classicId = classicBlockFromSourceState(sourceVer, clientVer, sourceState, cache);
+					sb.append(" classic id ").append(classicId).append(" (").append(legacyBlockName(clientVer, classicId, 0)).append(")");
+				}
+			}
+			sb.append(" | client coords (").append(worldSession.serverToClientBlockX(x)).append(", ")
+					.append(worldSession.serverToClientBlockY(y)).append(", ").append(worldSession.serverToClientBlockZ(z)).append(")");
+		}
+		reply(clientVer, state, sb.toString());
+	}
+
+	private static void appendFindResult(StringBuilder sb, String side, Versions ver, String query) {
+		if (ver == null) {
+			sb.append(" | ").append(side).append(" ?");
+			return;
+		}
+		Block found = ver.getBlockByName(query);
+		if (found == null) {
+			try {
+				long id = Long.parseLong(query);
+				for (Block b : ver.blocks) {
+					if (b.blockId == id) {
+						found = b;
+						break;
+					}
+				}
+			} catch (NumberFormatException ignored) {
+			}
+		}
+		if (found == null) {
+			String q = query.toLowerCase(Locale.ROOT);
+			for (Block b : ver.blocks) {
+				String name = normalizedBlockName(b);
+				if (name.equals(q) || name.contains(q)) {
+					found = b;
+					break;
+				}
+			}
+		}
+		sb.append(" | ").append(side).append(" ").append(ver.version).append(": ");
+		if (found == null) {
+			sb.append("not found");
+		} else {
+			sb.append(found.blockName).append(" blockId=").append(found.blockId);
+			if (found.damageValue != 0) sb.append(" damage=").append(found.damageValue);
+		}
+	}
+
+	private void handleFindCommand(String[] parts, Versions clientVer, Versions serverVer, String state) {
+		if (parts.length < 2) {
+			reply(clientVer, state, "Usage: \\find <block name|id>");
+			return;
+		}
+		String query = parts[1];
+		StringBuilder sb = new StringBuilder("Find '").append(query).append("':");
+		appendFindResult(sb, "client", clientVer, query);
+		appendFindResult(sb, "server", serverVer, query);
+		reply(clientVer, state, sb.toString());
 	}
 
 	private static String describeLimits(WorldSession session) {
@@ -5096,7 +6303,8 @@ public class Proxy {
 		// 18w44a added a heightmaps NBT compound to the packet before dataLength. This is a
 		// chunk payload format reshape (analogous to legacy 12w06a -> 12w07a/anvil format
 		// changes), so it is full-translation only: direct mode leaves chunk data untouched.
-		if (!directTranslation && targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
+		if ((!directTranslation || Boolean.TRUE.equals(forceStructuralChunkConversion.get()))
+				&& targetPacket.packetType == PacketType.worldChunk && source.packet.isModern()
 				&& targetPacket.isModern() && sourceVer != null && targetVer != null
 				&& sourceVer.protocolNumber >= 352 && sourceVer.protocolNumber < 440
 				&& targetVer.protocolNumber >= 440) {
