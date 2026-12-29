@@ -4318,6 +4318,47 @@ public class Proxy {
 		return (byte) (Math.round(degrees * 256.0D / 360.0D) & 0xFF);
 	}
 
+	/**
+	 * Classic and modern horizontal yaw share the same positive (clockwise) turn direction but use
+	 * opposite zero references: classic yaw 0 faces north (-Z) while modern yaw 0 faces south (+Z).
+	 * Both directions therefore convert by adding 180 degrees (byte angle +128).
+	 */
+	private static float flipClassicModernYaw(float degrees) {
+		double result = (degrees + 180.0D) % 360.0D;
+		if (result < 0.0D) result += 360.0D;
+		return (float) result;
+	}
+
+	/** Both classic and modern positive pitch look down; pitch wire values pass through unchanged. */
+	private static float flipClassicModernPitch(float degrees) {
+		return degrees;
+	}
+
+	private static float classicEntityYawToDegrees(int angle) {
+		return flipClassicModernYaw(classicAngleToDegrees(angle));
+	}
+
+	private static float classicPitchToDegrees(int angle) {
+		return flipClassicModernPitch(classicAngleToDegrees(angle));
+	}
+
+	private static byte degreesToClassicEntityYaw(float degrees) {
+		return degreesToClassicAngle(flipClassicModernYaw(degrees));
+	}
+
+	private static byte degreesToClassicPitch(float degrees) {
+		return degreesToClassicAngle(flipClassicModernPitch(degrees));
+	}
+
+	/** 256-step angle byte classic yaw -> modern yaw byte (+180 degrees). */
+	private static byte classicYawByteToModernByte(int classicAngle) {
+		return (byte) (((classicAngle & 0xFF) + 128) & 0xFF);
+	}
+
+	private static byte classicPitchByteToModernByte(int classicAngle) {
+		return (byte) (classicAngle & 0xFF);
+	}
+
 	private static ParsedPacket asFollowUpResult(List<ParsedPacket> packets) {
 		if (packets == null || packets.isEmpty()) return ParsedPacket.consumed();
 		ParsedPacket first = null;
@@ -4794,8 +4835,8 @@ public class Proxy {
 		overrides.put("x", Short.valueOf((short) fx));
 		overrides.put("y", Short.valueOf((short) fy));
 		overrides.put("z", Short.valueOf((short) fz));
-		overrides.put("yaw", Byte.valueOf(degreesToClassicAngle(yaw)));
-		overrides.put("pitch", Byte.valueOf(degreesToClassicAngle(pitch)));
+		overrides.put("yaw", Byte.valueOf(degreesToClassicEntityYaw(yaw)));
+		overrides.put("pitch", Byte.valueOf(degreesToClassicPitch(pitch)));
 		if (spawn && packet.packetType == PacketType.addPlayer) {
 			// Spawn Player (id -1) sets the classic client's respawn point (used by the R key).
 			synchronized (classicViewLock) {
@@ -4865,23 +4906,36 @@ public class Proxy {
 		clientHotbarItemDamage[hotbar] = stack.damage;
 	}
 
-	private static int[] unpackBlockPosition(Object value) {
+	/** 26.1 (protocol 775) changed BlockPos packing to x<<38 | z<<12 | y. */
+	private static boolean usesNewBlockPosPacking(Versions ver) {
+		return ver != null && ver.protocolNumber >= 775;
+	}
+
+	private static int[] unpackBlockPosition(Object value, Versions ver) {
 		if (!(value instanceof Number)) return null;
 		long packed = ((Number) value).longValue();
 		int x = (int) (packed >> 38);
-		int y = (int) ((packed >> 26) & 0xFFFL);
-		int z = (int) (packed << 38 >> 38);
+		int y, z;
+		if (usesNewBlockPosPacking(ver)) {
+			// 26.1+: x in the top 26 bits, z in the next 26 bits, signed y in the low 12 bits.
+			y = (int) (packed << 52 >> 52);
+			z = (int) (packed << 26 >> 38);
+		} else {
+			// 1.8-1.21.11: x in the top 26 bits, signed y in the next 12 bits, z in the low 26.
+			y = (int) (packed << 26 >> 52);
+			z = (int) (packed << 38 >> 38);
+		}
 		return new int[] { x, y, z };
 	}
 
-	private static int[] extractBlockPosition(ParsedPacket source) {
+	private static int[] extractBlockPosition(ParsedPacket source, Versions sourceVer) {
 		if (source == null) return null;
 		Map<String, List<Object>> fields = PacketInspector.fields(source);
 		Object pos = firstValue(fields, "pos");
 		if (pos == null) pos = firstValue(fields, "blockHit_pos");
 		if (pos == null) pos = firstValue(fields, "position");
 		if (pos != null) {
-			int[] unpacked = unpackBlockPosition(pos);
+			int[] unpacked = unpackBlockPosition(pos, sourceVer);
 			if (unpacked != null) return unpacked;
 		}
 		Object x = firstValue(fields, "x");
@@ -4967,7 +5021,7 @@ public class Proxy {
 		int action = fieldIntByNames(fields, 0, "action", "status");
 		// Creative/survival destroy sends START (0), and survival completion may send STOP (2).
 		if (action != 0 && action != 2) return null;
-		int[] pos = extractBlockPosition(source);
+		int[] pos = extractBlockPosition(source, sourceVer);
 		if (pos == null) return null;
 		int serverX = worldSession.clientToServerBlockX(pos[0]);
 		int serverY = worldSession.clientToServerBlockY(pos[1]);
@@ -4983,7 +5037,7 @@ public class Proxy {
 			int hand = fieldIntByNames(fields, 0, "hand");
 			if (hand != 0) return null;
 		}
-		int[] pos = extractBlockPosition(source);
+		int[] pos = extractBlockPosition(source, sourceVer);
 		if (pos == null) return null;
 		int face = fieldIntByNames(fields, 0, "face", "blockHit_direction", "direction");
 		int serverX = worldSession.clientToServerBlockX(pos[0]);
@@ -5015,20 +5069,19 @@ public class Proxy {
 			}
 			return null;
 		}
-		// Place at the clicked block when it is replaceable (air/liquid), otherwise on the clicked face.
-		int existing = lookupServerBlockState(serverX, serverY, serverZ);
+		// Modern use-item-on targets a block and places against the clicked face. Do not trust the
+		// initial classic world cache here: it is stale after either client edits blocks, and treating
+		// a cached air position as replaceable puts the block inside the clicked face instead of
+		// adjacent to it (classic servers then reject or place it at the wrong coordinates).
 		int placeX = serverX, placeY = serverY, placeZ = serverZ;
-		boolean replaceable = existing == 0 || existing == 8 || existing == 9 || existing == 10 || existing == 11;
-		if (!replaceable) {
-			switch (face) {
-			case 0: placeY--; break; // down
-			case 1: placeY++; break; // up
-			case 2: placeZ--; break; // north
-			case 3: placeZ++; break; // south
-			case 4: placeX--; break; // west
-			case 5: placeX++; break; // east
-			default: break;
-			}
+		switch (face) {
+		case 0: placeY--; break; // down
+		case 1: placeY++; break; // up
+		case 2: placeZ--; break; // north
+		case 3: placeZ++; break; // south
+		case 4: placeX--; break; // west
+		case 5: placeX++; break; // east
+		default: break;
 		}
 		return classicBlockUsePacket(classicVer, state, placeX, placeY, placeZ, 1, classicBlock);
 	}
@@ -5085,8 +5138,8 @@ public class Proxy {
 		overrides.put("z", Short.valueOf((short) Math.round(st.z * 32.0D)));
 		float finalYaw = st.hasAngles ? st.yaw : 0.0F;
 		float finalPitch = st.hasAngles ? st.pitch : 0.0F;
-		overrides.put("yaw", Byte.valueOf(degreesToClassicAngle(finalYaw)));
-		overrides.put("pitch", Byte.valueOf(degreesToClassicAngle(finalPitch)));
+		overrides.put("yaw", Byte.valueOf(degreesToClassicEntityYaw(finalYaw)));
+		overrides.put("pitch", Byte.valueOf(degreesToClassicPitch(finalPitch)));
 		return makePacket(target, buildTargetValues(target, new LinkedHashMap<String, List<Object>>(), overrides),
 				"classicSelfMoveFromModern");
 	}
@@ -5110,8 +5163,8 @@ public class Proxy {
 		double clientX = unitsX / 32.0D;
 		double centerY = unitsY / 32.0D;
 		double clientZ = unitsZ / 32.0D;
-		float yaw = classicAngleToDegrees(packetInt(source, "yaw", 0));
-		float pitch = classicAngleToDegrees(packetInt(source, "pitch", 0));
+		float yaw = classicEntityYawToDegrees(packetInt(source, "yaw", 0));
+		float pitch = classicPitchToDegrees(packetInt(source, "pitch", 0));
 		boolean respawnPressed = false;
 		synchronized (classicViewLock) {
 			if (classicSpawnKnown) {
@@ -5191,8 +5244,8 @@ public class Proxy {
 		double centerY = packetInt(source, "y", 0) / 32.0D;
 		double serverZ = packetInt(source, "z", 0) / 32.0D;
 		double feetY = centerY - WorldSession.CLASSIC_PLAYER_CENTER_HEIGHT;
-		float yaw = classicAngleToDegrees(packetInt(source, "yaw", 0));
-		float pitch = classicAngleToDegrees(packetInt(source, "pitch", 0));
+		float yaw = classicEntityYawToDegrees(packetInt(source, "yaw", 0));
+		float pitch = classicPitchToDegrees(packetInt(source, "pitch", 0));
 		synchronized (worldSession) {
 			WorldSession.PlayerState st = worldSession.getPlayerState();
 			st.hasPosition = true;
@@ -5223,10 +5276,12 @@ public class Proxy {
 				int z = packetInt(source, "z", 0);
 				Object packedPos = firstValue(fields, "pos");
 				if (firstValue(fields, "x") == null && packedPos instanceof Number) {
-					long packed = ((Number) packedPos).longValue();
-					x = (int) (packed >> 38);
-					y = (int) ((packed >> 26) & 0xFFFL);
-					z = (int) ((packed << 38) >> 38);
+					int[] xyz = unpackBlockPosition(packedPos, sourceVer);
+					if (xyz != null) {
+						x = xyz[0];
+						y = xyz[1];
+						z = xyz[2];
+					}
 				}
 				int sourceState;
 				Object blockState = firstValue(fields, "blockState");
@@ -6377,8 +6432,8 @@ public class Proxy {
 			// Classic player coordinates are the viewport centre: feet + 51 fixed-point units (1.59375 blocks).
 			overrides.put("y", Short.valueOf((short) Math.round(clientFeetY * 32.0D + 51.0D)));
 			overrides.put("z", Short.valueOf((short) Math.round(clientZ * 32.0D)));
-			overrides.put("yaw", Byte.valueOf(degreesToClassicAngle(yaw)));
-			overrides.put("pitch", Byte.valueOf(degreesToClassicAngle(pitch)));
+			overrides.put("yaw", Byte.valueOf(degreesToClassicEntityYaw(yaw)));
+			overrides.put("pitch", Byte.valueOf(degreesToClassicPitch(pitch)));
 			return makePacket(classic, buildTargetValues(classic, new LinkedHashMap<String, List<Object>>(), overrides),
 					"classicClientTeleport");
 		}
@@ -6645,7 +6700,7 @@ public class Proxy {
 		PlayerMovement movement = applyPlayerMovement(source, sourceVer, targetVer, sourcePacket, targetPacket, flow,
 				state);
 		if (movement == null && !isMovementPacketType(targetPacket.packetType)) {
-			applyAbsoluteOffsets(targetPacket, fields, overrides, flow);
+			applyAbsoluteOffsets(targetPacket, fields, overrides, flow, sourceVer, targetVer);
 		}
 		return movement;
 	}
@@ -6842,7 +6897,7 @@ public class Proxy {
 	 * packets are handled separately by the player-state logic above.
 	 */
 	protected void applyAbsoluteOffsets(Packet targetPacket, Map<String, List<Object>> fields,
-			Map<String, Object> overrides, String flow) {
+			Map<String, Object> overrides, String flow, Versions sourceVer, Versions targetVer) {
 		if (targetPacket == null || !worldSession.hasOffset()) return;
 		boolean serverbound = Packet.SERVERBOUND.equals(flow);
 		boolean clientbound = Packet.CLIENTBOUND.equals(flow);
@@ -6854,7 +6909,7 @@ public class Proxy {
 		PacketType type = targetPacket.packetType;
 		if (isBlockCoordPacket(type)) {
 			shiftBlockCoordinates(targetPacket, fields, overrides, (int) Math.round(dx), (int) Math.round(dy),
-					(int) Math.round(dz));
+					(int) Math.round(dz), sourceVer, targetVer);
 			return;
 		}
 		if (isWorldPositionPacket(type)) {
@@ -6948,7 +7003,7 @@ public class Proxy {
 	}
 
 	private static void shiftBlockCoordinates(Packet targetPacket, Map<String, List<Object>> fields,
-			Map<String, Object> overrides, int bx, int by, int bz) {
+			Map<String, Object> overrides, int bx, int by, int bz, Versions sourceVer, Versions targetVer) {
 		boolean targetXYZ = hasField(targetPacket, "x") && hasField(targetPacket, "y") && hasField(targetPacket, "z");
 		String posField = findPositionField(targetPacket);
 		if (!targetXYZ && posField == null) return;
@@ -6958,12 +7013,11 @@ public class Proxy {
 		boolean have = !Double.isNaN(ex) && !Double.isNaN(ey) && !Double.isNaN(ez);
 		if (!have && posField != null) {
 			Object packed = effectiveValue(overrides, fields, posField);
-			if (packed instanceof Number) {
-				long p = ((Number) packed).longValue();
-				// 1.8+ BlockPos.toLong(): x in the top 26 bits, y in the next 12, z in the low 26.
-				ex = (int) (p >> 38);
-				ey = (int) ((p >> 26) & 0xFFFL);
-				ez = (int) ((p << 38) >> 38);
+			int[] xyz = unpackBlockPosition(packed, sourceVer);
+			if (xyz != null) {
+				ex = xyz[0];
+				ey = xyz[1];
+				ez = xyz[2];
 				have = true;
 			}
 		}
@@ -6976,7 +7030,7 @@ public class Proxy {
 			overrides.put("y", Integer.valueOf(sy));
 			overrides.put("z", Integer.valueOf(sz));
 		}
-		if (posField != null) overrides.put(posField, Long.valueOf(packPosition(sx, sy, sz)));
+		if (posField != null) overrides.put(posField, Long.valueOf(packPosition(sx, sy, sz, targetVer)));
 	}
 
 	private static void shiftWorldCoordinates(Packet targetPacket, Map<String, List<Object>> fields,
@@ -7327,6 +7381,56 @@ public class Proxy {
 		return classicAngleToDegrees(((Number) value).intValue());
 	}
 
+	private static float angleValueToDegrees(Object value) {
+		if (!(value instanceof Number)) return Float.NaN;
+		if (value instanceof Float || value instanceof Double) return ((Number) value).floatValue();
+		return classicAngleToDegrees(((Number) value).intValue());
+	}
+
+	/**
+	 * Extracts a modern source packet's horizontal yaw and pitch in modern degrees. Generated
+	 * tables canonicalise the wire order of entity rotation fields differently (26.x entityTeleport
+	 * and entityMove* canonicalise wire yRot to "pitch" and wire xRot to "yaw"), so read by packet
+	 * family and canonical field order rather than assuming one name is always yaw.
+	 */
+	private static float[] modernSourceYawPitchDegrees(ParsedPacket source, Map<String, List<Object>> fields) {
+		PacketType type = source.packet.packetType;
+		Object yaw = null, pitch = null;
+		if (type == PacketType.entityTeleport) {
+			yaw = firstValue(fields, "pitch");
+			pitch = firstValue(fields, "yaw");
+			if (yaw == null && pitch == null) {
+				yaw = firstValue(fields, "yRot");
+				pitch = firstValue(fields, "xRot");
+			}
+		} else if (type == PacketType.addEntity) {
+			yaw = firstValue(fields, "yRot");
+			pitch = firstValue(fields, "xRot");
+			if (yaw == null) yaw = firstValue(fields, "pitch");
+			if (pitch == null) pitch = firstValue(fields, "yaw");
+		} else if (type == PacketType.entityMoveAngles || type == PacketType.entityMovePositionAndAngles) {
+			if (fields.containsKey("xRot") || fields.containsKey("yRot")) {
+				yaw = firstValue(fields, "yRot");
+				pitch = firstValue(fields, "xRot");
+			} else if (source.packet.argsDesc != null
+					&& source.packet.argsDesc.indexOf("pitch") >= 0
+					&& source.packet.argsDesc.indexOf("yaw") >= 0
+					&& source.packet.argsDesc.indexOf("pitch") < source.packet.argsDesc.indexOf("yaw")) {
+				yaw = firstValue(fields, "pitch");
+				pitch = firstValue(fields, "yaw");
+			} else {
+				yaw = firstValue(fields, "yaw");
+				pitch = firstValue(fields, "pitch");
+			}
+		} else {
+			yaw = firstValue(fields, "yaw");
+			if (yaw == null) yaw = firstValue(fields, "yRot");
+			pitch = firstValue(fields, "pitch");
+			if (pitch == null) pitch = firstValue(fields, "xRot");
+		}
+		return new float[] { angleValueToDegrees(yaw), angleValueToDegrees(pitch) };
+	}
+
 	private static void putRotation(Map<String, Object> overrides, Packet targetPacket, String field, float degrees) {
 		Class<?> type = fieldType(targetPacket, field);
 		if (type == Float.TYPE || type == Double.TYPE) {
@@ -7394,17 +7498,35 @@ public class Proxy {
 			Object pitch = firstValue(fields, "pitch");
 			if (pitch == null) pitch = firstValue(fields, "xRot");
 			if (yaw instanceof Number) {
-				byte angle = (byte) (((Number) yaw).intValue() & 0xFF);
+				byte angle = sourceIsClassic
+						? classicYawByteToModernByte(((Number) yaw).intValue())
+						: (byte) (((Number) yaw).intValue() & 0xFF);
 				if (hasField(targetPacket, "yRot")) overrides.put("yRot", Byte.valueOf(angle));
 				if (hasField(targetPacket, "yHeadRot")) overrides.put("yHeadRot", Byte.valueOf(angle));
 			}
 			if (pitch instanceof Number && hasField(targetPacket, "xRot")) {
-				overrides.put("xRot", Byte.valueOf((byte) (((Number) pitch).intValue() & 0xFF)));
+				byte angle = sourceIsClassic
+						? classicPitchByteToModernByte(((Number) pitch).intValue())
+						: (byte) (((Number) pitch).intValue() & 0xFF);
+				overrides.put("xRot", Byte.valueOf(angle));
+			}
+		}
+		// Classic player spawns mapped directly to a modern Add Player packet (pre-1.20.2 clients).
+		if (sourceIsClassic && targetPacket.isModern() && source.packet.packetType == PacketType.addPlayer
+				&& targetPacket.packetType == PacketType.addPlayer) {
+			Object yaw = firstValue(fields, "yaw");
+			Object pitch = firstValue(fields, "pitch");
+			if (yaw instanceof Number && hasField(targetPacket, "yaw")) {
+				putRotation(overrides, targetPacket, "yaw", classicEntityYawToDegrees(((Number) yaw).intValue()));
+			}
+			if (pitch instanceof Number && hasField(targetPacket, "pitch")) {
+				putRotation(overrides, targetPacket, "pitch", classicPitchToDegrees(((Number) pitch).intValue()));
 			}
 		}
 		// Modern entity teleports carry PositionMoveRotation floats (degrees) from 1.21.2+;
 		// convert legacy/classic 256-step angle bytes into degrees for those target fields.
-		if (targetPacket.packetType == PacketType.entityTeleport && Packet.CLIENTBOUND.equals(flow)) {
+		if (targetPacket.packetType == PacketType.entityTeleport && targetPacket.isModern()
+				&& Packet.CLIENTBOUND.equals(flow)) {
 			Object yaw = firstValue(fields, "yaw");
 			if (yaw == null) yaw = firstValue(fields, "yRot");
 			Object pitch = firstValue(fields, "pitch");
@@ -7423,12 +7545,80 @@ public class Proxy {
 					}
 				}
 				if (firstName != null && yaw instanceof Number) {
-					putRotation(overrides, targetPacket, firstName, rotationToDegrees(yaw));
+					float yawDeg = sourceIsClassic ? classicEntityYawToDegrees(((Number) yaw).intValue())
+							: rotationToDegrees(yaw);
+					putRotation(overrides, targetPacket, firstName, yawDeg);
 				}
 				if (secondName != null && pitch instanceof Number) {
-					putRotation(overrides, targetPacket, secondName, rotationToDegrees(pitch));
+					float pitchDeg = sourceIsClassic ? classicPitchToDegrees(((Number) pitch).intValue())
+							: rotationToDegrees(pitch);
+					putRotation(overrides, targetPacket, secondName, pitchDeg);
 				}
 			}
+		}
+		// Classic 0.0.16a+ separate entity movement packets: relative 1/32-block deltas and
+		// rotation-only updates. Modern entityMove* packets use the same delta units, but the
+		// canonical rotation field order is swapped in generated 26.x specs (wire yRot is named
+		// pitch and wire xRot is named yaw).
+		if (sourceIsClassic && targetPacket.isModern() && Packet.CLIENTBOUND.equals(flow)
+				&& (targetPacket.packetType == PacketType.entityMovePosition
+						|| targetPacket.packetType == PacketType.entityMoveAngles
+						|| targetPacket.packetType == PacketType.entityMovePositionAndAngles)) {
+			if (targetPacket.packetType != PacketType.entityMoveAngles) {
+				Object dx = firstValue(fields, "dx");
+				Object dy = firstValue(fields, "dy");
+				Object dz = firstValue(fields, "dz");
+				if (dx instanceof Number) {
+					if (hasField(targetPacket, "xa")) overrides.put("xa", Short.valueOf(((Number) dx).shortValue()));
+					else if (hasField(targetPacket, "dx")) overrides.put("dx", dx);
+				}
+				if (dy instanceof Number) {
+					if (hasField(targetPacket, "ya")) overrides.put("ya", Short.valueOf(((Number) dy).shortValue()));
+					else if (hasField(targetPacket, "dy")) overrides.put("dy", dy);
+				}
+				if (dz instanceof Number) {
+					if (hasField(targetPacket, "za")) overrides.put("za", Short.valueOf(((Number) dz).shortValue()));
+					else if (hasField(targetPacket, "dz")) overrides.put("dz", dz);
+				}
+			}
+			if (targetPacket.packetType != PacketType.entityMovePosition) {
+				Object yaw = firstValue(fields, "yaw");
+				Object pitch = firstValue(fields, "pitch");
+				boolean swapped = targetPacket.argsDesc != null
+						&& targetPacket.argsDesc.indexOf("pitch") >= 0
+						&& targetPacket.argsDesc.indexOf("yaw") >= 0
+						&& targetPacket.argsDesc.indexOf("pitch") < targetPacket.argsDesc.indexOf("yaw");
+				String yawField = swapped ? "pitch" : "yaw";
+				String pitchField = swapped ? "yaw" : "pitch";
+				if (yaw instanceof Number && hasField(targetPacket, yawField)) {
+					float deg = classicEntityYawToDegrees(((Number) yaw).intValue());
+					putRotation(overrides, targetPacket, yawField, deg);
+				}
+				if (pitch instanceof Number && hasField(targetPacket, pitchField)) {
+					float deg = classicPitchToDegrees(((Number) pitch).intValue());
+					putRotation(overrides, targetPacket, pitchField, deg);
+				}
+			}
+		}
+		// Modern server -> classic client: classic entity/player packets store 1/32-block fixed
+		// point coordinates with the player's eye/centre as Y, and +180-degree shifted yaw bytes.
+		if (source.packet.isModern() && sourceVer != null && sourceVer != targetVer
+				&& targetVer != null && "classic".equals(targetVer.networkType)
+				&& Packet.CLIENTBOUND.equals(flow)
+				&& (targetPacket.packetType == PacketType.addPlayer
+						|| targetPacket.packetType == PacketType.entityTeleport)) {
+			Object sx = firstValue(fields, "x");
+			Object sy = firstValue(fields, "y");
+			Object sz = firstValue(fields, "z");
+			if (sx instanceof Number && sy instanceof Number && sz instanceof Number) {
+				overrides.put("x", Short.valueOf((short) Math.round(((Number) sx).doubleValue() * 32.0D)));
+				overrides.put("y", Short.valueOf((short) Math.round(
+						(((Number) sy).doubleValue() + WorldSession.CLASSIC_PLAYER_CENTER_HEIGHT) * 32.0D)));
+				overrides.put("z", Short.valueOf((short) Math.round(((Number) sz).doubleValue() * 32.0D)));
+			}
+			float[] yawPitch = modernSourceYawPitchDegrees(source, fields);
+			if (!Float.isNaN(yawPitch[0])) overrides.put("yaw", Byte.valueOf(degreesToClassicEntityYaw(yawPitch[0])));
+			if (!Float.isNaN(yawPitch[1])) overrides.put("pitch", Byte.valueOf(degreesToClassicPitch(yawPitch[1])));
 		}
 		// Modern 1.7+ "login" PLAY packet is Join Game, while the legacy "login" packet is the
 		// login response (entity id, username, seed, game mode, dimension, difficulty, world
@@ -8090,14 +8280,15 @@ public class Proxy {
 		boolean targetPos = hasField(targetPacket, "pos");
 		boolean targetXYZ = hasField(targetPacket, "x") && hasField(targetPacket, "y") && hasField(targetPacket, "z");
 		if (targetPos && pos == null && x != null && y != null && z != null) {
-			overrides.put("pos", packPosition(x, y, z));
+			overrides.put("pos", packPosition(x, y, z, targetVer));
 		}
 		if (targetXYZ && pos != null && (x == null || y == null || z == null)) {
-			long packed = asLong(pos);
-			// 1.8 BlockPos.toLong(): x in the top 26 bits, y in the next 12 bits, z in the low 26.
-			overrides.put("x", (int) (packed >> 38));
-			overrides.put("y", (int) ((packed >> 26) & 0xFFFL));
-			overrides.put("z", (int) ((packed << 38) >> 38));
+			int[] xyz = unpackBlockPosition(pos, sourceVer);
+			if (xyz != null) {
+				overrides.put("x", Integer.valueOf(xyz[0]));
+				overrides.put("y", Integer.valueOf(xyz[1]));
+				overrides.put("z", Integer.valueOf(xyz[2]));
+			}
 		}
 
 		// Legacy spawn/teleport packets use fixed-point coordinates (1/32 block); 1.9+ targets
@@ -8109,7 +8300,13 @@ public class Proxy {
 						|| targetPacket.packetType == PacketType.addExperienceOrb
 						|| targetPacket.packetType == PacketType.addGlobalEntity)) {
 			if (x instanceof Number) overrides.put("x", Double.valueOf(((Number) x).doubleValue() / 32.0D));
-			if (y instanceof Number) overrides.put("y", Double.valueOf(((Number) y).doubleValue() / 32.0D));
+			if (y instanceof Number) {
+				double feetY = ((Number) y).doubleValue() / 32.0D;
+				// Classic player/entity packets carry the viewport centre (feet + 51/32); modern
+				// spawn/teleport packets carry feet Y.
+				if (sourceIsClassic) feetY -= WorldSession.CLASSIC_PLAYER_CENTER_HEIGHT;
+				overrides.put("y", Double.valueOf(feetY));
+			}
 			if (z instanceof Number) overrides.put("z", Double.valueOf(((Number) z).doubleValue() / 32.0D));
 		}
 
@@ -8630,10 +8827,11 @@ public class Proxy {
 		return actual == sourceVer.protocolNumber || (actual & 0xFF) == (sourceVer.protocolNumber & 0xFF);
 	}
 
-	private static long packPosition(Object x, Object y, Object z) {
+	private static long packPosition(Object x, Object y, Object z, Versions ver) {
 		long px = asLong(x) & 0x3FFFFFFL;
 		long py = asLong(y) & 0xFFFL;
 		long pz = asLong(z) & 0x3FFFFFFL;
+		if (usesNewBlockPosPacking(ver)) return (px << 38) | (pz << 12) | py;
 		return (px << 38) | (py << 26) | pz;
 	}
 

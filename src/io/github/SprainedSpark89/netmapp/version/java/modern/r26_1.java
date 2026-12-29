@@ -105,7 +105,7 @@ public class r26_1 extends r1_21_11 {
 		reg("PLAY", "SERVERBOUND", PacketType.armSwing, 63, "VarInt hand");
 		reg("PLAY", "SERVERBOUND", PacketType.playerSpectate, 64, "long uuidMost, long uuidLeast");
 		reg("PLAY", "SERVERBOUND", PacketType.testInstanceBlockAction, 65, "long pos, TODO action, TODO data").needsReview("NOTE(unmapped codec ServerboundTestInstanceBlockActionPacket.Action.STREAM_CODEC); NOTE(unmapped codec Data.STREAM_CODEC); unresolved field in args");
-		reg("PLAY", "SERVERBOUND", PacketType.playerUseBlock, 66, "VarInt hand, long blockHit_pos, VarInt blockHit_direction, float blockHit_offsetX, float blockHit_offsetY, float blockHit_offsetZ, byte blockHit_inside, VarInt sequence");
+		reg("PLAY", "SERVERBOUND", PacketType.playerUseBlock, 66, "VarInt hand, long blockHit_pos, VarInt blockHit_direction, float blockHit_offsetX, float blockHit_offsetY, float blockHit_offsetZ, byte blockHit_inside, byte blockHit_worldBorder, VarInt sequence");
 		reg("PLAY", "SERVERBOUND", PacketType.playerUseItem, 67, "VarInt hand, VarInt sequence, float yRot, float xRot");
 		reg("PLAY", "SERVERBOUND", PacketType.customClickAction, 68, "String id, TODO payload").needsReview("NOTE(unmapped codec UNTRUSTED_TAG_CODEC); unresolved field in args");
 

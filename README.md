@@ -170,19 +170,28 @@ they can fly, break blocks instantly, and use the creative inventory. The proxy 
 modern placement/destruction into classic `Place or Remove Tile` (0x05) packets:
 
 - `playerHandAction` START/STOP destroy actions become classic remove-block updates; `playerUseBlock`
-  (1.9+) and `playerUse` (1.7/1.8) become classic place-block updates at the clicked block (or the
-  clicked face when the clicked block is not air/liquid). Coordinates have the session offset
+  (1.9+) and `playerUse` (1.7/1.8) become classic place-block updates on the clicked face of the
+  targeted block (the proxy does not use its initial classic world cache to guess replaceable air,
+  because that cache is stale after either client edits blocks). Coordinates have the session offset
   removed; the held item is mapped to a classic 0-49 block id in full mode (direct mode keeps the
   low byte). Placements are skipped with a one-time chat warning when the target classic server
   version cannot store that block id (for example late-classic servers reject blocks outside their
-  creative tile list, and `c0.0.15a` only knows ids 1-18).
+  creative tile list, and `c0.0.15a` only knows ids 1-18). Block coordinates use version-aware
+  `BlockPos` packing: 26.1+ (protocol 775+) packs `x<<38 | z<<12 | y`, while 1.21.11 and older keep
+  `x<<38 | y<<26 | z`; 26.1/26.2 `playerUseBlock` also carries the `blockHit_worldBorder` byte before
+  its sequence field. Classic `Set Tile` updates therefore reach 26.2 clients at the right packed
+  coordinates in both directions.
 - 26.x/1.21.2+ serverbound creative-inventory packets (`creativeMenuSlot`, `inventoryMenuClickSlot`,
   `closeInventoryMenu`, `containerSlotStateChanged`, `placeRecipe`, `recipeBookSeenRecipe`) are
   parsed and consumed for classic targets; hotbar slots 36-44 from `creativeMenuSlot` update the
   proxy's held-item tracker alongside serverbound `selectSlot` (unsupported block picks are cleared
   back to empty). Other classic players are bridged too: `addPlayer` becomes a 1.19.3+ player-info
   entry followed by a modern `addEntity` (with the 26.2 player entity-type id and LpVec3 movement),
-  and `entityTeleport` becomes a modern `PositionMoveRotation` teleport.
+  and `entityTeleport` becomes a modern `PositionMoveRotation` teleport. Positions convert between
+  modern feet Y and the classic viewport-centre Y (`feet + 51/32`); horizontal yaw is shifted by 180 degrees
+  (`modern yaw = classic yaw + 180`) while pitch uses the same positive-down convention for spawns,
+  teleports and movement in both directions. Classic 0.0.16a+ relative `entityMove*` packets
+  map to modern relative move packets with converted rotation bytes.
 
 `\give <item|id> [count] [slot]` injects an item into a hotbar slot (0-8, default the selected
 slot) using the client's own content list (`minecraft:` names, bare names, numeric item ids, and
