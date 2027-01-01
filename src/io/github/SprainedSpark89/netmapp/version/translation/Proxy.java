@@ -165,6 +165,9 @@ public class Proxy {
 	}
 	/** Pending modern server teleport id awaiting an acceptTeleport from a pre-1.9 target client. */
 	private Integer pendingModernTeleportId = null;
+	/** Legacy clients use a float eye offset even when the wire coordinate is a double. */
+	private static final double LEGACY_EYE_HEIGHT = 1.62F;
+
 	/** Last known client game mode: 0 survival, 1 creative, 2 adventure, 3 spectator. */
 	private volatile int localClientGameMode = 0;
 	/** Selected hotbar slot tracked from selectSlot packets (0..8). */
@@ -4494,17 +4497,24 @@ public class Proxy {
 
 	// c0.0.15a truncates its eye position times 32: 1.62 blocks above a whole block is 51 units.
 	private static final int CLASSIC_15_EYE_UNITS = (int) (WorldSession.EYE_HEIGHT * 32.0D);
+	// Its self PLAYER_JOIN centers a 1.8-block bounding box on the wire position.
+	private static final int CLASSIC_15_SPAWN_CENTER_UNITS = (int) (0.9D * 32.0D);
 
 	/**
-	 * Converts classic fixed-point wire Y to feet Y. Classic moves/teleports/remote rendering store
-	 * the eye height (feet + 1.62). The initial PLAYER_JOIN spawn position sent by classic servers
-	 * is spawn-block-centre (ySpawn + 0.5, i.e. unitsY % 32 == 16), which the server treats as
-	 * feet + 0.5 rather than eye height; detect that exact pattern for addPlayer spawns.
+	 * Converts classic fixed-point Y to feet Y. Movement uses eye height; a spawn with
+	 * a block-centered Y has a separate convention from regular movement.
 	 */
-	private static double classicWireFeetY(Versions sourceVer, int unitsY, boolean addPlayer) {
+	private static double classicWireFeetY(int unitsY, boolean addPlayer) {
 		double wireY = unitsY / 32.0D;
 		if (addPlayer && (unitsY & 31) == 16) return wireY - 0.5D;
 		return wireY - WorldSession.EYE_HEIGHT;
+	}
+
+	private static double classicSelfFeetY(Versions server, int unitsY, boolean spawn) {
+		if (spawn && isClassic15(server) && (unitsY & 31) != 16) {
+			return (unitsY - CLASSIC_15_SPAWN_CENTER_UNITS) / 32.0D;
+		}
+		return classicWireFeetY(unitsY, spawn);
 	}
 
 	/** Converts feet Y to classic fixed-point wire Y (eye = feet + 1.62). */
@@ -5419,7 +5429,7 @@ public class Proxy {
 		double serverX = packetInt(source, "x", 0) / 32.0D;
 		double serverZ = packetInt(source, "z", 0) / 32.0D;
 		boolean spawnJoin = source.packet.packetType == PacketType.addPlayer;
-		double feetY = classicWireFeetY(classicServer, packetInt(source, "y", 0), spawnJoin);
+		double feetY = classicSelfFeetY(classicServer, packetInt(source, "y", 0), spawnJoin);
 		float yaw = classicEntityYawToDegrees(packetInt(source, "yaw", 0));
 		float pitch = classicPitchToDegrees(packetInt(source, "pitch", 0));
 		synchronized (worldSession) {
@@ -6658,8 +6668,9 @@ public class Proxy {
 		setCoercedValue(p, values, slots.x, Double.valueOf(clientX), "x");
 		setCoercedValue(p, values, slots.z, Double.valueOf(clientZ), "z");
 		if (slots.hasStancePair()) {
-			// Clientbound legacy stance layout: minY carries the eye (feet + 1.62), y carries feet.
-			setCoercedValue(p, values, slots.minY, Double.valueOf(clientFeetY + WorldSession.EYE_HEIGHT), "minY");
+			// The client subtracts its float eye offset from minY. Match it exactly so the
+			// resulting bounding box starts on top of a solid block rather than just inside it.
+			setCoercedValue(p, values, slots.minY, Double.valueOf(clientFeetY + LEGACY_EYE_HEIGHT), "minY");
 			setCoercedValue(p, values, slots.y, Double.valueOf(clientFeetY), "y");
 		} else if (slots.minY >= 0) {
 			setCoercedValue(p, values, slots.minY, Double.valueOf(clientFeetY), "minY");
@@ -7034,7 +7045,7 @@ public class Proxy {
 				} else {
 					// Legacy server teleport: minY is eye, y is feet.
 					setCoercedValue(targetPacket, targetValues, dst.minY,
-							Double.valueOf(feetY + WorldSession.EYE_HEIGHT), "minY");
+							Double.valueOf(feetY + LEGACY_EYE_HEIGHT), "minY");
 					setCoercedValue(targetPacket, targetValues, dst.y, Double.valueOf(feetY), "y");
 				}
 			} else if (dst.minY >= 0) {
@@ -8536,7 +8547,7 @@ public class Proxy {
 				} else if (sourceIsClassic) {
 					// Classic player/entity packets carry the eye position (feet + 1.62); spawn
 					// PLAYER_JOIN packets from classic servers use spawn-block-centre Y.
-					feetY = classicWireFeetY(sourceVer, ((Number) y).intValue(),
+					feetY = classicWireFeetY(((Number) y).intValue(),
 							source.packet.packetType == PacketType.addPlayer);
 				} else {
 					feetY = ((Number) y).doubleValue() / 32.0D;
@@ -8590,7 +8601,7 @@ public class Proxy {
 			Object sy = firstValue(fields, "y");
 			if (sy instanceof Number) {
 				double feetY = ((Number) sy).doubleValue();
-				if (hasField(targetPacket, "minY")) overrides.put("minY", Double.valueOf(feetY + 1.62D));
+				if (hasField(targetPacket, "minY")) overrides.put("minY", Double.valueOf(feetY + LEGACY_EYE_HEIGHT));
 				if (hasField(targetPacket, "y")) overrides.put("y", Double.valueOf(feetY));
 			}
 		} else if (source.packet.packetType == PacketType.playerMovePositionAndAngles && !source.packet.isModern()

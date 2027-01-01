@@ -26,6 +26,7 @@ public final class ClassicPlayerTranslationTest {
 		testLegacyPlayers(classic, spawn, move);
 		testModernPlayer(classic, move);
 		testNativeClassicPlayer(classic, spawn, move);
+		testAlphaCameraSpawn(classic);
 		System.out.println("Classic player translation checks passed");
 	}
 
@@ -93,9 +94,30 @@ public final class ClassicPlayerTranslationTest {
 		expect(moveOut, "yaw", 96);
 	}
 
+	private static void testAlphaCameraSpawn(Versions classic) {
+		Versions alpha = Utils.getVersionByName("a1.2.6");
+		Proxy proxy = new Proxy();
+		// The Classic client centers its 1.8-block bounding box on this spawn Y.
+		ParsedPacket spawn = classicPacket(classic, (byte) -1, true, 4 * 32 + 28, 64, 0);
+		ParsedPacket teleport = roundTrip(alpha, proxy.translate(spawn, classic, alpha, PLAY, CLIENTBOUND));
+		require(teleport.packet.packetType == PacketType.playerMovePositionAndAngles, "Expected self teleport");
+		expect(teleport, "minY", 4.0 + 1.62F);
+		expect(teleport, "y", 4);
+
+		// Some Classic servers send the spawn block center instead.
+		ParsedPacket blockCenter = classicPacket(classic, (byte) -1, true, 4 * 32 + 16, 64, 0);
+		ParsedPacket blockCenterTeleport = roundTrip(alpha, proxy.translate(blockCenter, classic, alpha, PLAY, CLIENTBOUND));
+		expect(blockCenterTeleport, "minY", 4.0 + 1.62F);
+		expect(blockCenterTeleport, "y", 4);
+	}
+
 	private static ParsedPacket classicPacket(Versions classic, boolean spawn, int y, int yaw, int pitch) {
+		return classicPacket(classic, PLAYER_ID, spawn, y, yaw, pitch);
+	}
+
+	private static ParsedPacket classicPacket(Versions classic, byte id, boolean spawn, int y, int yaw, int pitch) {
 		ByteBuffer bytes = ByteBuffer.allocate(spawn ? 74 : 10);
-		bytes.put((byte) (spawn ? 7 : 8)).put(PLAYER_ID);
+		bytes.put((byte) (spawn ? 7 : 8)).put(id);
 		if (spawn) {
 			bytes.put(String.format("%-64s", "ClassicPlayer").getBytes(StandardCharsets.US_ASCII));
 		}
