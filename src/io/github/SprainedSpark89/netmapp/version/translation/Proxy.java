@@ -1115,6 +1115,10 @@ public class Proxy {
 		if (applyWorldTransforms && sourceVer != null && targetVer != null) {
 			boolean sourceClassic = "classic".equals(sourceVer.networkType);
 			boolean targetClassic = "classic".equals(targetVer.networkType);
+			if (!sourceClassic && targetClassic && Packet.SERVERBOUND.equals(flow)
+					&& isMovementPacketType(sourcePacket.packetType)) {
+				return bridgeClientMoveToClassic(source, targetVer, state);
+			}
 			// Optional Enter/chat hook: any non-command classic chat packet recenters the finite view.
 			if (recenterOnChat && sourceClassic && !targetClassic && Packet.SERVERBOUND.equals(flow)
 					&& sourcePacket.packetType == PacketType.chatMessage) {
@@ -1145,8 +1149,7 @@ public class Proxy {
 				}
 			} else if (!sourceClassic && targetClassic && Packet.SERVERBOUND.equals(flow)
 					&& sourcePacket.isModern()) {
-				// Modern client -> classic server: modern movement is converted to the classic
-				// fixed-point self move packet; modern-only control packets are consumed.
+				// Modern-only control packets have no Classic equivalent.
 				if (sourcePacket.packetType == PacketType.acceptTeleport) return ParsedPacket.consumed();
 				if (sourcePacket.packetType == PacketType.playerHandAction) {
 					ParsedPacket classicUse = bridgeModernHandActionToClassic(source, sourceVer, targetVer, state);
@@ -1156,10 +1159,6 @@ public class Proxy {
 						|| sourcePacket.packetType == PacketType.playerUse) {
 					ParsedPacket classicUse = bridgeModernUseBlockToClassic(source, sourceVer, targetVer, state);
 					return classicUse != null ? classicUse : ParsedPacket.consumed();
-				}
-				if (isMovementPacketType(sourcePacket.packetType)) {
-					ParsedPacket modernMove = bridgeModernSelfMoveToClassic(source, sourceVer, targetVer, state);
-					if (modernMove != null) return modernMove;
 				}
 				switch (sourcePacket.packetType) {
 				case clientSettings:
@@ -5262,15 +5261,12 @@ public class Proxy {
 		return classicBlockUsePacket(classicVer, state, placeX, placeY, placeZ, 1, classicBlock);
 	}
 
-	/** C2S: modern client player movement/position -> classic server self Position packet (fixed-point). */
-	private ParsedPacket bridgeModernSelfMoveToClassic(ParsedPacket source, Versions sourceVer, Versions classicVer,
-			String state) {
-		if (classicVer == null || source == null || source.packet == null) return null;
+	/** C2S: Alpha and later movement becomes Classic Position and Orientation. */
+	private ParsedPacket bridgeClientMoveToClassic(ParsedPacket source, Versions classicVer, String state) {
 		Packet target = classicVer.getPacket(PacketType.entityTeleport, state, Packet.SERVERBOUND);
 		if (target == null) target = classicVer.getPacket(PacketType.entityTeleport, Packet.UNKNOWN, Packet.SERVERBOUND);
 		if (target == null) target = classicVer.getPacket(PacketType.entityTeleport);
 		if (target == null) return null;
-		WorldSession.PlayerState st = worldSession.getPlayerState().copy();
 		MovementSlots slots = MovementSlots.of(source.packet);
 		Map<String, List<Object>> fields = PacketInspector.fields(source);
 		double x = Double.NaN, feetY = Double.NaN, z = Double.NaN;
@@ -5284,12 +5280,6 @@ public class Proxy {
 			if (Double.isNaN(feetY)) feetY = fieldNumber(fields, "y");
 			z = fieldNumber(fields, "z");
 		}
-		if (!Double.isNaN(x) && !Double.isNaN(feetY) && !Double.isNaN(z)) {
-			st.x = worldSession.clientToServerX(x);
-			st.feetY = worldSession.clientToServerY(feetY);
-			st.z = worldSession.clientToServerZ(z);
-			st.hasPosition = true;
-		}
 		double yaw = Double.NaN, pitch = Double.NaN;
 		if (slots.hasAngles()) {
 			yaw = numberAt(source.values, slots.yaw);
@@ -5300,24 +5290,39 @@ public class Proxy {
 			pitch = fieldNumber(fields, "pitch");
 			if (Double.isNaN(pitch)) pitch = fieldNumber(fields, "xRot");
 		}
-		if (!Double.isNaN(yaw) && !Double.isNaN(pitch)) {
-			st.yaw = (float) yaw;
-			st.pitch = (float) pitch;
-			st.hasAngles = true;
+		WorldSession.PlayerState st;
+		synchronized (worldSession) {
+			st = worldSession.getPlayerState();
+			if (!Double.isNaN(x) && !Double.isNaN(feetY) && !Double.isNaN(z)) {
+				st.x = worldSession.clientToServerX(x);
+				st.feetY = worldSession.clientToServerY(feetY);
+				st.z = worldSession.clientToServerZ(z);
+				st.hasPosition = true;
+			}
+			if (!Double.isNaN(yaw) && !Double.isNaN(pitch)) {
+				st.yaw = (float) yaw;
+				st.pitch = (float) pitch;
+				st.hasAngles = true;
+			}
+			worldSession.setPlayerState(st);
 		}
-		if (!st.hasPosition) return null;
-		worldSession.setPlayerState(st);
+		// An early look/ground update has no position to send yet. Retain its angles for
+		// the first position packet instead of inventing coordinates.
+		if (!st.hasPosition) return ParsedPacket.consumed();
 		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
 		overrides.put("id", Byte.valueOf((byte) -1));
 		overrides.put("x", Short.valueOf((short) Math.round(st.x * 32.0D)));
-		overrides.put("y", Short.valueOf(classicWireYFromFeet(st.feetY)));
+		short eyeY = isClassic15(classicVer)
+				? (short) ((st.feetY + WorldSession.EYE_HEIGHT) * 32.0D)
+				: classicWireYFromFeet(st.feetY);
+		overrides.put("y", Short.valueOf(eyeY));
 		overrides.put("z", Short.valueOf((short) Math.round(st.z * 32.0D)));
 		float finalYaw = st.hasAngles ? st.yaw : 0.0F;
 		float finalPitch = st.hasAngles ? st.pitch : 0.0F;
 		overrides.put("yaw", Byte.valueOf(degreesToClassicEntityYaw(finalYaw)));
 		overrides.put("pitch", Byte.valueOf(degreesToClassicPitch(finalPitch)));
 		return makePacket(target, buildTargetValues(target, new LinkedHashMap<String, List<Object>>(), overrides),
-				"classicSelfMoveFromModern");
+				"classicSelfMove");
 	}
 
 	private static double fieldNumber(Map<String, List<Object>> fields, String name) {
