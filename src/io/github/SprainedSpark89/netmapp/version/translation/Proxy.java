@@ -1120,6 +1120,11 @@ public class Proxy {
 					&& sourcePacket.packetType == PacketType.chatMessage) {
 				forceRecenterClassicView(classicViewClientVer, classicViewClientState, classicViewSourceVer);
 			}
+			if (!sourceClassic && targetClassic && Packet.SERVERBOUND.equals(flow)
+					&& !sourcePacket.isModern() && sourcePacket.packetType == PacketType.playerHandAction) {
+				ParsedPacket removal = bridgeHandActionToClassic(source, sourceVer, targetVer, state);
+				return removal != null ? removal : ParsedPacket.consumed();
+			}
 			// Infinite legacy (alpha/beta/1.0-1.2) server -> finite classic client.
 			if (Packet.CLIENTBOUND.equals(flow) && targetClassic && !sourceClassic) {
 				ParsedPacket reverse = handleInfiniteToClassicPacket(source, sourceVer, targetVer, state, flow);
@@ -1149,7 +1154,7 @@ public class Proxy {
 				// fixed-point self move packet; modern-only control packets are consumed.
 				if (sourcePacket.packetType == PacketType.acceptTeleport) return ParsedPacket.consumed();
 				if (sourcePacket.packetType == PacketType.playerHandAction) {
-					ParsedPacket classicUse = bridgeModernHandActionToClassic(source, sourceVer, targetVer, state);
+					ParsedPacket classicUse = bridgeHandActionToClassic(source, sourceVer, targetVer, state);
 					return classicUse != null ? classicUse : ParsedPacket.consumed();
 				}
 				if (sourcePacket.packetType == PacketType.playerUseBlock
@@ -5190,19 +5195,22 @@ public class Proxy {
 		return false;
 	}
 
-	private ParsedPacket bridgeModernHandActionToClassic(ParsedPacket source, Versions sourceVer,
+	private ParsedPacket bridgeHandActionToClassic(ParsedPacket source, Versions sourceVer,
 			Versions classicVer, String state) {
-		if (source == null || source.packet == null || classicVer == null) return null;
 		Map<String, List<Object>> fields = PacketInspector.fields(source);
-		int action = fieldIntByNames(fields, 0, "action", "status");
-		// Creative/survival destroy sends START (0), and survival completion may send STOP (2).
-		if (action != 0 && action != 2) return null;
+		int action = fieldIntByNames(fields, -1, "action", "status");
+		boolean modern = source.packet.isModern();
+		// Classic removes instantly on the first click. Legacy dig completion should not
+		// remove a second time, since another player could have replaced the block.
+		if (action != 0 && (!modern || action != 2)) return null;
 		int[] pos = extractBlockPosition(source, sourceVer);
 		if (pos == null) return null;
 		int serverX = worldSession.clientToServerBlockX(pos[0]);
 		int serverY = worldSession.clientToServerBlockY(pos[1]);
 		int serverZ = worldSession.clientToServerBlockZ(pos[2]);
-		return classicBlockUsePacket(classicVer, state, serverX, serverY, serverZ, 0, 0);
+		// Native Classic clients send their selected tile even on removal. Stone is valid
+		// on every Classic target and the tile field has no effect on what is removed.
+		return classicBlockUsePacket(classicVer, state, serverX, serverY, serverZ, 0, modern ? 0 : 1);
 	}
 
 	private ParsedPacket bridgeModernUseBlockToClassic(ParsedPacket source, Versions sourceVer,
