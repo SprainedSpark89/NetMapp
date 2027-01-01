@@ -1118,6 +1118,21 @@ public class Proxy {
 		if (applyWorldTransforms && sourceVer != null && targetVer != null) {
 			boolean sourceClassic = "classic".equals(sourceVer.networkType);
 			boolean targetClassic = "classic".equals(targetVer.networkType);
+			if (!sourceClassic && targetClassic && Packet.SERVERBOUND.equals(flow)) {
+				PacketType type = sourcePacket.packetType;
+				if (isMovementPacketType(type)) {
+					ParsedPacket move = bridgeClientMoveToClassic(source, targetVer, state);
+					if (move != null) return move;
+				}
+				if (type == PacketType.playerHandAction) {
+					ParsedPacket removal = bridgeHandActionToClassic(source, sourceVer, targetVer, state);
+					return removal != null ? removal : ParsedPacket.consumed();
+				}
+				if (type == PacketType.playerUseBlock || type == PacketType.playerUse) {
+					ParsedPacket placement = bridgeUseBlockToClassic(source, sourceVer, targetVer, state);
+					return placement != null ? placement : ParsedPacket.consumed();
+				}
+			}
 			// Optional Enter/chat hook: any non-command classic chat packet recenters the finite view.
 			if (recenterOnChat && sourceClassic && !targetClassic && Packet.SERVERBOUND.equals(flow)
 					&& sourcePacket.packetType == PacketType.chatMessage) {
@@ -1148,22 +1163,8 @@ public class Proxy {
 				}
 			} else if (!sourceClassic && targetClassic && Packet.SERVERBOUND.equals(flow)
 					&& sourcePacket.isModern()) {
-				// Modern client -> classic server: modern movement is converted to the classic
-				// fixed-point self move packet; modern-only control packets are consumed.
+				// Modern-only control packets have no Classic equivalent.
 				if (sourcePacket.packetType == PacketType.acceptTeleport) return ParsedPacket.consumed();
-				if (sourcePacket.packetType == PacketType.playerHandAction) {
-					ParsedPacket classicUse = bridgeModernHandActionToClassic(source, sourceVer, targetVer, state);
-					return classicUse != null ? classicUse : ParsedPacket.consumed();
-				}
-				if (sourcePacket.packetType == PacketType.playerUseBlock
-						|| sourcePacket.packetType == PacketType.playerUse) {
-					ParsedPacket classicUse = bridgeModernUseBlockToClassic(source, sourceVer, targetVer, state);
-					return classicUse != null ? classicUse : ParsedPacket.consumed();
-				}
-				if (isMovementPacketType(sourcePacket.packetType)) {
-					ParsedPacket modernMove = bridgeModernSelfMoveToClassic(source, sourceVer, targetVer, state);
-					if (modernMove != null) return modernMove;
-				}
 				switch (sourcePacket.packetType) {
 				case clientSettings:
 				case customPayload:
@@ -1179,8 +1180,6 @@ public class Proxy {
 				case chatSessionUpdate:
 				case clientStatus:
 				case armSwing:
-				case playerHandAction:
-				case playerUseBlock:
 				case playerUseItem:
 				case playerInteractEntity:
 				case pickItemFromBlock:
@@ -5200,24 +5199,29 @@ public class Proxy {
 		return false;
 	}
 
-	private ParsedPacket bridgeModernHandActionToClassic(ParsedPacket source, Versions sourceVer,
+	private ParsedPacket bridgeHandActionToClassic(ParsedPacket source, Versions sourceVer,
 			Versions classicVer, String state) {
-		if (source == null || source.packet == null || classicVer == null) return null;
 		Map<String, List<Object>> fields = PacketInspector.fields(source);
-		int action = fieldIntByNames(fields, 0, "action", "status");
-		// Creative/survival destroy sends START (0), and survival completion may send STOP (2).
-		if (action != 0 && action != 2) return null;
+		int action = fieldIntByNames(fields, -1, "action", "status");
+		boolean modern = source.packet.isModern();
+		if (modern) {
+			if (action != 0 && action != 2) return null;
+		} else {
+			// Survival digs complete with action 3 through Beta 1.2, and action 2 from Beta 1.3.
+			int finishedDig = versionBefore(sourceVer, "b1.3") ? 3 : 2;
+			if (action != (localClientGameMode == 1 ? 0 : finishedDig)) return null;
+		}
 		int[] pos = extractBlockPosition(source, sourceVer);
 		if (pos == null) return null;
 		int serverX = worldSession.clientToServerBlockX(pos[0]);
 		int serverY = worldSession.clientToServerBlockY(pos[1]);
 		int serverZ = worldSession.clientToServerBlockZ(pos[2]);
-		return classicBlockUsePacket(classicVer, state, serverX, serverY, serverZ, 0, 0);
+		// Native Classic clients send a valid selected tile even when removing a block.
+		return classicBlockUsePacket(classicVer, state, serverX, serverY, serverZ, 0, modern ? 0 : 1);
 	}
 
-	private ParsedPacket bridgeModernUseBlockToClassic(ParsedPacket source, Versions sourceVer,
+	private ParsedPacket bridgeUseBlockToClassic(ParsedPacket source, Versions sourceVer,
 			Versions classicVer, String state) {
-		if (source == null || source.packet == null || classicVer == null) return null;
 		Map<String, List<Object>> fields = PacketInspector.fields(source);
 		if (source.packet.packetType == PacketType.playerUseBlock) {
 			int hand = fieldIntByNames(fields, 0, "hand");
@@ -5225,21 +5229,25 @@ public class Proxy {
 		}
 		int[] pos = extractBlockPosition(source, sourceVer);
 		if (pos == null) return null;
-		int face = fieldIntByNames(fields, 0, "face", "blockHit_direction", "direction");
+		int face = fieldIntByNames(fields, -1, "face", "blockHit_direction", "direction");
+		if (face < 0 || face > 5) return null;
 		int serverX = worldSession.clientToServerBlockX(pos[0]);
 		int serverY = worldSession.clientToServerBlockY(pos[1]);
 		int serverZ = worldSession.clientToServerBlockZ(pos[2]);
-		int heldId = -1;
-		int heldDamage = 0;
+		int heldId;
+		int heldDamage;
 		Object rawItem = firstValue(fields, "itemInHand");
 		if (rawItem instanceof ItemStackData) {
-			ItemStackData st = (ItemStackData) rawItem;
-			if (!st.isEmpty()) {
-				heldId = st.id;
-				heldDamage = st.damage;
-			}
-		}
-		if (heldId < 0) {
+			ItemStackData stack = (ItemStackData) rawItem;
+			if (stack.isEmpty()) return null;
+			heldId = stack.id;
+			heldDamage = stack.damage;
+		} else if (!source.packet.isModern()) {
+			// Alpha sends a bare block ID; other legacy layouts can name the item and count.
+			heldId = fieldIntByNames(fields, -1, "blockId", "itemId");
+			if (heldId <= 0 || heldId > 255 || fieldIntByNames(fields, 1, "count") <= 0) return null;
+			heldDamage = fieldIntByNames(fields, 0, "damage");
+		} else {
 			int slot = clientHotbarSlot;
 			if (slot < 0 || slot > 8) slot = 0;
 			heldId = clientHotbarItemIds[slot];
@@ -5255,7 +5263,7 @@ public class Proxy {
 			}
 			return null;
 		}
-		// Modern use-item-on targets a block and places against the clicked face. Do not trust the
+		// Java clients target a block and place against the clicked face. Do not trust the
 		// initial classic world cache here: it is stale after either client edits blocks, and treating
 		// a cached air position as replaceable puts the block inside the clicked face instead of
 		// adjacent to it (classic servers then reject or place it at the wrong coordinates).
@@ -5272,15 +5280,12 @@ public class Proxy {
 		return classicBlockUsePacket(classicVer, state, placeX, placeY, placeZ, 1, classicBlock);
 	}
 
-	/** C2S: modern client player movement/position -> classic server self Position packet (fixed-point). */
-	private ParsedPacket bridgeModernSelfMoveToClassic(ParsedPacket source, Versions sourceVer, Versions classicVer,
-			String state) {
-		if (classicVer == null || source == null || source.packet == null) return null;
+	/** C2S: combine client position and look updates into an absolute Classic move. */
+	private ParsedPacket bridgeClientMoveToClassic(ParsedPacket source, Versions classicVer, String state) {
 		Packet target = classicVer.getPacket(PacketType.entityTeleport, state, Packet.SERVERBOUND);
 		if (target == null) target = classicVer.getPacket(PacketType.entityTeleport, Packet.UNKNOWN, Packet.SERVERBOUND);
 		if (target == null) target = classicVer.getPacket(PacketType.entityTeleport);
 		if (target == null) return null;
-		WorldSession.PlayerState st = worldSession.getPlayerState().copy();
 		MovementSlots slots = MovementSlots.of(source.packet);
 		Map<String, List<Object>> fields = PacketInspector.fields(source);
 		double x = Double.NaN, feetY = Double.NaN, z = Double.NaN;
@@ -5294,12 +5299,6 @@ public class Proxy {
 			if (Double.isNaN(feetY)) feetY = fieldNumber(fields, "y");
 			z = fieldNumber(fields, "z");
 		}
-		if (!Double.isNaN(x) && !Double.isNaN(feetY) && !Double.isNaN(z)) {
-			st.x = worldSession.clientToServerX(x);
-			st.feetY = worldSession.clientToServerY(feetY);
-			st.z = worldSession.clientToServerZ(z);
-			st.hasPosition = true;
-		}
 		double yaw = Double.NaN, pitch = Double.NaN;
 		if (slots.hasAngles()) {
 			yaw = numberAt(source.values, slots.yaw);
@@ -5310,24 +5309,38 @@ public class Proxy {
 			pitch = fieldNumber(fields, "pitch");
 			if (Double.isNaN(pitch)) pitch = fieldNumber(fields, "xRot");
 		}
-		if (!Double.isNaN(yaw) && !Double.isNaN(pitch)) {
-			st.yaw = (float) yaw;
-			st.pitch = (float) pitch;
-			st.hasAngles = true;
+		WorldSession.PlayerState st;
+		synchronized (worldSession) {
+			st = worldSession.getPlayerState();
+			if (!Double.isNaN(x) && !Double.isNaN(feetY) && !Double.isNaN(z)) {
+				st.x = worldSession.clientToServerX(x);
+				st.feetY = worldSession.clientToServerY(feetY);
+				st.z = worldSession.clientToServerZ(z);
+				st.hasPosition = true;
+			}
+			if (!Double.isNaN(yaw) && !Double.isNaN(pitch)) {
+				st.yaw = (float) yaw;
+				st.pitch = (float) pitch;
+				st.hasAngles = true;
+			}
+			worldSession.setPlayerState(st);
 		}
-		if (!st.hasPosition) return null;
-		worldSession.setPlayerState(st);
+		// A look packet can arrive before the first position; retain it without inventing a position.
+		if (!st.hasPosition) return ParsedPacket.consumed();
 		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
 		overrides.put("id", Byte.valueOf((byte) -1));
 		overrides.put("x", Short.valueOf((short) Math.round(st.x * 32.0D)));
-		overrides.put("y", Short.valueOf(classicWireYFromFeet(st.feetY)));
+		short eyeY = isClassic15(classicVer)
+				? (short) ((st.feetY + WorldSession.EYE_HEIGHT) * 32.0D)
+				: classicWireYFromFeet(st.feetY);
+		overrides.put("y", Short.valueOf(eyeY));
 		overrides.put("z", Short.valueOf((short) Math.round(st.z * 32.0D)));
 		float finalYaw = st.hasAngles ? st.yaw : 0.0F;
 		float finalPitch = st.hasAngles ? st.pitch : 0.0F;
 		overrides.put("yaw", Byte.valueOf(degreesToClassicEntityYaw(finalYaw)));
 		overrides.put("pitch", Byte.valueOf(degreesToClassicPitch(finalPitch)));
 		return makePacket(target, buildTargetValues(target, new LinkedHashMap<String, List<Object>>(), overrides),
-				"classicSelfMoveFromModern");
+				"classicSelfMove");
 	}
 
 	private static double fieldNumber(Map<String, List<Object>> fields, String name) {
