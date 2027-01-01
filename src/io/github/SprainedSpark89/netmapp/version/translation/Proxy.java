@@ -1510,9 +1510,13 @@ public class Proxy {
 		buf.get(body);
 		ParsedPacket info = makePacket(infoPkt, Collections.<Object>singletonList(new DefinedPacket.RawBody(body)),
 				"proxyPlayerInfoUpdate");
-		List<ParsedPacket> follow = new ArrayList<ParsedPacket>();
-		if (spawn != null) follow.add(spawn);
-		info.followUps = follow;
+		info.followUps = new ArrayList<ParsedPacket>();
+		info.followUps.add(spawn);
+		if (spawn.followUps != null) {
+			// The live relay sends a flat sequence: profile, player spawn, then head rotation.
+			info.followUps.addAll(spawn.followUps);
+			spawn.followUps = null;
+		}
 		return info;
 	}
 
@@ -4461,17 +4465,13 @@ public class Proxy {
 		return (float) result;
 	}
 
-	/** Both classic and modern positive pitch look down; pitch wire values pass through unchanged. */
-	private static float flipClassicModernPitch(float degrees) {
-		return degrees;
-	}
-
 	private static float classicEntityYawToDegrees(int angle) {
 		return flipClassicModernYaw(classicAngleToDegrees(angle));
 	}
 
 	private static float classicPitchToDegrees(int angle) {
-		return flipClassicModernPitch(classicAngleToDegrees(angle));
+		// Pitch is signed: a float of 315 would be clamped to +90 rather than read as -45.
+		return (byte) angle * (360.0F / 256.0F);
 	}
 
 	private static byte degreesToClassicEntityYaw(float degrees) {
@@ -4479,7 +4479,7 @@ public class Proxy {
 	}
 
 	private static byte degreesToClassicPitch(float degrees) {
-		return degreesToClassicAngle(flipClassicModernPitch(degrees));
+		return degreesToClassicAngle(degrees);
 	}
 
 	/** True for the first public classic client build (c0.0.15a): self teleports only via PLAYER_JOIN. */
@@ -4491,6 +4491,9 @@ public class Proxy {
 	private static boolean isClassic16(Versions ver) {
 		return ver != null && "classic".equals(ver.networkType) && "c0.0.16a".equals(ver.version);
 	}
+
+	// c0.0.15a truncates its eye position times 32: 1.62 blocks above a whole block is 51 units.
+	private static final int CLASSIC_15_EYE_UNITS = (int) (WorldSession.EYE_HEIGHT * 32.0D);
 
 	/**
 	 * Converts classic fixed-point wire Y to feet Y. Classic moves/teleports/remote rendering store
@@ -7705,9 +7708,11 @@ public class Proxy {
 				overrides.put("xRot", Byte.valueOf(angle));
 			}
 		}
-		// Classic player spawns mapped directly to a modern Add Player packet (pre-1.20.2 clients).
-		if (sourceIsClassic && targetPacket.isModern() && source.packet.packetType == PacketType.addPlayer
-				&& targetPacket.packetType == PacketType.addPlayer) {
+		// Legacy and pre-1.20.2 modern Named Entity Spawn packets use the non-classic yaw origin.
+		// Legacy entity teleports use the same pair of packed angles.
+		if (sourceIsClassic && !"classic".equals(targetVer.networkType) && Packet.CLIENTBOUND.equals(flow)
+				&& (targetPacket.packetType == PacketType.addPlayer
+						|| (!targetPacket.isModern() && targetPacket.packetType == PacketType.entityTeleport))) {
 			Object yaw = firstValue(fields, "yaw");
 			Object pitch = firstValue(fields, "pitch");
 			if (yaw instanceof Number && hasField(targetPacket, "yaw")) {
@@ -8507,6 +8512,14 @@ public class Proxy {
 			}
 		}
 
+		// c0.0.15a renders remote players from the same eye-space Y on spawn and movement.
+		boolean classic15RemotePlayer = isClassic15(sourceVer) && !"classic".equals(targetVer.networkType)
+				&& Packet.CLIENTBOUND.equals(flow)
+				&& (source.packet.packetType == PacketType.addPlayer
+						|| source.packet.packetType == PacketType.entityTeleport);
+		if (classic15RemotePlayer && y instanceof Number && !hasDoubleXYZ(targetPacket)) {
+			overrides.put("y", Integer.valueOf(((Number) y).intValue() - CLASSIC_15_EYE_UNITS));
+		}
 		// Legacy spawn/teleport packets use fixed-point coordinates (1/32 block); 1.9+ targets
 		// switched those packets to world-unit doubles. Scale when the target fields are doubles.
 		if (!source.packet.isModern() && targetPacket.isModern() && hasDoubleXYZ(targetPacket)
@@ -8518,7 +8531,9 @@ public class Proxy {
 			if (x instanceof Number) overrides.put("x", Double.valueOf(((Number) x).doubleValue() / 32.0D));
 			if (y instanceof Number) {
 				double feetY;
-				if (sourceIsClassic) {
+				if (classic15RemotePlayer) {
+					feetY = (((Number) y).intValue() - CLASSIC_15_EYE_UNITS) / 32.0D;
+				} else if (sourceIsClassic) {
 					// Classic player/entity packets carry the eye position (feet + 1.62); spawn
 					// PLAYER_JOIN packets from classic servers use spawn-block-centre Y.
 					feetY = classicWireFeetY(sourceVer, ((Number) y).intValue(),
