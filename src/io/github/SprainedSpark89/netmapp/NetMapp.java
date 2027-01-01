@@ -662,9 +662,86 @@ public class NetMapp {
 								}
 								if (parsed.packet.packetType == PacketType.loginSuccess) {
 									proxy.recordModernLoginSuccess(parsed);
+									// 1.20.2+ servers wait for the client's Login Acknowledged before
+									// entering CONFIGURATION; the legacy client cannot send it, so
+									// acknowledge on its behalf.
+									Packet ack = src.version.getPacket(PacketType.loginAcknowledged,
+											PacketSession.LOGIN, Packet.SERVERBOUND);
+									if (ack != null) {
+										try {
+											byte[] bytes;
+											synchronized (src) {
+												bytes = src.encode(ack, new java.util.ArrayList<Object>());
+											}
+											writeAll(in, bytes);
+										} catch (RuntimeException e) {
+											log.log(Level.WARNING, "Proxy: could not acknowledge modern login", e);
+										}
+									}
 									log.info("Proxy: consumed " + src.version.version
 											+ " login success for legacy client; waiting for Join Game");
 									continue;
+								}
+								// 1.20.2+ CONFIGURATION exchange on behalf of the legacy client: reply
+								// to known-packs / keep-alive and finish configuration ourselves.
+								if (parsed.packet.state != null
+										&& PacketSession.CONFIGURATION.equals(parsed.packet.state)) {
+									PacketType ct = parsed.packet.packetType;
+									if (ct == PacketType.selectKnownPacks) {
+										Packet reply = src.version.getPacket(PacketType.selectKnownPacks,
+												PacketSession.CONFIGURATION, Packet.SERVERBOUND);
+										if (reply != null) {
+											try {
+												byte[] bytes;
+												synchronized (src) {
+													bytes = src.encode(reply, java.util.Collections.<Object>singletonList(
+															new DefinedPacket.RawBody(new byte[] { 0 })));
+												}
+												writeAll(in, bytes);
+											} catch (RuntimeException e) {
+												log.log(Level.WARNING, "Proxy: could not answer selectKnownPacks", e);
+											}
+										}
+										continue;
+									}
+									if (ct == PacketType.keepAlive) {
+										Packet reply = src.version.getPacket(PacketType.keepAlive,
+												PacketSession.CONFIGURATION, Packet.SERVERBOUND);
+										if (reply != null) {
+											try {
+												byte[] bytes;
+												synchronized (src) {
+													bytes = src.encode(reply, new java.util.ArrayList<Object>(parsed.values));
+												}
+												writeAll(in, bytes);
+											} catch (RuntimeException e) {
+												log.log(Level.WARNING, "Proxy: could not answer configuration keep-alive", e);
+											}
+										}
+										continue;
+									}
+									if (ct == PacketType.finishConfiguration) {
+										Packet reply = src.version.getPacket(PacketType.finishConfiguration,
+												PacketSession.CONFIGURATION, Packet.SERVERBOUND);
+										if (reply != null) {
+											try {
+												byte[] bytes;
+												synchronized (src) {
+													bytes = src.encode(reply, new java.util.ArrayList<Object>());
+												}
+												writeAll(in, bytes);
+											} catch (RuntimeException e) {
+												log.log(Level.WARNING, "Proxy: could not finish configuration", e);
+											}
+										}
+										continue;
+									}
+									if (ct == PacketType.disconnect) {
+										// fall through to translate the disconnect reason for the legacy client
+									} else if (ct != PacketType.loginSuccess) {
+										log.fine("Proxy: consumed configuration packet " + ct + " for legacy client");
+										continue;
+									}
 								}
 							}
 							String previousPacket = lastPacket;

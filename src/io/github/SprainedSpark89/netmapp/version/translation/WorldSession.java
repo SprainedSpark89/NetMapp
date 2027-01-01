@@ -39,10 +39,8 @@ import java.util.List;
  */
 public final class WorldSession {
 
-	/** Player eye height above the feet used by the legacy stance/eye packet fields. */
+	/** Player eye height above the feet used by the legacy stance/eye packet fields (classic wire Y). */
 	public static final double EYE_HEIGHT = 1.62D;
-	/** Classic client viewport centre is this far above the player's feet (51 fixed-point units). */
-	public static final double CLASSIC_PLAYER_CENTER_HEIGHT = 51.0D / 32.0D;
 
 	/** Default finite-view radius (in chunks) used when a classic (limited) client views an infinite world. */
 	public static final int DEFAULT_CLASSIC_VIEW_RADIUS = 3;

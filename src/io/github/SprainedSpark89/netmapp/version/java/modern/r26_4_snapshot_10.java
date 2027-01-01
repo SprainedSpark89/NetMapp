@@ -33,7 +33,7 @@ public class r26_4_snapshot_10 extends r26_4_snapshot_7 {
 		reg("PLAY", "CLIENTBOUND", PacketType.blockEvent, 8, "long pos, byte b0, byte b1, VarInt block");
 		reg("PLAY", "CLIENTBOUND", PacketType.blockUpdate, 9, "long getPos, TODO getBlockState").needsReview("NOTE(unmapped codec Block.BLOCK_STATE_REGISTRY_STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.bossEvent, 10, "long idMost, long idLeast, VarInt type").needsReview("NOTE(helper decode() consumes stream data)");
-		reg("PLAY", "CLIENTBOUND", PacketType.difficulty, 11, "TODO difficulty, byte locked").needsReview("NOTE(unmapped codec Difficulty.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.difficulty, 11, "VarInt difficulty, byte locked");
 		reg("PLAY", "CLIENTBOUND", PacketType.chunkBatchFinished, 12, "VarInt");
 		reg("PLAY", "CLIENTBOUND", PacketType.chunkBatchStart, 13, "");
 		reg("PLAY", "CLIENTBOUND", PacketType.chunksBiomes, 14, "TODO chunkBiomeData").needsReview("NOTE(unmapped codec ClientboundChunksBiomesPacket.ChunkBiomeData.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
@@ -73,7 +73,7 @@ public class r26_4_snapshot_10 extends r26_4_snapshot_7 {
 		reg("PLAY", "CLIENTBOUND", PacketType.worldEvent, 48, "int type, long pos, int data, byte globalEvent");
 		reg("PLAY", "CLIENTBOUND", PacketType.particle, 49, "TODO particle, byte overrideLimiter, byte alwaysShow, double x, double y, double z, float xDist, float yDist, float zDist, float xMaxSpeed, float yMaxSpeed, float zMaxSpeed, VarInt count, TODO randomizationType").needsReview("NOTE(unmapped codec ParticleTypes.STREAM_CODEC); NOTE(unmapped codec ClientboundLevelParticlesPacket.RandomizationType.STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 50, "VarInt x, VarInt z, byte[] skyYMask, byte[] blockYMask, byte[] emptySkyYMask, byte[] emptyBlockYMask, VarInt skyUpdateCount, skyUpdateCount * [byte[] skyUpdate], VarInt blockUpdateCount, blockUpdateCount * [byte[] blockUpdate]");
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 51, "int playerId, byte hardcore, TODO levels, VarInt maxPlayers, VarInt chunkRadius, VarInt simulationDistance, byte reducedDebugInfo, byte showDeathScreen, byte doLimitedCrafting, TODO commonPlayerSpawnInfo, byte onlineMode, byte enforcesSecureChat").needsReview("NOTE(unmapped codec ResourceKey.streamCodec(Registries.DIMENSION).apply(ByteBufCodecs.collection(HashSet::n...); NOTE(unmapped codec CommonPlayerSpawnInfo.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 51, "int playerId, byte hardcore, VarInt levelCount, levelCount * [String levelName], VarInt maxPlayers, VarInt chunkRadius, VarInt simulationDistance, byte reducedDebugInfo, byte showDeathScreen, byte doLimitedCrafting, VarInt dimensionType, String dimension, VarInt gameType, VarInt previousGameType, byte isFlat, byte hasLastDeath, if hasLastDeath [String deathDimension, long deathPosition], VarInt portalCooldown, VarInt seaLevel, byte onlineMode, byte enforcesSecureChat");
 		reg("PLAY", "CLIENTBOUND", PacketType.lowDiskSpaceWarning, 52, "");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 53, "TODO mapId, byte scale, byte locked, TODO decorations, TODO colorPatch").needsReview("NOTE(unmapped codec MapId.STREAM_CODEC); NOTE(unmapped codec MapDecoration.STREAM_CODEC.apply(ByteBufCodecs.list()).apply(ByteBufCodecs::optional)); NOTE(unmapped codec MapPatch.STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 54, "TODO containerId, VarInt villagerLevel, VarInt villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(unmapped stream call readContainerId()); NOTE(helper decode() consumes stream data); unresolved field in args");
@@ -96,7 +96,7 @@ public class r26_4_snapshot_10 extends r26_4_snapshot_7 {
 		reg("PLAY", "CLIENTBOUND", PacketType.playerInfoRemove, 71, "TODO profileIds").needsReview("NOTE(unmapped codec UUIDUtil.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerInfoUpdate, 72, "VarInt actions").needsReview("NOTE(helper decode() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.lookAt, 73, "VarInt fromAnchor, double x, double y, double z, byte atEntity, if (atEntity) != 0 [VarInt entity, VarInt toAnchor]");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerMove, 74, "VarInt id, TODO change, TODO relatives").needsReview("NOTE(unmapped codec PositionMoveRotation.STREAM_CODEC); NOTE(unmapped codec Relative.SET_STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerMove, 74, "VarInt id, double x, double y, double z, double deltaX, double deltaY, double deltaZ, float yRot, float xRot, int flags");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRotation, 75, "float yRot, byte relativeY, float xRot, byte relativeX");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipeBookAdd, 76, "TODO entries, byte replace").needsReview("NOTE(unmapped codec ClientboundRecipeBookAddPacket.Entry.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipeBookRemove, 77, "TODO recipes").needsReview("NOTE(unmapped codec RecipeDisplayId.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
@@ -107,7 +107,7 @@ public class r26_4_snapshot_10 extends r26_4_snapshot_7 {
 		reg("PLAY", "CLIENTBOUND", PacketType.resourcePackPop, 82, "TODO").needsReview("NOTE(unmapped stream call readOptional()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.resourcePackPush, 83, "long idMost, long idLeast, String url, String hash, byte required, NBT prompt");
 		reg("PLAY", "CLIENTBOUND", PacketType.postEffects, 84, "TODO postEffects").needsReview("NOTE(unmapped codec Identifier.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 85, "TODO commonPlayerSpawnInfo, byte dataToKeep").needsReview("NOTE(unmapped codec CommonPlayerSpawnInfo.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 85, "VarInt dimensionType, String dimension, VarInt gameType, VarInt previousGameType, byte isFlat, byte hasLastDeath, if hasLastDeath [String deathDimension, long deathPosition], VarInt portalCooldown, VarInt seaLevel, byte dataToKeep");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityHeadAngles, 86, "VarInt entityId, byte yHeadRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 87, "long sectionPos, VarInt count").needsReview("NOTE(for(i < count) -> [VarLong packedChange])");
 		reg("PLAY", "CLIENTBOUND", PacketType.selectAdvancementsTab, 88, "byte flag, if (flag) != 0 [String string]");

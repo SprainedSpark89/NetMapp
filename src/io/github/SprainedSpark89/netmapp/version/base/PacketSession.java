@@ -34,6 +34,13 @@ public class PacketSession {
 	/** Active 1.7+ compression threshold, or {@code -1} when compression is disabled. */
 	public volatile int compressionThreshold = -1;
 	/**
+	 * 26.4+ splits login into loginFinished (carrying connection option flags) and the client's
+	 * acknowledgement; the server only enables compression when it processes that
+	 * acknowledgement. The threshold from setup_compression is held here until then.
+	 */
+	private volatile boolean compressionPending;
+	private volatile int pendingCompressionThreshold = -1;
+	/**
 	 * True after loginSuccess was exchanged for 1.20.2+ and before the client's serverbound
 	 * loginAcknowledged arrives. The acknowledgement is still encoded with the LOGIN table even
 	 * though the session already moved to CONFIGURATION.
@@ -129,6 +136,7 @@ public class PacketSession {
 			if (modernConfig && Packet.CLIENTBOUND.equals(parsed.packet.flow)) awaitingLoginAck = true;
 		} else if (type == PacketType.loginAcknowledged) {
 			awaitingLoginAck = false;
+			if (Packet.SERVERBOUND.equals(parsed.packet.flow)) enablePendingCompression();
 		} else if (type == PacketType.finishConfiguration && CONFIGURATION.equals(state)) {
 			awaitingClientFinishAck = false;
 			state = PLAY;
@@ -151,6 +159,7 @@ public class PacketSession {
 			if (modernConfig && Packet.CLIENTBOUND.equals(packet.flow)) awaitingLoginAck = true;
 		} else if (type == PacketType.loginAcknowledged) {
 			awaitingLoginAck = false;
+			if (Packet.SERVERBOUND.equals(packet.flow)) enablePendingCompression();
 		} else if (type == PacketType.finishConfiguration && CONFIGURATION.equals(state)) {
 			boolean toClient = Packet.CLIENTBOUND.equals(packet.flow);
 			state = PLAY;
@@ -170,9 +179,29 @@ public class PacketSession {
 		else if (next.intValue() == 2) state = LOGIN;
 	}
 
+	private boolean defersCompressionUntilLoginAck() {
+		if (version == null || !PacketCodec.isModernVersion(version)) return false;
+		return version.getPacket(PacketType.applyOptions, LOGIN, Packet.CLIENTBOUND) != null
+				|| version.getPacket(PacketType.optionsApplied, LOGIN, Packet.SERVERBOUND) != null;
+	}
+
 	private void applyCompressionThreshold(Object value) {
 		Integer threshold = asInt(value);
-		if (threshold != null) compressionThreshold = threshold.intValue() < 0 ? -1 : threshold.intValue();
+		if (threshold == null) return;
+		int t = threshold.intValue() < 0 ? -1 : threshold.intValue();
+		if (t >= 0 && defersCompressionUntilLoginAck()) {
+			pendingCompressionThreshold = t;
+			compressionPending = true;
+			return;
+		}
+		compressionPending = false;
+		compressionThreshold = t;
+	}
+
+	private void enablePendingCompression() {
+		if (!compressionPending) return;
+		compressionPending = false;
+		compressionThreshold = pendingCompressionThreshold;
 	}
 
 	private static Integer asInt(Object value) {

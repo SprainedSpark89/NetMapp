@@ -87,8 +87,8 @@ public final class PacketFieldNames {
 		alias(PacketType.addPlayer, "string#2", "name");
 		alias(PacketType.addPlayer, "username", "name");
 		alias(PacketType.addPlayer, "uuid", "uuid");
-		alias(PacketType.addPlayer, "xrot", "yaw");
-		alias(PacketType.addPlayer, "yrot", "pitch");
+		alias(PacketType.addPlayer, "xrot", "pitch");
+		alias(PacketType.addPlayer, "yrot", "yaw");
 		alias(PacketType.attachEntity);
 		alias(PacketType.attachEntity, "entityidrider", "id");
 		alias(PacketType.attachEntity, "entityidvictim", "attachedId");
@@ -254,11 +254,12 @@ public final class PacketFieldNames {
 		alias(PacketType.entityHeadAngles);
 		alias(PacketType.entityHeadAngles, "entityid", "id");
 		alias(PacketType.entityHeadAngles, "headyaw", "headYaw");
+		alias(PacketType.entityHeadAngles, "yheadrot", "headYaw");
 		alias(PacketType.entityMoveAngles);
 		alias(PacketType.entityMoveAngles, "x", "yaw");
-		alias(PacketType.entityMoveAngles, "xrot", "yaw");
+		alias(PacketType.entityMoveAngles, "xrot", "pitch");
 		alias(PacketType.entityMoveAngles, "y", "pitch");
-		alias(PacketType.entityMoveAngles, "yrot", "pitch");
+		alias(PacketType.entityMoveAngles, "yrot", "yaw");
 		alias(PacketType.entityMoveAngles, "z", "onGround");
 		alias(PacketType.entityMovePosition);
 		alias(PacketType.entityMovePosition, "x", "dx");
@@ -266,9 +267,9 @@ public final class PacketFieldNames {
 		alias(PacketType.entityMovePosition, "z", "dz");
 		alias(PacketType.entityMovePositionAndAngles);
 		alias(PacketType.entityMovePositionAndAngles, "x", "dx");
-		alias(PacketType.entityMovePositionAndAngles, "xrot", "yaw");
+		alias(PacketType.entityMovePositionAndAngles, "xrot", "pitch");
 		alias(PacketType.entityMovePositionAndAngles, "y", "dy");
-		alias(PacketType.entityMovePositionAndAngles, "yrot", "pitch");
+		alias(PacketType.entityMovePositionAndAngles, "yrot", "yaw");
 		alias(PacketType.entityMovePositionAndAngles, "z", "dz");
 		alias(PacketType.entityPickup);
 		alias(PacketType.entityPickup, "entityidcollected", "id");
@@ -283,8 +284,8 @@ public final class PacketFieldNames {
 		alias(PacketType.entityStatusEffect, "effectstrength", "amplifier");
 		alias(PacketType.entityStatusEffect, "id", "id");
 		alias(PacketType.entityTeleport);
-		alias(PacketType.entityTeleport, "xrot", "yaw");
-		alias(PacketType.entityTeleport, "yrot", "pitch");
+		alias(PacketType.entityTeleport, "xrot", "pitch");
+		alias(PacketType.entityTeleport, "yrot", "yaw");
 		alias(PacketType.explosion);
 		alias(PacketType.explosion, "blocksdamaged", "count");
 		alias(PacketType.explosion, "centerx", "x");

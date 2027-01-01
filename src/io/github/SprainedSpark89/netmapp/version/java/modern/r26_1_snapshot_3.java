@@ -125,7 +125,7 @@ public class r26_1_snapshot_3 extends r26_1_snapshot_2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.playerInfoRemove, 69, "TODO").needsReview("NOTE(unmapped stream call readList()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerInfoUpdate, 70, "VarInt actions, VarInt varInt, varInt * [long uuidMost, long uuidLeast]");
 		reg("PLAY", "CLIENTBOUND", PacketType.lookAt, 71, "VarInt fromAnchor, double x, double y, double z, byte atEntity, if (atEntity) != 0 [VarInt entity, VarInt toAnchor]");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerMove, 72, "VarInt id, TODO change, TODO relatives").needsReview("NOTE(unmapped codec PositionMoveRotation.STREAM_CODEC); NOTE(unmapped codec Relative.SET_STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerMove, 72, "VarInt id, double x, double y, double z, double deltaX, double deltaY, double deltaZ, float yRot, float xRot, int flags");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRotation, 73, "float yRot, byte relativeY, float xRot, byte relativeX");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipeBookAdd, 74, "TODO entries, byte replace").needsReview("NOTE(unmapped codec ClientboundRecipeBookAddPacket.Entry.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipeBookRemove, 75, "TODO recipes").needsReview("NOTE(unmapped codec RecipeDisplayId.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");

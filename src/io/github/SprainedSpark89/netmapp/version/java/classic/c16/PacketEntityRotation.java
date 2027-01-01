@@ -14,8 +14,8 @@ public class PacketEntityRotation extends Packet {
 		this.args.add(Byte.TYPE);
 		this.args.add(Byte.TYPE);
 		this.argsDesc.add("PlayerID"); // player id
-		this.argsDesc.add("XRot"); // client * this by 360 then divides this by 256
-		this.argsDesc.add("YRot"); // client * this by 360 then divides this by 256
+		this.argsDesc.add("Yaw"); // yaw,pitch bytes: client * this by 360 then divides this by 256
+		this.argsDesc.add("Pitch"); // yaw,pitch bytes: client * this by 360 then divides this by 256
 		this.packetType = PacketType.entityMoveAngles;
 		this.packetID = 11;
 	}

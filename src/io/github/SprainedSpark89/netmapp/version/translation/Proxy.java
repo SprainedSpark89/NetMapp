@@ -140,13 +140,29 @@ public class Proxy {
 
 	/** 26.2 configuration-sync payloads (enabled features, registry data, tags) from the bundled resource. */
 	private static final Object CONFIG_26_2_LOCK = new Object();
+	private static final Object CONFIG_26_4_1_LOCK = new Object();
 	private static volatile int[] config262Kinds;
 	private static volatile byte[][] config262Bodies;
+	private static volatile int[] config2641Kinds;
+	private static volatile byte[][] config2641Bodies;
 	/** 26.2 block-state/biome ids matching the bundled vanilla registry data. */
 	private static final int CONFIG_26_2_PLAINS_BIOME_ID = 40;
 	private static final int CONFIG_26_2_OVERWORLD_DIMENSION_TYPE_ID = 0;
 	/** minecraft:player entity type registry id in the bundled 26.2 configuration. */
 	private static final int CONFIG_26_2_PLAYER_ENTITY_TYPE_ID = 156;
+	/** Registry ids in the bundled 26.4.1 configuration (26.4.1 added biomes before plains). */
+	private static final int CONFIG_26_4_1_PLAINS_BIOME_ID = 42;
+	private static final int CONFIG_26_4_1_PLAYER_ENTITY_TYPE_ID = 161;
+
+	private static int configPlainsBiomeId(Versions targetVer) {
+		return targetVer != null && targetVer.protocolNumber >= 779 ? CONFIG_26_4_1_PLAINS_BIOME_ID
+				: CONFIG_26_2_PLAINS_BIOME_ID;
+	}
+
+	private static int configPlayerEntityTypeId(Versions targetVer) {
+		return targetVer != null && targetVer.protocolNumber >= 779 ? CONFIG_26_4_1_PLAYER_ENTITY_TYPE_ID
+				: CONFIG_26_2_PLAYER_ENTITY_TYPE_ID;
+	}
 	/** Pending modern server teleport id awaiting an acceptTeleport from a pre-1.9 target client. */
 	private Integer pendingModernTeleportId = null;
 	/** Last known client game mode: 0 survival, 1 creative, 2 adventure, 3 spectator. */
@@ -499,11 +515,17 @@ public class Proxy {
 			appendDefaultLayoutValues(loginStart.layout.getItems(), ls.values, new HashMap<String, Object>(),
 					username, new boolean[] { false });
 		} else {
+			java.util.UUID offlineUuid = java.util.UUID.nameUUIDFromBytes(
+					("OfflinePlayer:" + username).getBytes(java.nio.charset.StandardCharsets.UTF_8));
 			for (int i = 0; i < loginStart.args.size(); i++) {
 				Class<?> type = loginStart.args.get(i);
 				String name = i < loginStart.argsDesc.size() ? loginStart.argsDesc.get(i) : "";
 				if (i == 0 || "username".equals(name) || "name".equals(name) || "playerName".equals(name)) {
 					ls.values.add(coerce(username, type));
+				} else if ("uuidMost".equals(name)) {
+					ls.values.add(coerce(Long.valueOf(offlineUuid.getMostSignificantBits()), type));
+				} else if ("uuidLeast".equals(name)) {
+					ls.values.add(coerce(Long.valueOf(offlineUuid.getLeastSignificantBits()), type));
 				} else {
 					ls.values.add(defaultValue(type));
 				}
@@ -516,6 +538,24 @@ public class Proxy {
 	/** Records the username from a modern Login Success so the legacy login reply can carry it. */
 	public void recordModernLoginSuccess(ParsedPacket source) {
 		String username = source == null ? null : fieldString(source, "username", "name");
+		if (username == null && source != null && source.values != null && !source.values.isEmpty()
+				&& source.values.get(0) instanceof byte[]) {
+			// 26.x loginSuccess carries a raw GameProfile in its TODO slot: UUID(16) + name + properties.
+			byte[] raw = (byte[]) source.values.get(0);
+			if (raw.length > 16) {
+				try {
+					java.nio.ByteBuffer pb = java.nio.ByteBuffer.wrap(raw);
+					pb.position(16);
+					int len = Utils.readVarInt(pb);
+					if (len > 0 && pb.remaining() >= len) {
+						byte[] name = new byte[len];
+						pb.get(name);
+						username = new String(name, java.nio.charset.StandardCharsets.UTF_8);
+					}
+				} catch (RuntimeException ignored) {
+				}
+			}
+		}
 		if (username != null) loginUsername = username;
 	}
 
@@ -734,6 +774,9 @@ public class Proxy {
 					Object value;
 					if (type == DefinedPacket.TODO.class || "gameProfile".equals(name)) {
 						value = profile;
+					} else if ("options".equals(name)) {
+						// 26.4+ Login Success options bitfield: 0x2 when the connection uses compression.
+						value = Byte.valueOf((byte) (target262 ? 2 : 0));
 					} else if ("sessionIdMost".equals(name) || "uuidMost".equals(name)) {
 						value = Long.valueOf(sessionUuid.getMostSignificantBits());
 					} else if ("sessionIdLeast".equals(name) || "uuidLeast".equals(name)) {
@@ -848,7 +891,9 @@ public class Proxy {
 	}
 
 	private static boolean isConfig262Target(Versions targetVer) {
-		return targetVer != null && targetVer.protocolNumber == 776;
+		if (targetVer == null) return false;
+		int p = targetVer.protocolNumber;
+		return p == 776 || p == 779;
 	}
 
 	/** Encodes a GameProfile for the 26.1+ loginSuccess codec: UUID, name, property count 0. */
@@ -868,9 +913,17 @@ public class Proxy {
 
 	/** Loads and emits the bundled 26.2 configuration-sync packets (features, registries, tags). */
 	private List<ParsedPacket> buildConfigPackets262(Versions targetVer) {
-		ensureConfig262Loaded();
-		int[] kinds = config262Kinds;
-		byte[][] bodies = config262Bodies;
+		int[] kinds;
+		byte[][] bodies;
+		if (targetVer != null && targetVer.protocolNumber >= 779) {
+			ensureConfig2641Loaded();
+			kinds = config2641Kinds;
+			bodies = config2641Bodies;
+		} else {
+			ensureConfig262Loaded();
+			kinds = config262Kinds;
+			bodies = config262Bodies;
+		}
 		List<ParsedPacket> out = new ArrayList<ParsedPacket>();
 		if (kinds == null || bodies == null) return out;
 		for (int i = 0; i < kinds.length; i++) {
@@ -923,6 +976,44 @@ public class Proxy {
 			} catch (IOException | RuntimeException e) {
 				config262Kinds = new int[0];
 				config262Bodies = new byte[0][];
+			}
+		}
+	}
+
+	private static void ensureConfig2641Loaded() {
+		if (config2641Bodies != null) return;
+		synchronized (CONFIG_26_4_1_LOCK) {
+			if (config2641Bodies != null) return;
+			InputStream raw = Proxy.class.getResourceAsStream("config_26_4_1.bin.gz");
+			if (raw == null) raw = Proxy.class.getResourceAsStream("/io/github/SprainedSpark89/netmapp/version/translation/config_26_4_1.bin.gz");
+			if (raw == null) {
+				config2641Kinds = new int[0];
+				config2641Bodies = new byte[0][];
+				return;
+			}
+			try {
+				java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+				try (GZIPInputStream gzip = new GZIPInputStream(raw)) {
+					byte[] chunk = new byte[8192];
+					int n;
+					while ((n = gzip.read(chunk)) > 0) bytes.write(chunk, 0, n);
+				}
+				ByteBuffer buf = ByteBuffer.wrap(bytes.toByteArray());
+				int count = Utils.readVarInt(buf);
+				int[] kinds = new int[count];
+				byte[][] bodies = new byte[count][];
+				for (int i = 0; i < count; i++) {
+					kinds[i] = buf.get() & 0xFF;
+					int len = Utils.readVarInt(buf);
+					byte[] body = new byte[len];
+					buf.get(body);
+					bodies[i] = body;
+				}
+				config2641Kinds = kinds;
+				config2641Bodies = bodies;
+			} catch (IOException | RuntimeException e) {
+				config2641Kinds = new int[0];
+				config2641Bodies = new byte[0][];
 			}
 		}
 	}
@@ -1278,11 +1369,51 @@ public class Proxy {
 		} catch (RuntimeException e) {
 			out.rawData = null;
 		}
+		// Legacy/classic sources only have a single entity yaw; modern clients track head yaw
+		// separately (Rotate Head) and keep a stale head angle unless told. Synthesize the head
+		// rotation follow-up on spawn/teleport/move for cross-era targets that support it, and
+		// likewise for modern sources feeding a legacy target that has a separate head packet.
+		if (Packet.CLIENTBOUND.equals(flow) && targetVer != null && sourceVer != null
+				&& (!source.packet.isModern() || !targetPacket.isModern())
+				&& (targetPacket.packetType == PacketType.addPlayer
+						|| targetPacket.packetType == PacketType.addEntity
+						|| targetPacket.packetType == PacketType.entityTeleport
+						|| targetPacket.packetType == PacketType.entityMoveAngles
+						|| targetPacket.packetType == PacketType.entityMovePositionAndAngles)) {
+			Packet headPacket = targetVer.getPacket(PacketType.entityHeadAngles, state, flow);
+			if (headPacket != null) {
+				Object idVal = firstValue(fields, "id");
+				if (idVal == null) idVal = firstValue(fields, "entityId");
+				if (idVal == null) idVal = firstValue(fields, "protocolOrPlayerId");
+				if (idVal == null && !source.values.isEmpty()) idVal = source.values.get(0);
+				Object yawVal = firstValue(fields, "yaw");
+				Object headByte = null;
+				if (source.packet.isModern()) {
+					float[] yp = modernSourceYawPitchDegrees(source, fields);
+					if (!Float.isNaN(yp[0])) headByte = Byte.valueOf(degreesToClassicAngle(yp[0]));
+				} else if (yawVal instanceof Number) {
+					int yawInt = ((Number) yawVal).intValue();
+					headByte = (sourceVer != null && "classic".equals(sourceVer.networkType))
+							? Byte.valueOf(classicYawByteToModernByte(yawInt))
+							: Byte.valueOf((byte) (yawInt & 0xFF));
+				}
+				if (idVal instanceof Number && headByte != null) {
+					List<Object> hv = new ArrayList<Object>();
+					hv.add(Integer.valueOf(((Number) idVal).intValue()));
+					hv.add(headByte);
+					ParsedPacket head = makePacket(headPacket, hv, "entityHeadAngles");
+					if (head.rawData != null) {
+						if (out.followUps == null) out.followUps = new ArrayList<ParsedPacket>();
+						out.followUps.add(head);
+					}
+				}
+			}
+		}
 		// 1.19.3+ clients need a player-info entry before a PLAYER-typed Add Entity packet; classic
 		// servers just send their Add Player packet, so synthesize the profile entry first.
 		if (targetPacket.packetType == PacketType.addEntity && source.packet.packetType == PacketType.addPlayer
 				&& Packet.CLIENTBOUND.equals(flow) && sourceVer != null && "classic".equals(sourceVer.networkType)
-				&& targetVer != null && targetVer.protocolNumber == 776) {
+				&& targetVer != null && targetVer.protocolNumber >= 776) {
 			Object spawnId = firstValue(fields, "id");
 			int idValue = spawnId instanceof Number ? ((Number) spawnId).intValue() : -1;
 			Object nameValue = firstValue(fields, "name");
@@ -3437,7 +3568,7 @@ public class Proxy {
 				ParsedPacket chunkPacket;
 				if (target262) {
 					chunkPacket = buildClassicChunk262(world, targetChunk, cx, cz, offsetX, offsetY, offsetZ,
-							wallMinY, wallTop, targetStates262, airState262);
+							wallMinY, wallTop, targetStates262, airState262, targetVer);
 				} else if (fullColumn) {
 					chunkPacket = buildClassicFullColumnChunk(world, targetChunk, cx, cz, offsetX, offsetY, offsetZ,
 							wallMinY, wallMaxY, targetIds, targetMeta, featureHasChunkLight(targetVer));
@@ -3790,7 +3921,8 @@ public class Proxy {
 	 * are sent as an empty map and the embedded light data carries full computed sky light.
 	 */
 	private ParsedPacket buildClassicChunk262(ClassicWorld world, Packet targetChunk, int chunkX, int chunkZ,
-			int offsetX, int offsetY, int offsetZ, int wallMinY, int wallTop, int[] stateIds, int airState) {
+			int offsetX, int offsetY, int offsetZ, int wallMinY, int wallTop, int[] stateIds, int airState,
+			Versions targetVer) {
 		final int sectionCount = 24; // overworld: minY -64, height 384
 		int baseX = chunkX * 16;
 		int baseZ = chunkZ * 16;
@@ -3826,7 +3958,7 @@ public class Proxy {
 			writePalettedContainer262(data, states, 4096, airState);
 			// Biome container: single-value plains for the whole 4x4x4 section.
 			data.write(0);
-			writeVarIntBytes(data, CONFIG_26_2_PLAINS_BIOME_ID);
+			writeVarIntBytes(data, configPlainsBiomeId(targetVer));
 		}
 		byte[] chunkData = data.toByteArray();
 		byte[] skyUpdates = buildClassicSkyLight262(world, chunkX, chunkZ, offsetX, offsetY, offsetZ, wallMinY, wallTop,
@@ -4350,6 +4482,44 @@ public class Proxy {
 		return degreesToClassicAngle(flipClassicModernPitch(degrees));
 	}
 
+	/** True for the first public classic client build (c0.0.15a): self teleports only via PLAYER_JOIN. */
+	private static boolean isClassic15(Versions ver) {
+		return ver != null && "classic".equals(ver.networkType) && "c0.0.15a".equals(ver.version);
+	}
+
+	/** True for c0.0.16a: the client negates received player yaw and ignores self PLAYER_TELEPORT. */
+	private static boolean isClassic16(Versions ver) {
+		return ver != null && "classic".equals(ver.networkType) && "c0.0.16a".equals(ver.version);
+	}
+
+	/**
+	 * Converts classic fixed-point wire Y to feet Y. Classic moves/teleports/remote rendering store
+	 * the eye height (feet + 1.62). The initial PLAYER_JOIN spawn position sent by classic servers
+	 * is spawn-block-centre (ySpawn + 0.5, i.e. unitsY % 32 == 16), which the server treats as
+	 * feet + 0.5 rather than eye height; detect that exact pattern for addPlayer spawns.
+	 */
+	private static double classicWireFeetY(Versions sourceVer, int unitsY, boolean addPlayer) {
+		double wireY = unitsY / 32.0D;
+		if (addPlayer && (unitsY & 31) == 16) return wireY - 0.5D;
+		return wireY - WorldSession.EYE_HEIGHT;
+	}
+
+	/** Converts feet Y to classic fixed-point wire Y (eye = feet + 1.62). */
+	private static short classicWireYFromFeet(double feetY) {
+		return (short) Math.round((feetY + WorldSession.EYE_HEIGHT) * 32.0D);
+	}
+
+	/** Classic yaw wire byte for a modern/self client packet (self c0.0.16a negates the wire yaw). */
+	private static byte classicSelfYawByte(Versions classicClient, float modernYawDegrees) {
+		byte standard = degreesToClassicEntityYaw(modernYawDegrees);
+		return isClassic16(classicClient) ? (byte) (-standard) : standard;
+	}
+
+	/** c0.0.15a and c0.0.16a clients only accept self teleports through PLAYER_JOIN (id -1). */
+	private static boolean classicSelfTeleportUsesAddPlayer(Versions classicClient) {
+		return isClassic15(classicClient) || isClassic16(classicClient);
+	}
+
 	/** 256-step angle byte classic yaw -> modern yaw byte (+180 degrees). */
 	private static byte classicYawByteToModernByte(int classicAngle) {
 		return (byte) (((classicAngle & 0xFF) + 128) & 0xFF);
@@ -4820,14 +4990,17 @@ public class Proxy {
 		double clientFeetY = worldSession.serverToClientY(snapshot.feetY);
 		double clientZ = worldSession.serverToClientZ(snapshot.z);
 		int fx = (int) Math.round(clientX * 32.0D);
-		int fy = (int) Math.round(clientFeetY * 32.0D + 51.0D); // classic position is viewport centre (feet + 51/32)
+		int fy = classicWireYFromFeet(clientFeetY); // classic player Y is the eye height (feet + 1.62)
 		int fz = (int) Math.round(clientZ * 32.0D);
 		float yaw = snapshot.hasAngles ? snapshot.yaw : 0.0F;
 		float pitch = snapshot.hasAngles ? snapshot.pitch : 0.0F;
 		Packet packet = null;
 		if (spawn) packet = classicClient.getPacket(PacketType.addPlayer, state, Packet.CLIENTBOUND);
-		if (packet == null) packet = classicClient.getPacket(PacketType.entityTeleport, state, Packet.CLIENTBOUND);
+		if (!spawn && !classicSelfTeleportUsesAddPlayer(classicClient)) {
+			packet = classicClient.getPacket(PacketType.entityTeleport, state, Packet.CLIENTBOUND);
+		}
 		if (packet == null && spawn) packet = classicClient.getPacket(PacketType.addPlayer, state, Packet.CLIENTBOUND);
+		if (packet == null) packet = classicClient.getPacket(PacketType.entityTeleport, state, Packet.CLIENTBOUND);
 		if (packet == null) return null;
 		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
 		overrides.put("id", Byte.valueOf((byte) -1));
@@ -4835,7 +5008,7 @@ public class Proxy {
 		overrides.put("x", Short.valueOf((short) fx));
 		overrides.put("y", Short.valueOf((short) fy));
 		overrides.put("z", Short.valueOf((short) fz));
-		overrides.put("yaw", Byte.valueOf(degreesToClassicEntityYaw(yaw)));
+		overrides.put("yaw", Byte.valueOf(classicSelfYawByte(classicClient, yaw)));
 		overrides.put("pitch", Byte.valueOf(degreesToClassicPitch(pitch)));
 		if (spawn && packet.packetType == PacketType.addPlayer) {
 			// Spawn Player (id -1) sets the classic client's respawn point (used by the R key).
@@ -5134,7 +5307,7 @@ public class Proxy {
 		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
 		overrides.put("id", Byte.valueOf((byte) -1));
 		overrides.put("x", Short.valueOf((short) Math.round(st.x * 32.0D)));
-		overrides.put("y", Short.valueOf((short) Math.round(st.feetY * 32.0D + 51.0D)));
+		overrides.put("y", Short.valueOf(classicWireYFromFeet(st.feetY)));
 		overrides.put("z", Short.valueOf((short) Math.round(st.z * 32.0D)));
 		float finalYaw = st.hasAngles ? st.yaw : 0.0F;
 		float finalPitch = st.hasAngles ? st.pitch : 0.0F;
@@ -5161,7 +5334,6 @@ public class Proxy {
 		int unitsY = packetInt(source, "y", 0);
 		int unitsZ = packetInt(source, "z", 0);
 		double clientX = unitsX / 32.0D;
-		double centerY = unitsY / 32.0D;
 		double clientZ = unitsZ / 32.0D;
 		float yaw = classicEntityYawToDegrees(packetInt(source, "yaw", 0));
 		float pitch = classicPitchToDegrees(packetInt(source, "pitch", 0));
@@ -5178,7 +5350,8 @@ public class Proxy {
 			}
 		}
 		double serverX = worldSession.clientToServerX(clientX);
-		double serverFeetY = worldSession.clientToServerY(centerY - WorldSession.CLASSIC_PLAYER_CENTER_HEIGHT);
+		// Classic self movement carries the eye position (feet + 1.62) in wire Y.
+		double serverFeetY = worldSession.clientToServerY(unitsY / 32.0D - WorldSession.EYE_HEIGHT);
 		double serverZ = worldSession.clientToServerZ(clientZ);
 		WorldSession.PlayerState snapshot;
 		synchronized (worldSession) {
@@ -5241,9 +5414,9 @@ public class Proxy {
 		int id = packetInt(source, "id", 0);
 		if (id != -1 && id != 255) return null;
 		double serverX = packetInt(source, "x", 0) / 32.0D;
-		double centerY = packetInt(source, "y", 0) / 32.0D;
 		double serverZ = packetInt(source, "z", 0) / 32.0D;
-		double feetY = centerY - WorldSession.CLASSIC_PLAYER_CENTER_HEIGHT;
+		boolean spawnJoin = source.packet.packetType == PacketType.addPlayer;
+		double feetY = classicWireFeetY(classicServer, packetInt(source, "y", 0), spawnJoin);
 		float yaw = classicEntityYawToDegrees(packetInt(source, "yaw", 0));
 		float pitch = classicPitchToDegrees(packetInt(source, "pitch", 0));
 		synchronized (worldSession) {
@@ -6422,17 +6595,21 @@ public class Proxy {
 			double clientFeetY, double clientZ, float yaw, float pitch, boolean onGround) {
 		if (clientVer == null) return null;
 		if ("classic".equals(clientVer.networkType)) {
-			Packet classic = clientboundPacket(clientVer, PacketType.entityTeleport, state);
+			Packet classic = null;
+			if (!classicSelfTeleportUsesAddPlayer(clientVer)) {
+				classic = clientboundPacket(clientVer, PacketType.entityTeleport, state);
+			}
 			if (classic == null) classic = clientboundPacket(clientVer, PacketType.addPlayer, state);
+			if (classic == null) classic = clientboundPacket(clientVer, PacketType.entityTeleport, state);
 			if (classic == null || !hasField(classic, "x")) return null;
 			Map<String, Object> overrides = new LinkedHashMap<String, Object>();
 			overrides.put("id", Byte.valueOf((byte) -1));
 			if (hasField(classic, "name")) overrides.put("name", loginUsername != null ? loginUsername : "player");
 			overrides.put("x", Short.valueOf((short) Math.round(clientX * 32.0D)));
-			// Classic player coordinates are the viewport centre: feet + 51 fixed-point units (1.59375 blocks).
-			overrides.put("y", Short.valueOf((short) Math.round(clientFeetY * 32.0D + 51.0D)));
+			// Classic player coordinates carry the eye position: feet + 1.62 blocks.
+			overrides.put("y", Short.valueOf(classicWireYFromFeet(clientFeetY)));
 			overrides.put("z", Short.valueOf((short) Math.round(clientZ * 32.0D)));
-			overrides.put("yaw", Byte.valueOf(degreesToClassicEntityYaw(yaw)));
+			overrides.put("yaw", Byte.valueOf(classicSelfYawByte(clientVer, yaw)));
 			overrides.put("pitch", Byte.valueOf(degreesToClassicPitch(pitch)));
 			return makePacket(classic, buildTargetValues(classic, new LinkedHashMap<String, List<Object>>(), overrides),
 					"classicClientTeleport");
@@ -6579,6 +6756,8 @@ public class Proxy {
 		WorldSession.PlayerState state;
 		boolean serverbound;
 		boolean clamped;
+		/** Source teleport id when the source is a modern clientbound teleport packet. */
+		Integer teleportId;
 	}
 
 	/**
@@ -6715,6 +6894,10 @@ public class Proxy {
 			if (!src.hasAny()) return null;
 			PlayerMovement result = new PlayerMovement();
 			result.serverbound = serverbound;
+			if (clientbound && src.teleportId >= 0) {
+				Object tid = valueAt(source.values, src.teleportId);
+				if (tid instanceof Number) result.teleportId = Integer.valueOf(((Number) tid).intValue());
+			}
 			synchronized (worldSession) {
 				WorldSession.PlayerState snapshot = worldSession.getPlayerState();
 				if (src.hasPosition()) {
@@ -6863,6 +7046,13 @@ public class Proxy {
 		}
 		if (dst.onGround >= 0 && st.hasOnGround) {
 			setCoercedValue(targetPacket, targetValues, dst.onGround, Boolean.valueOf(st.onGround), "onGround");
+		}
+		// Modern clients acknowledge teleports by id; keep a modern source's id (same server
+		// teleport) and allocate a fresh one when synthesizing from a legacy server teleport.
+		if (dst.teleportId >= 0 && !serverbound) {
+			int id = movement.teleportId != null ? movement.teleportId.intValue()
+					: nextClientTeleportId.getAndIncrement();
+			setCoercedValue(targetPacket, targetValues, dst.teleportId, Integer.valueOf(id), "teleportId");
 		}
 	}
 
@@ -7388,47 +7578,51 @@ public class Proxy {
 	}
 
 	/**
-	 * Extracts a modern source packet's horizontal yaw and pitch in modern degrees. Generated
-	 * tables canonicalise the wire order of entity rotation fields differently (26.x entityTeleport
-	 * and entityMove* canonicalise wire yRot to "pitch" and wire xRot to "yaw"), so read by packet
-	 * family and canonical field order rather than assuming one name is always yaw.
+	 * Extracts a modern source packet's horizontal yaw and pitch in modern degrees. Packet field
+	 * canonicalisation maps every version's wire yRot to "yaw" and wire xRot to "pitch" (addEntity
+	 * keeps its raw yRot/xRot names because it also carries yHeadRot).
 	 */
 	private static float[] modernSourceYawPitchDegrees(ParsedPacket source, Map<String, List<Object>> fields) {
-		PacketType type = source.packet.packetType;
-		Object yaw = null, pitch = null;
-		if (type == PacketType.entityTeleport) {
-			yaw = firstValue(fields, "pitch");
-			pitch = firstValue(fields, "yaw");
-			if (yaw == null && pitch == null) {
-				yaw = firstValue(fields, "yRot");
-				pitch = firstValue(fields, "xRot");
-			}
-		} else if (type == PacketType.addEntity) {
-			yaw = firstValue(fields, "yRot");
-			pitch = firstValue(fields, "xRot");
-			if (yaw == null) yaw = firstValue(fields, "pitch");
-			if (pitch == null) pitch = firstValue(fields, "yaw");
-		} else if (type == PacketType.entityMoveAngles || type == PacketType.entityMovePositionAndAngles) {
-			if (fields.containsKey("xRot") || fields.containsKey("yRot")) {
-				yaw = firstValue(fields, "yRot");
-				pitch = firstValue(fields, "xRot");
-			} else if (source.packet.argsDesc != null
-					&& source.packet.argsDesc.indexOf("pitch") >= 0
-					&& source.packet.argsDesc.indexOf("yaw") >= 0
-					&& source.packet.argsDesc.indexOf("pitch") < source.packet.argsDesc.indexOf("yaw")) {
-				yaw = firstValue(fields, "pitch");
-				pitch = firstValue(fields, "yaw");
-			} else {
-				yaw = firstValue(fields, "yaw");
-				pitch = firstValue(fields, "pitch");
-			}
-		} else {
-			yaw = firstValue(fields, "yaw");
-			if (yaw == null) yaw = firstValue(fields, "yRot");
-			pitch = firstValue(fields, "pitch");
-			if (pitch == null) pitch = firstValue(fields, "xRot");
-		}
+		Object yaw = firstValue(fields, "yaw");
+		if (yaw == null) yaw = firstValue(fields, "yRot");
+		Object pitch = firstValue(fields, "pitch");
+		if (pitch == null) pitch = firstValue(fields, "xRot");
 		return new float[] { angleValueToDegrees(yaw), angleValueToDegrees(pitch) };
+	}
+
+	/** Ordered names of the two rotation fields (wire yRot = horizontal yaw first, then xRot = pitch). */
+	private static String[] rotationTargetFields(Packet packet) {
+		List<String> names = new ArrayList<String>();
+		if (packet == null) return new String[] { null, null };
+		if (packet.argsDesc != null) {
+			for (String n : packet.argsDesc) names.add(n);
+		}
+		if (packet.layout != null) collectLayoutFieldNames(packet.layout.getItems(), names);
+		String first = null, second = null;
+		for (String n : names) {
+			if (n == null) continue;
+			if ("yaw".equals(n) || "pitch".equals(n) || "yRot".equals(n) || "xRot".equals(n)) {
+				if (first == null) first = n;
+				else if (second == null && !first.equals(n)) second = n;
+			}
+		}
+		return new String[] { first, second };
+	}
+
+	private static void collectLayoutFieldNames(List<PacketLayout.Item> items, List<String> out) {
+		for (PacketLayout.Item item : items) {
+			if (item instanceof PacketLayout.Field) {
+				if (((PacketLayout.Field) item).name != null) out.add(((PacketLayout.Field) item).name);
+			} else if (item instanceof PacketLayout.Repeat) {
+				collectLayoutFieldNames(((PacketLayout.Repeat) item).body, out);
+			} else if (item instanceof PacketLayout.Cond) {
+				PacketLayout.Cond c = (PacketLayout.Cond) item;
+				collectLayoutFieldNames(c.thenItems, out);
+				collectLayoutFieldNames(c.elseItems, out);
+			} else if (item instanceof PacketLayout.Switch) {
+				for (PacketLayout.Case c : ((PacketLayout.Switch) item).cases) collectLayoutFieldNames(c.body, out);
+			}
+		}
 	}
 
 	private static void putRotation(Map<String, Object> overrides, Packet targetPacket, String field, float degrees) {
@@ -7482,8 +7676,8 @@ public class Proxy {
 		// entity type id (needed by 26.x clients, where addEntity.type is a registry id), the
 		// offline player UUID and the packed angle bytes.
 		if (targetPacket.packetType == PacketType.addEntity && source.packet.packetType == PacketType.addPlayer) {
-			if (targetVer != null && targetVer.protocolNumber == 776 && hasField(targetPacket, "type")) {
-				overrides.put("type", Integer.valueOf(CONFIG_26_2_PLAYER_ENTITY_TYPE_ID));
+			if (targetVer != null && targetVer.protocolNumber >= 776 && hasField(targetPacket, "type")) {
+				overrides.put("type", Integer.valueOf(configPlayerEntityTypeId(targetVer)));
 			}
 			Object name = firstValue(fields, "name");
 			if (name == null) name = firstValue(fields, "username");
@@ -7556,18 +7750,21 @@ public class Proxy {
 				}
 			}
 		}
-		// Classic 0.0.16a+ separate entity movement packets: relative 1/32-block deltas and
-		// rotation-only updates. Modern entityMove* packets use the same delta units, but the
-		// canonical rotation field order is swapped in generated 26.x specs (wire yRot is named
-		// pitch and wire xRot is named yaw).
-		if (sourceIsClassic && targetPacket.isModern() && Packet.CLIENTBOUND.equals(flow)
+		// Separate entity movement/rotation updates (classic/legacy/modern -> modern): relative
+		// 1/32-block deltas and rotation bytes. Modern tables name the fields differently
+		// (xa/ya/za, properties, and canonical pitch/yaw swapped in generated 26.x specs), so
+		// map explicitly by field order/name and convert angles to degrees for float targets.
+		if (targetPacket.isModern() && Packet.CLIENTBOUND.equals(flow)
 				&& (targetPacket.packetType == PacketType.entityMovePosition
 						|| targetPacket.packetType == PacketType.entityMoveAngles
 						|| targetPacket.packetType == PacketType.entityMovePositionAndAngles)) {
 			if (targetPacket.packetType != PacketType.entityMoveAngles) {
 				Object dx = firstValue(fields, "dx");
+				if (dx == null) dx = firstValue(fields, "xa");
 				Object dy = firstValue(fields, "dy");
+				if (dy == null) dy = firstValue(fields, "ya");
 				Object dz = firstValue(fields, "dz");
+				if (dz == null) dz = firstValue(fields, "za");
 				if (dx instanceof Number) {
 					if (hasField(targetPacket, "xa")) overrides.put("xa", Short.valueOf(((Number) dx).shortValue()));
 					else if (hasField(targetPacket, "dx")) overrides.put("dx", dx);
@@ -7580,23 +7777,43 @@ public class Proxy {
 					if (hasField(targetPacket, "za")) overrides.put("za", Short.valueOf(((Number) dz).shortValue()));
 					else if (hasField(targetPacket, "dz")) overrides.put("dz", dz);
 				}
+				int srcProps = -1;
+				if (hasField(source.packet, "properties") && firstValue(fields, "properties") instanceof Number) {
+					srcProps = ((Number) firstValue(fields, "properties")).intValue();
+				}
+				if (hasField(targetPacket, "properties")) {
+					boolean onGround = truthyValue(firstValue(fields, "onGround"));
+					if (srcProps >= 0) onGround = (srcProps & 1) != 0;
+					// stepCount 0 -> linear short xa/ya/za form in the VecDelta layout.
+					overrides.put("properties", Integer.valueOf(onGround ? 1 : 0));
+				} else if (hasField(targetPacket, "onGround") && srcProps >= 0) {
+					overrides.put("onGround", coerce(Integer.valueOf(srcProps & 1), fieldType(targetPacket, "onGround")));
+				}
 			}
 			if (targetPacket.packetType != PacketType.entityMovePosition) {
-				Object yaw = firstValue(fields, "yaw");
-				Object pitch = firstValue(fields, "pitch");
-				boolean swapped = targetPacket.argsDesc != null
-						&& targetPacket.argsDesc.indexOf("pitch") >= 0
-						&& targetPacket.argsDesc.indexOf("yaw") >= 0
-						&& targetPacket.argsDesc.indexOf("pitch") < targetPacket.argsDesc.indexOf("yaw");
-				String yawField = swapped ? "pitch" : "yaw";
-				String pitchField = swapped ? "yaw" : "pitch";
-				if (yaw instanceof Number && hasField(targetPacket, yawField)) {
-					float deg = classicEntityYawToDegrees(((Number) yaw).intValue());
-					putRotation(overrides, targetPacket, yawField, deg);
+				float yawDeg = Float.NaN, pitchDeg = Float.NaN;
+				if (source.packet.isModern()) {
+					float[] yp = modernSourceYawPitchDegrees(source, fields);
+					yawDeg = yp[0];
+					pitchDeg = yp[1];
+				} else {
+					Object yaw = firstValue(fields, "yaw");
+					Object pitch = firstValue(fields, "pitch");
+					if (yaw instanceof Number) {
+						yawDeg = sourceIsClassic ? classicEntityYawToDegrees(((Number) yaw).intValue())
+								: angleValueToDegrees(yaw);
+					}
+					if (pitch instanceof Number) {
+						pitchDeg = sourceIsClassic ? classicPitchToDegrees(((Number) pitch).intValue())
+								: angleValueToDegrees(pitch);
+					}
 				}
-				if (pitch instanceof Number && hasField(targetPacket, pitchField)) {
-					float deg = classicPitchToDegrees(((Number) pitch).intValue());
-					putRotation(overrides, targetPacket, pitchField, deg);
+				String[] rot = rotationTargetFields(targetPacket);
+				if (rot[0] != null && !Float.isNaN(yawDeg) && hasField(targetPacket, rot[0])) {
+					putRotation(overrides, targetPacket, rot[0], yawDeg);
+				}
+				if (rot[1] != null && !Float.isNaN(pitchDeg) && hasField(targetPacket, rot[1])) {
+					putRotation(overrides, targetPacket, rot[1], pitchDeg);
 				}
 			}
 		}
@@ -7612,8 +7829,7 @@ public class Proxy {
 			Object sz = firstValue(fields, "z");
 			if (sx instanceof Number && sy instanceof Number && sz instanceof Number) {
 				overrides.put("x", Short.valueOf((short) Math.round(((Number) sx).doubleValue() * 32.0D)));
-				overrides.put("y", Short.valueOf((short) Math.round(
-						(((Number) sy).doubleValue() + WorldSession.CLASSIC_PLAYER_CENTER_HEIGHT) * 32.0D)));
+				overrides.put("y", Short.valueOf(classicWireYFromFeet(((Number) sy).doubleValue())));
 				overrides.put("z", Short.valueOf((short) Math.round(((Number) sz).doubleValue() * 32.0D)));
 			}
 			float[] yawPitch = modernSourceYawPitchDegrees(source, fields);
@@ -8301,10 +8517,15 @@ public class Proxy {
 						|| targetPacket.packetType == PacketType.addGlobalEntity)) {
 			if (x instanceof Number) overrides.put("x", Double.valueOf(((Number) x).doubleValue() / 32.0D));
 			if (y instanceof Number) {
-				double feetY = ((Number) y).doubleValue() / 32.0D;
-				// Classic player/entity packets carry the viewport centre (feet + 51/32); modern
-				// spawn/teleport packets carry feet Y.
-				if (sourceIsClassic) feetY -= WorldSession.CLASSIC_PLAYER_CENTER_HEIGHT;
+				double feetY;
+				if (sourceIsClassic) {
+					// Classic player/entity packets carry the eye position (feet + 1.62); spawn
+					// PLAYER_JOIN packets from classic servers use spawn-block-centre Y.
+					feetY = classicWireFeetY(sourceVer, ((Number) y).intValue(),
+							source.packet.packetType == PacketType.addPlayer);
+				} else {
+					feetY = ((Number) y).doubleValue() / 32.0D;
+				}
 				overrides.put("y", Double.valueOf(feetY));
 			}
 			if (z instanceof Number) overrides.put("z", Double.valueOf(((Number) z).doubleValue() / 32.0D));

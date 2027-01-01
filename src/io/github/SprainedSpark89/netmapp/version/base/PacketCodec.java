@@ -303,6 +303,43 @@ public final class PacketCodec {
 			out.values.add(v);
 			desc.append("Double: ").append(v).append(", ");
 
+		} else if (arg == DefinedPacket.TODO.class) {
+			// 26.x loginSuccess starts with an unresolved "TODO gameProfile" field. Read the
+			// known GameProfile wire shape (UUID + name + properties) and keep its raw bytes, which
+			// is what PacketWriter expects back for a TODO slot.
+			if (packet.packetType == PacketType.loginSuccess) {
+				int startPos = buf.position();
+				if (buf.remaining() < 16) throw new BufferUnderflowException();
+				buf.position(buf.position() + 16);
+				int nameLen = Utils.readVarInt(buf);
+				if (nameLen < 0 || buf.remaining() < nameLen) throw new BufferUnderflowException();
+				buf.position(buf.position() + nameLen);
+				int properties = Utils.readVarInt(buf);
+				if (properties < 0) throw new BufferUnderflowException();
+				for (int pi = 0; pi < properties; pi++) {
+					int nameLength = Utils.readVarInt(buf);
+					if (nameLength < 0 || buf.remaining() < nameLength) throw new BufferUnderflowException();
+					buf.position(buf.position() + nameLength);
+					int valueLength = Utils.readVarInt(buf);
+					if (valueLength < 0 || buf.remaining() < valueLength) throw new BufferUnderflowException();
+					buf.position(buf.position() + valueLength);
+					byte signed = buf.get();
+					if (signed != 0) {
+						int sigLength = Utils.readVarInt(buf);
+						if (sigLength < 0 || buf.remaining() < sigLength) throw new BufferUnderflowException();
+						buf.position(buf.position() + sigLength);
+					}
+				}
+				int endPos = buf.position();
+				byte[] raw = new byte[endPos - startPos];
+				for (int ri = 0; ri < raw.length; ri++) raw[ri] = buf.get(startPos + ri);
+				out.values.add(raw);
+				desc.append("GameProfile: ").append(raw.length).append(" bytes, ");
+			} else {
+				throw new IllegalStateException("Unsupported arg type: " + arg + " in " + packet.packetType
+						+ " id=" + packet.packetID + " (" + (packet.ownerVersion == null ? "?" : packet.ownerVersion.version) + ")");
+			}
+
 		} else if (arg == DefinedPacket.VarInt.class) {
 			int v = Utils.readVarInt(buf);
 			out.values.add(v);

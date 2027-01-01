@@ -21,16 +21,16 @@ public class r26_3 extends r26_2 {
 		this.protocolNumber = 777;
 
 		// CONFIGURATION / CLIENTBOUND
-		reg("CONFIGURATION", "CLIENTBOUND", PacketType.postEffects, 10, "TODO postEffects").needsReview("NOTE(unmapped codec Identifier.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.postEffects, 10, "Bytes").needsReview("NOTE(unmapped codec Identifier.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("CONFIGURATION", "CLIENTBOUND", PacketType.storeCookie, 11, "String").needsReview("NOTE(helper PAYLOAD_STREAM_CODEC.decode() consumes stream data)");
 		reg("CONFIGURATION", "CLIENTBOUND", PacketType.transfer, 12, "String, VarInt");
-		reg("CONFIGURATION", "CLIENTBOUND", PacketType.updateEnabledFeatures, 13, "TODO features").needsReview("NOTE(unmapped codec Identifier.STREAM_CODEC.apply(ByteBufCodecs.collection(HashSet::new))); unresolved field in args");
-		reg("CONFIGURATION", "CLIENTBOUND", PacketType.tags, 14, "TODO tags").needsReview("NOTE(unmapped codec ByteBufCodecs.map(IdentityHashMap::new, ResourceKey.REGISTRY_STREAM_CODEC, NetworkPaylo...); unresolved field in args");
-		reg("CONFIGURATION", "CLIENTBOUND", PacketType.selectKnownPacks, 15, "TODO knownPacks").needsReview("NOTE(unmapped codec KnownPack.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
-		reg("CONFIGURATION", "CLIENTBOUND", PacketType.customReportDetails, 16, "TODO details").needsReview("NOTE(unmapped codec DETAILS_STREAM_CODEC); unresolved field in args");
-		reg("CONFIGURATION", "CLIENTBOUND", PacketType.serverLinks, 17, "TODO links").needsReview("NOTE(unmapped codec ServerLinks.UNTRUSTED_LINKS_STREAM_CODEC); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.updateEnabledFeatures, 13, "Bytes").needsReview("NOTE(unmapped codec Identifier.STREAM_CODEC.apply(ByteBufCodecs.collection(HashSet::new))); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.tags, 14, "Bytes").needsReview("NOTE(unmapped codec ByteBufCodecs.map(IdentityHashMap::new, ResourceKey.REGISTRY_STREAM_CODEC, NetworkPaylo...); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.selectKnownPacks, 15, "Bytes").needsReview("NOTE(unmapped codec KnownPack.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.customReportDetails, 16, "Bytes").needsReview("NOTE(unmapped codec DETAILS_STREAM_CODEC); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.serverLinks, 17, "Bytes").needsReview("NOTE(unmapped codec ServerLinks.UNTRUSTED_LINKS_STREAM_CODEC); unresolved field in args");
 		reg("CONFIGURATION", "CLIENTBOUND", PacketType.clearDialog, 18, "");
-		reg("CONFIGURATION", "CLIENTBOUND", PacketType.showDialog, 19, "TODO dialog").needsReview("NOTE(unmapped codec Dialog.CONTEXT_FREE_STREAM_CODEC.map(Holder::direct, Holder::value)); unresolved field in args");
+		reg("CONFIGURATION", "CLIENTBOUND", PacketType.showDialog, 19, "Bytes").needsReview("NOTE(unmapped codec Dialog.CONTEXT_FREE_STREAM_CODEC.map(Holder::direct, Holder::value)); unresolved field in args");
 		reg("CONFIGURATION", "CLIENTBOUND", PacketType.codeOfConduct, 20, "String codeOfConduct");
 
 		// PLAY / SERVERBOUND
@@ -81,12 +81,12 @@ public class r26_3 extends r26_2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.worldEvent, 47, "int type, long pos, int data, byte globalEvent");
 		reg("PLAY", "CLIENTBOUND", PacketType.particle, 48, "TODO particle, byte overrideLimiter, byte alwaysShow, double x, double y, double z, float xDist, float yDist, float zDist, float xMaxSpeed, float yMaxSpeed, float zMaxSpeed, VarInt count, TODO randomizationType").needsReview("NOTE(unmapped codec ParticleTypes.STREAM_CODEC); NOTE(unmapped codec ClientboundLevelParticlesPacket.RandomizationType.STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC08834914, 49, "VarInt x, VarInt z, byte[] skyYMask, byte[] blockYMask, byte[] emptySkyYMask, byte[] emptyBlockYMask, VarInt skyUpdateCount, skyUpdateCount * [byte[] skyUpdate], VarInt blockUpdateCount, blockUpdateCount * [byte[] blockUpdate]");
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 50, "int playerId, byte hardcore, TODO levels, VarInt maxPlayers, VarInt chunkRadius, VarInt simulationDistance, byte reducedDebugInfo, byte showDeathScreen, byte doLimitedCrafting, TODO commonPlayerSpawnInfo, byte onlineMode, byte enforcesSecureChat").needsReview("NOTE(unmapped codec ResourceKey.streamCodec(Registries.DIMENSION).apply(ByteBufCodecs.collection(Sets::newH...); NOTE(unmapped codec CommonPlayerSpawnInfo.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 50, "int playerId, byte hardcore, VarInt levelCount, levelCount * [String levelName], VarInt maxPlayers, VarInt chunkRadius, VarInt simulationDistance, byte reducedDebugInfo, byte showDeathScreen, byte doLimitedCrafting, VarInt dimensionType, String dimension, VarInt gameType, VarInt previousGameType, byte isFlat, byte hasLastDeath, if hasLastDeath [String deathDimension, long deathPosition], VarInt portalCooldown, VarInt seaLevel, byte onlineMode, byte enforcesSecureChat");
 		reg("PLAY", "CLIENTBOUND", PacketType.lowDiskSpaceWarning, 51, "");
 		reg("PLAY", "CLIENTBOUND", PacketType.mapData, 52, "TODO mapId, byte scale, byte locked, TODO decorations, TODO colorPatch").needsReview("NOTE(unmapped codec MapId.STREAM_CODEC); NOTE(unmapped codec MapDecoration.STREAM_CODEC.apply(ByteBufCodecs.list()).apply(ByteBufCodecs::optional)); NOTE(unmapped codec MapPatch.STREAM_CODEC); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.unknownC24077952, 53, "TODO containerId, VarInt villagerLevel, VarInt villagerXp, byte showProgress, byte canRestock").needsReview("NOTE(unmapped stream call readContainerId()); NOTE(helper decode() consumes stream data); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 54, "VarInt entityId, VarInt properties").needsReview("NOTE(helper VecDelta.read() consumes stream data)");
-		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 55, "VarInt entityId, VarInt properties, byte yRot, byte xRot").needsReview("NOTE(helper VecDelta.read() consumes stream data)");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePosition, 54, "VarInt entityId, VarInt properties, if (properties >> 1) == 0 [short xa, short ya, short za] else [byte startImmediately, (properties >> 1) * [VarInt ticks, short xa, short ya, short za]]");
+		reg("PLAY", "CLIENTBOUND", PacketType.entityMovePositionAndAngles, 55, "VarInt entityId, VarInt properties, if (properties >> 1) == 0 [short xa, short ya, short za] else [byte startImmediately, (properties >> 1) * [VarInt ticks, short xa, short ya, short za]], byte yRot, byte xRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.moveMinecart, 56, "VarInt entityId, TODO lerpSteps").needsReview("NOTE(unmapped codec MinecartStep.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityMoveAngles, 57, "VarInt entityId, byte onGround, byte yRot, byte xRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.vehicleMove, 58, "TODO no read method found").needsReview("NOTE(no read method found); unresolved field in args");
@@ -104,7 +104,7 @@ public class r26_3 extends r26_2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.playerInfoRemove, 70, "TODO profileIds").needsReview("NOTE(unmapped codec UUIDUtil.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerInfoUpdate, 71, "VarInt actions").needsReview("NOTE(helper decode() consumes stream data)");
 		reg("PLAY", "CLIENTBOUND", PacketType.lookAt, 72, "VarInt fromAnchor, double x, double y, double z, byte atEntity, if (atEntity) != 0 [VarInt entity, VarInt toAnchor]");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerMove, 73, "VarInt id, TODO change, TODO relatives").needsReview("NOTE(unmapped codec PositionMoveRotation.STREAM_CODEC); NOTE(unmapped codec Relative.SET_STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerMove, 73, "VarInt id, double x, double y, double z, double deltaX, double deltaY, double deltaZ, float yRot, float xRot, int flags");
 		reg("PLAY", "CLIENTBOUND", PacketType.playerRotation, 74, "float yRot, byte relativeY, float xRot, byte relativeX");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipeBookAdd, 75, "TODO entries, byte replace").needsReview("NOTE(unmapped codec ClientboundRecipeBookAddPacket.Entry.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.recipeBookRemove, 76, "TODO recipes").needsReview("NOTE(unmapped codec RecipeDisplayId.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
@@ -115,7 +115,7 @@ public class r26_3 extends r26_2 {
 		reg("PLAY", "CLIENTBOUND", PacketType.resourcePackPop, 81, "TODO").needsReview("NOTE(unmapped stream call readOptional()); unresolved field in args");
 		reg("PLAY", "CLIENTBOUND", PacketType.resourcePackPush, 82, "long idMost, long idLeast, String url, String hash, byte required, NBT prompt");
 		reg("PLAY", "CLIENTBOUND", PacketType.postEffects, 83, "TODO postEffects").needsReview("NOTE(unmapped codec Identifier.STREAM_CODEC.apply(ByteBufCodecs.list())); unresolved field in args");
-		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 84, "TODO commonPlayerSpawnInfo, byte dataToKeep").needsReview("NOTE(unmapped codec CommonPlayerSpawnInfo.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.playerRespawn, 84, "VarInt dimensionType, String dimension, VarInt gameType, VarInt previousGameType, byte isFlat, byte hasLastDeath, if hasLastDeath [String deathDimension, long deathPosition], VarInt portalCooldown, VarInt seaLevel, byte dataToKeep");
 		reg("PLAY", "CLIENTBOUND", PacketType.entityHeadAngles, 85, "VarInt entityId, byte yHeadRot");
 		reg("PLAY", "CLIENTBOUND", PacketType.blocksUpdate, 86, "long sectionPos, VarInt count").needsReview("NOTE(for(i < count) -> [VarLong packedChange])");
 		reg("PLAY", "CLIENTBOUND", PacketType.selectAdvancementsTab, 87, "byte flag, if (flag) != 0 [String string]");

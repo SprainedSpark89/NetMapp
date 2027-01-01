@@ -21,7 +21,7 @@ public class r26_4_snapshot_5 extends r26_4_snapshot_4 {
 		this.protocolNumber = 1073742167;
 
 		// PLAY / CLIENTBOUND
-		reg("PLAY", "CLIENTBOUND", PacketType.login, 50, "int playerId, byte hardcore, TODO levels, VarInt maxPlayers, VarInt chunkRadius, VarInt simulationDistance, byte reducedDebugInfo, byte showDeathScreen, byte doLimitedCrafting, TODO commonPlayerSpawnInfo, byte onlineMode, byte enforcesSecureChat").needsReview("NOTE(unmapped codec ResourceKey.streamCodec(Registries.DIMENSION).apply(ByteBufCodecs.collection(HashSet::n...); NOTE(unmapped codec CommonPlayerSpawnInfo.STREAM_CODEC); unresolved field in args");
+		reg("PLAY", "CLIENTBOUND", PacketType.login, 50, "int playerId, byte hardcore, VarInt levelCount, levelCount * [String levelName], VarInt maxPlayers, VarInt chunkRadius, VarInt simulationDistance, byte reducedDebugInfo, byte showDeathScreen, byte doLimitedCrafting, VarInt dimensionType, String dimension, VarInt gameType, VarInt previousGameType, byte isFlat, byte hasLastDeath, if hasLastDeath [String deathDimension, long deathPosition], VarInt portalCooldown, VarInt seaLevel, byte onlineMode, byte enforcesSecureChat");
 		reg("PLAY", "CLIENTBOUND", PacketType.updateAdvancements, 133, "byte shouldReset, TODO added, TODO removed, TODO progress, byte showAdvancements").needsReview("NOTE(unmapped codec ClientboundUpdateAdvancementsPacket.PositionedAdvancement.STREAM_CODEC.apply(ByteBufCod...); NOTE(unmapped codec Identifier.STREAM_CODEC.apply(ByteBufCodecs.collection(LinkedHashSet::new))); NOTE(unmapped codec ByteBufCodecs.map(HashMap::new, Identifier.STREAM_CODEC, AdvancementProgress.STREAM_CODEC)); unresolved field in args");
 
 		// LOGIN / SERVERBOUND
