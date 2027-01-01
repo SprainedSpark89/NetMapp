@@ -5200,9 +5200,15 @@ public class Proxy {
 		Map<String, List<Object>> fields = PacketInspector.fields(source);
 		int action = fieldIntByNames(fields, -1, "action", "status");
 		boolean modern = source.packet.isModern();
-		// Classic removes instantly on the first click. Legacy dig completion should not
-		// remove a second time, since another player could have replaced the block.
-		if (action != 0 && (!modern || action != 2)) return null;
+		if (modern) {
+			if (action != 0 && action != 2) return null;
+		} else {
+			// Alpha through Beta 1.2 report a completed dig as 3; Beta 1.3 moved it to 2.
+			// A survival click only starts digging, while creative clients break on that click.
+			int finishedDig = versionBefore(sourceVer, "b1.3") ? 3 : 2;
+			int breakAction = localClientGameMode == 1 ? 0 : finishedDig;
+			if (action != breakAction) return null;
+		}
 		int[] pos = extractBlockPosition(source, sourceVer);
 		if (pos == null) return null;
 		int serverX = worldSession.clientToServerBlockX(pos[0]);
