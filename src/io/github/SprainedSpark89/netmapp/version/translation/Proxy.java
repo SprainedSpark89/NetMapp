@@ -1125,6 +1125,11 @@ public class Proxy {
 				ParsedPacket reverse = handleInfiniteToClassicPacket(source, sourceVer, targetVer, state, flow);
 				if (reverse != null) return reverse;
 			}
+			if (!sourceClassic && targetClassic && Packet.SERVERBOUND.equals(flow)
+					&& !sourcePacket.isModern() && sourcePacket.packetType == PacketType.playerUse) {
+				ParsedPacket placement = bridgeUseBlockToClassic(source, sourceVer, targetVer, state);
+				return placement != null ? placement : ParsedPacket.consumed();
+			}
 			if (sourceClassic && !targetClassic) {
 				// Classic client -> infinite server: the classic self position packet becomes the
 				// server's player position/movement packet.
@@ -1154,7 +1159,7 @@ public class Proxy {
 				}
 				if (sourcePacket.packetType == PacketType.playerUseBlock
 						|| sourcePacket.packetType == PacketType.playerUse) {
-					ParsedPacket classicUse = bridgeModernUseBlockToClassic(source, sourceVer, targetVer, state);
+					ParsedPacket classicUse = bridgeUseBlockToClassic(source, sourceVer, targetVer, state);
 					return classicUse != null ? classicUse : ParsedPacket.consumed();
 				}
 				if (isMovementPacketType(sourcePacket.packetType)) {
@@ -1177,7 +1182,6 @@ public class Proxy {
 				case clientStatus:
 				case armSwing:
 				case playerHandAction:
-				case playerUseBlock:
 				case playerUseItem:
 				case playerInteractEntity:
 				case pickItemFromBlock:
@@ -5205,9 +5209,8 @@ public class Proxy {
 		return classicBlockUsePacket(classicVer, state, serverX, serverY, serverZ, 0, 0);
 	}
 
-	private ParsedPacket bridgeModernUseBlockToClassic(ParsedPacket source, Versions sourceVer,
+	private ParsedPacket bridgeUseBlockToClassic(ParsedPacket source, Versions sourceVer,
 			Versions classicVer, String state) {
-		if (source == null || source.packet == null || classicVer == null) return null;
 		Map<String, List<Object>> fields = PacketInspector.fields(source);
 		if (source.packet.packetType == PacketType.playerUseBlock) {
 			int hand = fieldIntByNames(fields, 0, "hand");
@@ -5215,21 +5218,27 @@ public class Proxy {
 		}
 		int[] pos = extractBlockPosition(source, sourceVer);
 		if (pos == null) return null;
-		int face = fieldIntByNames(fields, 0, "face", "blockHit_direction", "direction");
+		// Legacy use-in-air uses face -1 (or unsigned 255); it has no adjacent block.
+		int face = fieldIntByNames(fields, -1, "face", "blockHit_direction", "direction");
+		if (face < 0 || face > 5) return null;
 		int serverX = worldSession.clientToServerBlockX(pos[0]);
 		int serverY = worldSession.clientToServerBlockY(pos[1]);
 		int serverZ = worldSession.clientToServerBlockZ(pos[2]);
-		int heldId = -1;
-		int heldDamage = 0;
+		int heldId;
+		int heldDamage;
 		Object rawItem = firstValue(fields, "itemInHand");
 		if (rawItem instanceof ItemStackData) {
-			ItemStackData st = (ItemStackData) rawItem;
-			if (!st.isEmpty()) {
-				heldId = st.id;
-				heldDamage = st.damage;
-			}
-		}
-		if (heldId < 0) {
+			ItemStackData stack = (ItemStackData) rawItem;
+			if (stack.isEmpty()) return null;
+			heldId = stack.id;
+			heldDamage = stack.damage;
+		} else if (!source.packet.isModern()) {
+			// Alpha sends a bare block ID; Beta and early releases send a named item stack.
+			// Empty clicks and inventory items outside the legacy block ID range cannot place.
+			heldId = fieldIntByNames(fields, -1, "blockId", "itemId");
+			if (heldId <= 0 || heldId > 255 || fieldIntByNames(fields, 1, "count") <= 0) return null;
+			heldDamage = fieldIntByNames(fields, 0, "damage");
+		} else {
 			int slot = clientHotbarSlot;
 			if (slot < 0 || slot > 8) slot = 0;
 			heldId = clientHotbarItemIds[slot];
@@ -5245,7 +5254,7 @@ public class Proxy {
 			}
 			return null;
 		}
-		// Modern use-item-on targets a block and places against the clicked face. Do not trust the
+		// Java use-item-on targets a block and places against the clicked face. Do not trust the
 		// initial classic world cache here: it is stale after either client edits blocks, and treating
 		// a cached air position as replaceable puts the block inside the clicked face instead of
 		// adjacent to it (classic servers then reject or place it at the wrong coordinates).
