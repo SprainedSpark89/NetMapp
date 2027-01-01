@@ -1,0 +1,138 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+import io.github.SprainedSpark89.netmapp.version.base.Packet;
+import io.github.SprainedSpark89.netmapp.version.base.PacketInspector;
+import io.github.SprainedSpark89.netmapp.version.base.PacketSession;
+import io.github.SprainedSpark89.netmapp.version.base.PacketType;
+import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
+import io.github.SprainedSpark89.netmapp.version.base.Utils;
+import io.github.SprainedSpark89.netmapp.version.base.VersionRegisterHook;
+import io.github.SprainedSpark89.netmapp.version.base.Versions;
+import io.github.SprainedSpark89.netmapp.version.translation.Proxy;
+
+/** Compile with {@code javac -d out -sourcepath src tests/ClassicPlayerTranslationTest.java}. */
+public final class ClassicPlayerTranslationTest {
+	private static final String CLIENTBOUND = Packet.CLIENTBOUND;
+	private static final String PLAY = PacketSession.PLAY;
+	private static final byte PLAYER_ID = 5;
+
+	public static void main(String[] args) {
+		new VersionRegisterHook().registerVersions();
+		Versions classic = Utils.getVersionByName("c0.0.15a");
+		ParsedPacket spawn = classicPacket(classic, true, 10 * 32 + 51, 64, -32);
+		ParsedPacket move = classicPacket(classic, false, 11 * 32 + 51, 96, 16);
+		testLegacyPlayers(classic, spawn, move);
+		testModernPlayer(classic, move);
+		testNativeClassicPlayer(classic, spawn, move);
+		System.out.println("Classic player translation checks passed");
+	}
+
+	private static void testLegacyPlayers(Versions classic, ParsedPacket spawn, ParsedPacket move) {
+		for (String label : List.of("a1.2.6", "b1.0", "b1.6-tb3", "b1.8-pre1", "1.2.1", "1.7.10")) {
+			Versions target = Utils.getVersionByName(label);
+			require(target != null, "Missing test version " + label);
+			Proxy proxy = new Proxy();
+			proxy.getWorldSession().setOffset(2, 3, -1);
+			ParsedPacket legacySpawn = roundTrip(target, proxy.translate(spawn, classic, target, PLAY, CLIENTBOUND));
+			require(legacySpawn.packet.packetType == PacketType.addPlayer, label + " spawn type");
+			expect(legacySpawn, "id", PLAYER_ID);
+			expect(legacySpawn, "x", 6 * 32);
+			expect(legacySpawn, "y", 13 * 32);
+			expect(legacySpawn, "z", 7 * 32);
+			expect(legacySpawn, "yaw", (byte) 192);
+			expect(legacySpawn, "pitch", -32);
+
+			ParsedPacket legacyMove = roundTrip(target, proxy.translate(move, classic, target, PLAY, CLIENTBOUND));
+			require(legacyMove.packet.packetType == PacketType.entityTeleport, label + " move type");
+			expect(legacyMove, "id", PLAYER_ID);
+			expect(legacyMove, "y", 14 * 32);
+			expect(legacyMove, "yaw", (byte) 224);
+			expect(legacyMove, "pitch", 16);
+		}
+	}
+
+	private static void testModernPlayer(Versions classic, ParsedPacket move) {
+		Versions modern = Utils.getVersionByName("26.2");
+		Proxy proxy = new Proxy();
+		// Use a legitimate eye height with low bits 16. The remote spawn and teleport must agree.
+		ParsedPacket halfUnitSpawn = classicPacket(classic, true, 10 * 32 + 16, 64, -32);
+		ParsedPacket info = proxy.translate(halfUnitSpawn, classic, modern, PLAY, CLIENTBOUND);
+		require(info.packet.packetType == PacketType.playerInfoUpdate, "Profile must precede spawn");
+		require(info.followUps != null && info.followUps.size() == 2, "Relay must send spawn then head rotation");
+		ParsedPacket modernSpawn = roundTrip(modern, info.followUps.get(0));
+		require(modernSpawn.packet.packetType == PacketType.addEntity, "Expected Add Entity");
+		expect(modernSpawn, "id", PLAYER_ID);
+		expect(modernSpawn, "y", (10 * 32 + 16 - 51) / 32.0);
+		expect(modernSpawn, "yRot", (byte) 192);
+		expect(modernSpawn, "xRot", -32);
+		expectHead(modern, info.followUps.get(1), (byte) 192);
+
+		ParsedPacket lookUp = classicPacket(classic, false, 10 * 32 + 16, 96, -32);
+		ParsedPacket teleport = proxy.translate(lookUp, classic, modern, PLAY, CLIENTBOUND);
+		ParsedPacket decoded = roundTrip(modern, teleport);
+		expect(decoded, "id", PLAYER_ID);
+		expect(decoded, "y", (10 * 32 + 16 - 51) / 32.0);
+		expect(decoded, "yaw", 315);
+		expect(decoded, "pitch", -45);
+		expectHead(modern, teleport.followUps.get(0), (byte) 224);
+
+		ParsedPacket lookDown = roundTrip(modern, proxy.translate(move, classic, modern, PLAY, CLIENTBOUND));
+		expect(lookDown, "y", 11);
+		expect(lookDown, "pitch", 22.5);
+	}
+
+	private static void testNativeClassicPlayer(Versions classic, ParsedPacket spawn, ParsedPacket move) {
+		Proxy proxy = new Proxy();
+		ParsedPacket spawnOut = roundTrip(classic, proxy.translate(spawn, classic, classic, PLAY, CLIENTBOUND));
+		expect(spawnOut, "y", 10 * 32 + 51);
+		expect(spawnOut, "yaw", 64);
+		ParsedPacket moveOut = roundTrip(classic, proxy.translate(move, classic, classic, PLAY, CLIENTBOUND));
+		expect(moveOut, "y", 11 * 32 + 51);
+		expect(moveOut, "yaw", 96);
+	}
+
+	private static ParsedPacket classicPacket(Versions classic, boolean spawn, int y, int yaw, int pitch) {
+		ByteBuffer bytes = ByteBuffer.allocate(spawn ? 74 : 10);
+		bytes.put((byte) (spawn ? 7 : 8)).put(PLAYER_ID);
+		if (spawn) {
+			bytes.put(String.format("%-64s", "ClassicPlayer").getBytes(StandardCharsets.US_ASCII));
+		}
+		bytes.putShort((short) (4 * 32)).putShort((short) y).putShort((short) (8 * 32));
+		bytes.put((byte) yaw).put((byte) pitch).flip();
+		return read(classic, bytes);
+	}
+
+	private static ParsedPacket roundTrip(Versions version, ParsedPacket packet) {
+		require(packet != null && packet.packet != null, "Missing translated packet for " + version.version);
+		return read(version, ByteBuffer.wrap(new PacketSession(version, null).encode(packet)));
+	}
+
+	private static ParsedPacket read(Versions version, ByteBuffer bytes) {
+		PacketSession session = new PacketSession(version, null);
+		session.state = PLAY;
+		ParsedPacket packet = session.read(bytes, CLIENTBOUND);
+		require(packet != null && packet.packet != null && !bytes.hasRemaining(), "Invalid " + version.version + " frame");
+		return packet;
+	}
+
+	private static void expectHead(Versions version, ParsedPacket head, byte yaw) {
+		ParsedPacket decoded = roundTrip(version, head);
+		require(decoded.packet.packetType == PacketType.entityHeadAngles, "Expected Rotate Head");
+		expect(decoded, "id", PLAYER_ID);
+		expect(decoded, "headYaw", yaw);
+	}
+
+	private static void expect(ParsedPacket packet, String field, double expected) {
+		List<Object> values = PacketInspector.fields(packet).get(field);
+		require(values != null && values.size() == 1 && values.get(0) instanceof Number
+				&& ((Number) values.get(0)).doubleValue() == expected,
+				packet.packet.ownerVersion.version + " " + packet.packet.packetType + "." + field
+						+ ": expected " + expected + ", got " + values);
+	}
+
+	private static void require(boolean condition, String message) {
+		if (!condition) throw new AssertionError(message);
+	}
+}
