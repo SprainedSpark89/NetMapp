@@ -1,5 +1,6 @@
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.List;
 
 import io.github.SprainedSpark89.netmapp.version.base.Packet;
@@ -7,6 +8,7 @@ import io.github.SprainedSpark89.netmapp.version.base.PacketInspector;
 import io.github.SprainedSpark89.netmapp.version.base.PacketSession;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
+import io.github.SprainedSpark89.netmapp.version.base.ProtocolFeatures;
 import io.github.SprainedSpark89.netmapp.version.base.Utils;
 import io.github.SprainedSpark89.netmapp.version.base.VersionRegisterHook;
 import io.github.SprainedSpark89.netmapp.version.base.Versions;
@@ -27,7 +29,112 @@ public final class ClassicPlayerTranslationTest {
 		testModernPlayer(classic, move);
 		testNativeClassicPlayer(classic, spawn, move);
 		testAlphaCameraSpawn(classic);
+		testClassicLoginReply(classic);
+		testModernClassicLogin(classic);
+		testClassicBlockUpdate(classic);
+		testClassicAbilityLimits(classic);
+		testOldServerHealth();
 		System.out.println("Classic player translation checks passed");
+	}
+
+	private static void testClassicLoginReply(Versions classic) {
+		Packet login = classic.getPacket(PacketType.login, PLAY, CLIENTBOUND);
+		require(login != null, "Missing classic login packet");
+		byte[] raw = new PacketSession(classic, null)
+				.encode(login, Collections.singletonList(String.format("%-64s", "ClassicPlayer")));
+		ParsedPacket source = read(classic, ByteBuffer.wrap(raw));
+		for (String label : List.of("a1.2.6", "b1.0", "b1.7.3", "1.2.1")) {
+			Versions target = Utils.getVersionByName(label);
+			Proxy proxy = fullProxy();
+			ParsedPacket translated = proxy.translate(source, classic, target, PLAY, CLIENTBOUND);
+			ParsedPacket reply = roundTrip(target, translated);
+			require(reply.packet.packetType == PacketType.login, label + " login reply type");
+			// Classic self id is -1/255 while its first remote player id is 0; legacy clients read
+			// this first field as their own entity id, so it must not collide with id 0.
+			expect(reply, "protocolOrPlayerId", 255);
+
+			ParsedPacket remoteSpawn = classicPacket(classic, (byte) 0, true, 64, 0, 0);
+			ParsedPacket spawn = roundTrip(target,
+					proxy.translate(remoteSpawn, classic, target, PLAY, CLIENTBOUND));
+			require(spawn.packet.packetType == PacketType.addPlayer, label + " remote spawn type");
+			expect(spawn, "id", 0);
+		}
+	}
+
+	private static void testModernClassicLogin(Versions classic) {
+		Packet login = classic.getPacket(PacketType.login, PLAY, CLIENTBOUND);
+		byte[] raw = new PacketSession(classic, null)
+				.encode(login, Collections.singletonList(String.format("%-64s", "ClassicPlayer")));
+		ParsedPacket source = read(classic, ByteBuffer.wrap(raw));
+		for (String label : List.of("1.7.10", "26.2")) {
+			ParsedPacket join = null;
+			for (ParsedPacket packet : fullProxy().bridgeLegacyLoginReplyToModern(source, Utils.getVersionByName(label))) {
+				if (packet.packet.packetType == PacketType.login) join = packet;
+			}
+			require(join != null, label + " needs a join packet");
+			// Classic numbers other players from 0, so the client must not be 0 or 1.
+			expect(join, "id", 255);
+		}
+	}
+
+	private static void testClassicBlockUpdate(Versions classic) {
+		ByteBuffer bytes = ByteBuffer.allocate(8);
+		bytes.put((byte) 6).putShort((short) 1).putShort((short) 2).putShort((short) 3).put((byte) 17).flip();
+		ParsedPacket source = read(classic, bytes);
+		for (String label : List.of("a1.2.6", "b1.0")) {
+			Versions target = Utils.getVersionByName(label);
+			ParsedPacket update = roundTrip(target,
+					fullProxy().translate(source, classic, target, PLAY, CLIENTBOUND));
+			require(update.packet.packetType == PacketType.blockUpdate, label + " block update type");
+			// Classic log id 17 is alpha/beta wood id 17, not alpha TNT id 46.
+			expect(update, "blockId", 17);
+			expect(update, "metadata", 0);
+		}
+		Versions target1132 = Utils.getVersionByName("1.13.2");
+		ParsedPacket update1132 = roundTrip(target1132,
+				fullProxy().translate(source, classic, target1132, PLAY, CLIENTBOUND));
+		expect(update1132, "blockState", 73); // oak_log in 1.13.2
+		Versions target262 = Utils.getVersionByName("26.2");
+		ParsedPacket update262 = roundTrip(target262,
+				fullProxy().translate(source, classic, target262, PLAY, CLIENTBOUND));
+		expect(update262, "blockState", 137); // oak_log in 26.2
+	}
+
+	private static void testClassicAbilityLimits(Versions classic) {
+		ParsedPacket spawn = classicPacket(classic, (byte) -1, true, 64, 0, 0);
+		for (String label : List.of("b1.8-pre1", "1.2.1", "1.7.10", "26.2", "26.4.1")) {
+			Versions target = Utils.getVersionByName(label);
+			ParsedPacket teleport = fullProxy().translate(spawn, classic, target, PLAY, CLIENTBOUND);
+			require(teleport.followUps != null, label + " should limit abilities on spawn");
+			ParsedPacket health = null;
+			for (ParsedPacket followUp : teleport.followUps) {
+				ParsedPacket sent = roundTrip(target, followUp);
+				if (sent.packet.packetType == PacketType.playerHealth) health = sent;
+			}
+			require(health != null, label + " should receive a food level");
+			expect(health, "hunger", 6);
+		}
+		// Clients from before hunger and flight have nothing to limit.
+		Versions alpha = Utils.getVersionByName("a1.2.6");
+		ParsedPacket teleport = fullProxy().translate(spawn, classic, alpha, PLAY, CLIENTBOUND);
+		require(teleport.followUps == null || teleport.followUps.isEmpty(), "a1.2.6 needs no ability limits");
+	}
+
+	private static void testOldServerHealth() {
+		Versions server = Utils.getVersionByName("a1.2.6");
+		ByteBuffer bytes = ByteBuffer.allocate(2);
+		bytes.put((byte) 8).put((byte) 15).flip();
+		ParsedPacket source = read(server, bytes);
+		for (String label : List.of("b1.8-pre1", "26.2")) {
+			Versions target = Utils.getVersionByName(label);
+			ParsedPacket health = roundTrip(target,
+					fullProxy().translate(source, server, target, PLAY, CLIENTBOUND));
+			expect(health, "hunger", 6);
+		}
+	}
+
+	private static Proxy fullProxy() {
+		return new Proxy(ProtocolFeatures.defaults(), false);
 	}
 
 	private static void testLegacyPlayers(Versions classic, ParsedPacket spawn, ParsedPacket move) {

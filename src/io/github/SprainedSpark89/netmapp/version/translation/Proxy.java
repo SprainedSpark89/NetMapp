@@ -157,6 +157,14 @@ public class Proxy {
 	private static volatile int[] config2641Kinds;
 	private static volatile byte[][] config2641Bodies;
 	/** 26.2 block-state/biome ids matching the bundled vanilla registry data. */
+	/**
+	 * Entity id given to a newer client on a classic server. Classic calls the client -1/255 and
+	 * numbers other players from 0, so 0 would make the client share an id with another player.
+	 */
+	private static final int CLASSIC_SELF_ENTITY_ID = 255;
+	/** Clients only sprint with more food than this. */
+	private static final int NO_SPRINT_FOOD_LEVEL = 6;
+	private static final String FIRST_VERSION_WITH_HUNGER = "b1.8-pre1";
 	private static final int CONFIG_26_2_PLAINS_BIOME_ID = 40;
 	private static final int CONFIG_26_2_OVERWORLD_DIMENSION_TYPE_ID = 0;
 	/** minecraft:player entity type registry id in the bundled 26.2 configuration. */
@@ -647,9 +655,10 @@ public class Proxy {
 		if (source == null || source.packet == null || targetVer == null || PacketCodec.isModernVersion(targetVer)) return null;
 		Packet target = targetVer.getPacket(PacketType.login, Packet.UNKNOWN, Packet.CLIENTBOUND);
 		if (target == null) return null;
-		int entityId = valueInt(source, 0, "Protocol | PlayerID", "id", "entityId", "gameVersion");
 		boolean sourceClassic = source.packet.ownerVersion != null
 				&& "classic".equals(source.packet.ownerVersion.networkType);
+		int entityId = sourceClassic ? CLASSIC_SELF_ENTITY_ID
+				: valueInt(source, 0, "Protocol | PlayerID", "id", "entityId", "gameVersion");
 		// Classic servers have no game mode; legacy servers do not enforce survival, so put
 		// clients that understand a game mode field into creative when possible.
 		int gameMode = sourceClassic ? 1 : valueInt(source, 3, "Gamemode", "gameMode", "gamemode");
@@ -746,10 +755,11 @@ public class Proxy {
 		boolean modernConfig = targetVer.protocolNumber >= 764;
 		String username = fieldString(source, "username", "name");
 		if (username == null || username.isEmpty()) username = loginUsername == null ? "" : loginUsername;
-		int entityId = fieldInt(source, 0, "protocolOrPlayerId", "id", "entityId");
-		legacyEntityKinds.put(Integer.valueOf(entityId), Integer.valueOf(-1));
 		boolean sourceClassic = source.packet.ownerVersion != null
 				&& "classic".equals(source.packet.ownerVersion.networkType);
+		int entityId = sourceClassic ? CLASSIC_SELF_ENTITY_ID
+				: fieldInt(source, 0, "protocolOrPlayerId", "id", "entityId");
+		legacyEntityKinds.put(Integer.valueOf(entityId), Integer.valueOf(-1));
 		// A classic server has no server-controlled game mode and no survival rules to enforce;
 		// default its newer clients to creative so they can fly/build like classic creative.
 		int gameMode = sourceClassic ? 1 : fieldInt(source, 0, "gameMode", "gamemode");
@@ -3306,6 +3316,33 @@ public class Proxy {
 		return id;
 	}
 
+	/**
+	 * Writes a classic block id into a target block update. Uses the same explicit table as classic
+	 * level chunks (log stays a log, cloth colours become wool), because generic content
+	 * similarity cannot match classic blocks, which have no properties to compare.
+	 */
+	private void remapClassicBlock(int classicId, Versions sourceVer, Versions targetVer, Packet targetPacket,
+			Map<String, Object> overrides) {
+		int[] meta = new int[1];
+		int legacyId = mapClassicBlockToTarget(classicId, meta);
+		if (hasField(targetPacket, "blockState")) {
+			int state = targetVer.protocolNumber >= 346 ? classicTargetStateId(classicId, sourceVer, targetVer)
+					: ((legacyId & 0xFF) << 4) | (meta[0] & 0xF);
+			overrides.put("blockState", Integer.valueOf(state));
+		} else if (hasField(targetPacket, "blockId")) {
+			overrides.put("blockId", Integer.valueOf(legacyId));
+			if (hasField(targetPacket, "metadata")) overrides.put("metadata", Integer.valueOf(meta[0]));
+		}
+	}
+
+	/** Block-state id for a classic block on a flattened (1.13+) target. */
+	private int classicTargetStateId(int classicId, Versions sourceVer, Versions targetVer) {
+		int[] states = targetVer.protocolNumber >= 764
+				? classicStateIdsForModern262(sourceVer, targetVer)
+				: classicStateIdsForTarget(targetVer);
+		return classicId < states.length && states[classicId] >= 0 ? states[classicId] : 0;
+	}
+
 	/** Classic block at client-space coordinates, including the generated bedrock border walls. */
 	private static int classicClientBlock(ClassicWorld world, int offsetX, int offsetY, int offsetZ, int wallMinY,
 			int wallMaxY, int clientX, int clientY, int clientZ) {
@@ -5279,8 +5316,31 @@ public class Proxy {
 			st.pitch = pitch;
 			worldSession.setPlayerState(st);
 		}
-		return buildClientTeleportPacket(clientVer, state, worldSession.serverToClientX(serverX),
+		ParsedPacket teleport = buildClientTeleportPacket(clientVer, state, worldSession.serverToClientX(serverX),
 				worldSession.serverToClientY(feetY), worldSession.serverToClientZ(serverZ), yaw, pitch, false);
+		if (spawnJoin && teleport != null) teleport.followUps = buildClassicAbilityLimits(clientVer, state);
+		return teleport;
+	}
+
+	/**
+	 * Packets that take away flight and sprinting, which classic servers do not have. Sent with
+	 * the spawn so that they also override what the client assumes from its creative game mode.
+	 * Clients without these features have no matching packet or field and are left alone.
+	 */
+	private List<ParsedPacket> buildClassicAbilityLimits(Versions clientVer, String state) {
+		List<ParsedPacket> limits = new ArrayList<ParsedPacket>();
+		Packet abilities = clientboundPacket(clientVer, PacketType.playerAbilities, state);
+		if (abilities != null) limits.add(buildProxyAbilitiesPacket(abilities, localClientGameMode));
+		Packet health = clientboundPacket(clientVer, PacketType.playerHealth, state);
+		if (health != null && hasField(health, "hunger")) {
+			Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+			overrides.put("health", coerce(Integer.valueOf(20), fieldType(health, "health")));
+			overrides.put("hunger", coerce(Integer.valueOf(NO_SPRINT_FOOD_LEVEL), fieldType(health, "hunger")));
+			overrides.put("saturation", Float.valueOf(0.0F));
+			limits.add(makePacket(health, buildTargetValues(health, new LinkedHashMap<String, List<Object>>(),
+					overrides), "proxyNoSprintHealth"));
+		}
+		return limits;
 	}
 
 	private ParsedPacket handleBlockChangeToClassic(ParsedPacket source, Versions sourceVer, Versions classicVer,
@@ -6532,7 +6592,8 @@ public class Proxy {
 		boolean creative = mode == 1;
 		boolean spectator = mode == 3;
 		boolean invulnerable = creative || spectator;
-		boolean mayfly = creative || spectator;
+		// Creative is only a classic-server convenience here, and classic has no flight.
+		boolean mayfly = spectator;
 		boolean flying = spectator;
 		boolean instabuild = creative;
 		int flags = (invulnerable ? 1 : 0) | (flying ? 2 : 0) | (mayfly ? 4 : 0) | (instabuild ? 8 : 0);
@@ -7459,12 +7520,25 @@ public class Proxy {
 					if (hasField(targetPacket, "mppass")) overrides.put("mppass", "");
 					if (hasField(targetPacket, "unused")) overrides.put("unused", Byte.valueOf((byte) 0));
 				} else if ("alpha".equals(targetVer.networkType)) {
-					// Alpha clients expect the server login reply to confirm with {0, "", ""}.
-					if (hasField(targetPacket, "protocolOrPlayerId")) overrides.put("protocolOrPlayerId", Integer.valueOf(0));
+					// Alpha clients expect the server login reply to confirm with {id, "", ""}.
+					if (hasField(targetPacket, "protocolOrPlayerId")) {
+						overrides.put("protocolOrPlayerId",
+								Integer.valueOf(sourceIsClassic ? CLASSIC_SELF_ENTITY_ID : 0));
+					}
 					if (hasField(targetPacket, "username")) overrides.put("username", "");
 					if (hasField(targetPacket, "password")) overrides.put("password", "");
+				} else if (sourceIsClassic && hasField(targetPacket, "protocolOrPlayerId")) {
+					// Beta/release login replies also carry the client's own entity id in this field.
+					overrides.put("protocolOrPlayerId", Integer.valueOf(CLASSIC_SELF_ENTITY_ID));
 				}
 			}
+		}
+
+		// Servers from before hunger must not let newer clients sprint.
+		if (targetPacket.packetType == PacketType.playerHealth && hasField(targetPacket, "hunger")
+				&& sourceVer != null && !isVersionAtLeast(sourceVer, FIRST_VERSION_WITH_HUNGER)) {
+			overrides.put("hunger", coerce(Integer.valueOf(NO_SPRINT_FOOD_LEVEL), fieldType(targetPacket, "hunger")));
+			overrides.put("saturation", Float.valueOf(0.0F));
 		}
 
 		// Legacy customPayload carries an explicit short data length before the raw bytes.
@@ -8420,8 +8494,12 @@ public class Proxy {
 			// used as a fallback when direct content remapping has no target block, so mappings
 			// are never compounded source -> intermediate -> target.
 			boolean sourceFlattened = sourceVer != null && sourceVer.protocolNumber >= 346;
+			boolean sourceClassic = sourceVer != null && "classic".equals(sourceVer.networkType);
 			boolean autoBlockApplied = false;
-			if (!directTranslation && sourceVer != null && targetVer != null) {
+			if (!directTranslation && sourceClassic && targetVer != null && blockId instanceof Number) {
+				remapClassicBlock(((Number) blockId).intValue() & 0xFF, sourceVer, targetVer, targetPacket, overrides);
+				autoBlockApplied = true;
+			} else if (!directTranslation && sourceVer != null && targetVer != null) {
 				if (hasField(targetPacket, "blockState")) {
 					int oldState = overrides.containsKey("blockState") && overrides.get("blockState") instanceof Number
 							? ((Number) overrides.get("blockState")).intValue()
