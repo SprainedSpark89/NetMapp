@@ -30,6 +30,7 @@ public final class ClassicPlayerTranslationTest {
 		testNativeClassicPlayer(classic, spawn, move);
 		testAlphaCameraSpawn(classic);
 		testClassicLoginReply(classic);
+		testModernClassicLogin(classic);
 		testClassicBlockUpdate(classic);
 		testClassicAbilityLimits(classic);
 		testOldServerHealth();
@@ -57,6 +58,22 @@ public final class ClassicPlayerTranslationTest {
 					proxy.translate(remoteSpawn, classic, target, PLAY, CLIENTBOUND));
 			require(spawn.packet.packetType == PacketType.addPlayer, label + " remote spawn type");
 			expect(spawn, "id", 0);
+		}
+	}
+
+	private static void testModernClassicLogin(Versions classic) {
+		Packet login = classic.getPacket(PacketType.login, PLAY, CLIENTBOUND);
+		byte[] raw = new PacketSession(classic, null)
+				.encode(login, Collections.singletonList(String.format("%-64s", "ClassicPlayer")));
+		ParsedPacket source = read(classic, ByteBuffer.wrap(raw));
+		for (String label : List.of("1.7.10", "26.2")) {
+			ParsedPacket join = null;
+			for (ParsedPacket packet : fullProxy().bridgeLegacyLoginReplyToModern(source, Utils.getVersionByName(label))) {
+				if (packet.packet.packetType == PacketType.login) join = packet;
+			}
+			require(join != null, label + " needs a join packet");
+			// Classic numbers other players from 0, so the client must not be 0 or 1.
+			expect(join, "id", 255);
 		}
 	}
 
