@@ -3306,6 +3306,33 @@ public class Proxy {
 		return id;
 	}
 
+	/**
+	 * Writes a classic block id into a target block update. Uses the same explicit table as classic
+	 * level chunks (log stays a log, cloth colours become wool), because generic content
+	 * similarity cannot match classic blocks, which have no properties to compare.
+	 */
+	private void remapClassicBlock(int classicId, Versions sourceVer, Versions targetVer, Packet targetPacket,
+			Map<String, Object> overrides) {
+		int[] meta = new int[1];
+		int legacyId = mapClassicBlockToTarget(classicId, meta);
+		if (hasField(targetPacket, "blockState")) {
+			int state = targetVer.protocolNumber >= 346 ? classicTargetStateId(classicId, sourceVer, targetVer)
+					: ((legacyId & 0xFF) << 4) | (meta[0] & 0xF);
+			overrides.put("blockState", Integer.valueOf(state));
+		} else if (hasField(targetPacket, "blockId")) {
+			overrides.put("blockId", Integer.valueOf(legacyId));
+			if (hasField(targetPacket, "metadata")) overrides.put("metadata", Integer.valueOf(meta[0]));
+		}
+	}
+
+	/** Block-state id for a classic block on a flattened (1.13+) target. */
+	private int classicTargetStateId(int classicId, Versions sourceVer, Versions targetVer) {
+		int[] states = targetVer.protocolNumber >= 764
+				? classicStateIdsForModern262(sourceVer, targetVer)
+				: classicStateIdsForTarget(targetVer);
+		return classicId < states.length && states[classicId] >= 0 ? states[classicId] : 0;
+	}
+
 	/** Classic block at client-space coordinates, including the generated bedrock border walls. */
 	private static int classicClientBlock(ClassicWorld world, int offsetX, int offsetY, int offsetZ, int wallMinY,
 			int wallMaxY, int clientX, int clientY, int clientZ) {
@@ -8420,8 +8447,12 @@ public class Proxy {
 			// used as a fallback when direct content remapping has no target block, so mappings
 			// are never compounded source -> intermediate -> target.
 			boolean sourceFlattened = sourceVer != null && sourceVer.protocolNumber >= 346;
+			boolean sourceClassic = sourceVer != null && "classic".equals(sourceVer.networkType);
 			boolean autoBlockApplied = false;
-			if (!directTranslation && sourceVer != null && targetVer != null) {
+			if (!directTranslation && sourceClassic && targetVer != null && blockId instanceof Number) {
+				remapClassicBlock(((Number) blockId).intValue() & 0xFF, sourceVer, targetVer, targetPacket, overrides);
+				autoBlockApplied = true;
+			} else if (!directTranslation && sourceVer != null && targetVer != null) {
 				if (hasField(targetPacket, "blockState")) {
 					int oldState = overrides.containsKey("blockState") && overrides.get("blockState") instanceof Number
 							? ((Number) overrides.get("blockState")).intValue()

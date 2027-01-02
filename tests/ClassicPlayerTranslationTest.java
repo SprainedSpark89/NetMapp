@@ -7,6 +7,7 @@ import io.github.SprainedSpark89.netmapp.version.base.PacketInspector;
 import io.github.SprainedSpark89.netmapp.version.base.PacketSession;
 import io.github.SprainedSpark89.netmapp.version.base.PacketType;
 import io.github.SprainedSpark89.netmapp.version.base.ParsedPacket;
+import io.github.SprainedSpark89.netmapp.version.base.ProtocolFeatures;
 import io.github.SprainedSpark89.netmapp.version.base.Utils;
 import io.github.SprainedSpark89.netmapp.version.base.VersionRegisterHook;
 import io.github.SprainedSpark89.netmapp.version.base.Versions;
@@ -27,7 +28,35 @@ public final class ClassicPlayerTranslationTest {
 		testModernPlayer(classic, move);
 		testNativeClassicPlayer(classic, spawn, move);
 		testAlphaCameraSpawn(classic);
+		testClassicBlockUpdate(classic);
 		System.out.println("Classic player translation checks passed");
+	}
+
+	private static void testClassicBlockUpdate(Versions classic) {
+		ByteBuffer bytes = ByteBuffer.allocate(8);
+		bytes.put((byte) 6).putShort((short) 1).putShort((short) 2).putShort((short) 3).put((byte) 17).flip();
+		ParsedPacket source = read(classic, bytes);
+		for (String label : List.of("a1.2.6", "b1.0")) {
+			Versions target = Utils.getVersionByName(label);
+			ParsedPacket update = roundTrip(target,
+					fullProxy().translate(source, classic, target, PLAY, CLIENTBOUND));
+			require(update.packet.packetType == PacketType.blockUpdate, label + " block update type");
+			// Classic log id 17 is alpha/beta wood id 17, not alpha TNT id 46.
+			expect(update, "blockId", 17);
+			expect(update, "metadata", 0);
+		}
+		Versions target1132 = Utils.getVersionByName("1.13.2");
+		ParsedPacket update1132 = roundTrip(target1132,
+				fullProxy().translate(source, classic, target1132, PLAY, CLIENTBOUND));
+		expect(update1132, "blockState", 73); // oak_log in 1.13.2
+		Versions target262 = Utils.getVersionByName("26.2");
+		ParsedPacket update262 = roundTrip(target262,
+				fullProxy().translate(source, classic, target262, PLAY, CLIENTBOUND));
+		expect(update262, "blockState", 137); // oak_log in 26.2
+	}
+
+	private static Proxy fullProxy() {
+		return new Proxy(ProtocolFeatures.defaults(), false);
 	}
 
 	private static void testLegacyPlayers(Versions classic, ParsedPacket spawn, ParsedPacket move) {
