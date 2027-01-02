@@ -312,6 +312,8 @@ updates/blocks updates, item stacks (including embedded metadata item stacks), a
 Mappings are always **direct**: each source-version entry is compared against the target-version
 list, with no intermediate/transitive version mapping. The same-id tier requires informative
 (non-default) property evidence, so unrelated entries that merely reuse an old numeric id are not
+
+### Also, why is Claude a contributor? I don't have Claude...
 forced together; legacy `BlockRemapper` rules are only a fallback when the direct content map has
 no target and are never applied on top of an automatic mapping. Direct mode never runs content
 remapping. Bundled data currently has no texture colors, so supply colors in your TSV files for the
