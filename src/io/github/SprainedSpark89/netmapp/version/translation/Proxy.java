@@ -162,6 +162,9 @@ public class Proxy {
 	 * numbers other players from 0, so 0 would make the client share an id with another player.
 	 */
 	private static final int CLASSIC_SELF_ENTITY_ID = 255;
+	/** Clients only sprint with more food than this. */
+	private static final int NO_SPRINT_FOOD_LEVEL = 6;
+	private static final String FIRST_VERSION_WITH_HUNGER = "b1.8-pre1";
 	private static final int CONFIG_26_2_PLAINS_BIOME_ID = 40;
 	private static final int CONFIG_26_2_OVERWORLD_DIMENSION_TYPE_ID = 0;
 	/** minecraft:player entity type registry id in the bundled 26.2 configuration. */
@@ -5311,8 +5314,31 @@ public class Proxy {
 			st.pitch = pitch;
 			worldSession.setPlayerState(st);
 		}
-		return buildClientTeleportPacket(clientVer, state, worldSession.serverToClientX(serverX),
+		ParsedPacket teleport = buildClientTeleportPacket(clientVer, state, worldSession.serverToClientX(serverX),
 				worldSession.serverToClientY(feetY), worldSession.serverToClientZ(serverZ), yaw, pitch, false);
+		if (spawnJoin && teleport != null) teleport.followUps = buildClassicAbilityLimits(clientVer, state);
+		return teleport;
+	}
+
+	/**
+	 * Packets that take away flight and sprinting, which classic servers do not have. Sent with
+	 * the spawn so that they also override what the client assumes from its creative game mode.
+	 * Clients without these features have no matching packet or field and are left alone.
+	 */
+	private List<ParsedPacket> buildClassicAbilityLimits(Versions clientVer, String state) {
+		List<ParsedPacket> limits = new ArrayList<ParsedPacket>();
+		Packet abilities = clientboundPacket(clientVer, PacketType.playerAbilities, state);
+		if (abilities != null) limits.add(buildProxyAbilitiesPacket(abilities, localClientGameMode));
+		Packet health = clientboundPacket(clientVer, PacketType.playerHealth, state);
+		if (health != null && hasField(health, "hunger")) {
+			Map<String, Object> overrides = new LinkedHashMap<String, Object>();
+			overrides.put("health", coerce(Integer.valueOf(20), fieldType(health, "health")));
+			overrides.put("hunger", coerce(Integer.valueOf(NO_SPRINT_FOOD_LEVEL), fieldType(health, "hunger")));
+			overrides.put("saturation", Float.valueOf(0.0F));
+			limits.add(makePacket(health, buildTargetValues(health, new LinkedHashMap<String, List<Object>>(),
+					overrides), "proxyNoSprintHealth"));
+		}
+		return limits;
 	}
 
 	private ParsedPacket handleBlockChangeToClassic(ParsedPacket source, Versions sourceVer, Versions classicVer,
@@ -6564,7 +6590,8 @@ public class Proxy {
 		boolean creative = mode == 1;
 		boolean spectator = mode == 3;
 		boolean invulnerable = creative || spectator;
-		boolean mayfly = creative || spectator;
+		// Creative is only a classic-server convenience here, and classic has no flight.
+		boolean mayfly = spectator;
 		boolean flying = spectator;
 		boolean instabuild = creative;
 		int flags = (invulnerable ? 1 : 0) | (flying ? 2 : 0) | (mayfly ? 4 : 0) | (instabuild ? 8 : 0);
@@ -7503,6 +7530,13 @@ public class Proxy {
 					overrides.put("protocolOrPlayerId", Integer.valueOf(CLASSIC_SELF_ENTITY_ID));
 				}
 			}
+		}
+
+		// Servers from before hunger must not let newer clients sprint.
+		if (targetPacket.packetType == PacketType.playerHealth && hasField(targetPacket, "hunger")
+				&& sourceVer != null && !isVersionAtLeast(sourceVer, FIRST_VERSION_WITH_HUNGER)) {
+			overrides.put("hunger", coerce(Integer.valueOf(NO_SPRINT_FOOD_LEVEL), fieldType(targetPacket, "hunger")));
+			overrides.put("saturation", Float.valueOf(0.0F));
 		}
 
 		// Legacy customPayload carries an explicit short data length before the raw bytes.
