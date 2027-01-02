@@ -759,10 +759,18 @@ public class NetMapp {
 								if (translated != null && translated.consumed) {
 									log.fine("Proxy: consumed " + parsed.packet.packetType + " locally ("
 											+ src.version.version + " -> " + dst.version.version + ")");
+									if(parsed.packet.packetType == PacketType.disconnect && in.isConnected() && out.isConnected()) {
+										closeQuietly(in);
+										closeQuietly(out);
+									}
 									continue;
 								}
 								log.warning("Proxy: no target packet for " + parsed.packet.packetType + " in "
 										+ dst.version.version + " (" + dst.state + "/" + flow + ")");
+								if(parsed.packet.packetType == PacketType.disconnect && in.isConnected() && out.isConnected()) {
+									closeQuietly(in);
+									closeQuietly(out);
+								}
 								continue;
 							}
 							if (listener.dumpPackets) {
@@ -797,6 +805,10 @@ public class NetMapp {
 									if (clientToServer) writeAll(out, extraBytes);
 									else writeClient(out, extraBytes, link);
 								}
+							}
+							if(parsed.packet.packetType == PacketType.disconnect && in.isConnected() && out.isConnected()) {
+								closeQuietly(in);
+								closeQuietly(out);
 							}
 						}
 					} finally {
