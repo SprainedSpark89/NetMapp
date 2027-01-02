@@ -1,5 +1,16 @@
 package io.github.SprainedSpark89.netmapp.version.translation;
 
+import static io.github.SprainedSpark89.netmapp.version.translation.PacketValueCoercion.coerce;
+import static io.github.SprainedSpark89.netmapp.version.translation.PacketValueCoercion.defaultValue;
+import static io.github.SprainedSpark89.netmapp.version.translation.ChunkPayloadCodec.convert17ChunkTo18;
+import static io.github.SprainedSpark89.netmapp.version.translation.ChunkPayloadCodec.convert18ChunkTo17;
+import static io.github.SprainedSpark89.netmapp.version.translation.ChunkPayloadCodec.deflateZlib;
+import static io.github.SprainedSpark89.netmapp.version.translation.ChunkPayloadCodec.inflateZlib;
+import static io.github.SprainedSpark89.netmapp.version.translation.ChunkPayloadCodec.nibble;
+import static io.github.SprainedSpark89.netmapp.version.translation.ChunkPayloadCodec.nibbleAt;
+import static io.github.SprainedSpark89.netmapp.version.translation.ChunkPayloadCodec.putNibble;
+import static io.github.SprainedSpark89.netmapp.version.translation.ChunkPayloadCodec.size17Chunk;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -485,7 +496,7 @@ public class Proxy {
 				}
 			} else if (item instanceof PacketLayout.Switch) {
 				PacketLayout.Switch sw = (PacketLayout.Switch) item;
-				PacketLayout.Case c = selectCase(sw, PacketLayout.evalExpr(sw.expr, env));
+				PacketLayout.Case c = PacketFieldMapper.selectCase(sw, PacketLayout.evalExpr(sw.expr, env));
 				if (c != null) appendDefaultLayoutValues(c.body, out, env, username, usernameUsed);
 			}
 		}
@@ -1251,7 +1262,8 @@ public class Proxy {
 		// before rebuilding the list (unknown serializers otherwise disconnect the client).
 		if (sourcePacket.packetType == PacketType.recipes && targetPacket.packetType == PacketType.recipes
 				&& sourcePacket.layout != null && targetPacket.layout != null) {
-			List<Object> filtered = translateRecipeValues(source.values, sourcePacket.layout, targetPacket.layout, targetVer);
+			List<Object> filtered = PacketFieldMapper.translateRecipeValues(source.values, sourcePacket.layout,
+					targetPacket.layout, targetVer);
 			if (filtered != null) {
 				ParsedPacket out = new ParsedPacket();
 				out.packet = targetPacket;
@@ -1269,9 +1281,9 @@ public class Proxy {
 		// Collect source values by canonical field name. Repeats produce multiple entries per name.
 		Map<String, List<Object>> fields = new LinkedHashMap<String, List<Object>>();
 		if (sourcePacket.layout != null) {
-			collectLayout(sourcePacket.layout, source.values, fields);
+			PacketFieldMapper.collectLayout(sourcePacket.layout, source.values, fields);
 		} else {
-			collectFlat(sourcePacket, source.values, fields);
+			PacketFieldMapper.collectFlat(sourcePacket, source.values, fields);
 		}
 
 		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
@@ -1349,9 +1361,9 @@ public class Proxy {
 		// mapping must understand their actual values (see collectFlat/buildFlat).
 		Map<String, Integer> used = new HashMap<String, Integer>();
 		if (targetPacket.layout != null) {
-			buildLayout(targetPacket.layout, fields, overrides, targetValues, used);
+			PacketFieldMapper.buildLayout(targetPacket.layout, fields, overrides, targetValues, used);
 		} else {
-			buildFlat(targetPacket, fields, overrides, targetValues, used);
+			PacketFieldMapper.buildFlat(targetPacket, fields, overrides, targetValues, used);
 		}
 		// Movement packets get their final values written by wire slot: this handles synthesized
 		// fields, offsets/clamping and versions whose generated spec has unnamed fields.
@@ -1952,88 +1964,6 @@ public class Proxy {
 		}
 	}
 
-	/** Inflates a raw zlib stream to exactly {@code expectedLength} bytes. */
-	private static byte[] inflateZlib(byte[] compressed, int expectedLength) {
-		if (compressed == null || expectedLength < 0) return null;
-		byte[] out = new byte[expectedLength];
-		Inflater inflater = new Inflater();
-		int total = 0;
-		try {
-			inflater.setInput(compressed);
-			while (total < expectedLength) {
-				int n = inflater.inflate(out, total, expectedLength - total);
-				if (n == 0) {
-					if (inflater.finished() || inflater.needsInput() || inflater.needsDictionary()) break;
-				}
-				total += n;
-			}
-		} catch (DataFormatException e) {
-			return null;
-		} finally {
-			inflater.end();
-		}
-		if (total < expectedLength) return null;
-		return out;
-	}
-
-	private static int nibbleAt(byte[] data, int offset, int index) {
-		int b = data[offset + (index >> 1)] & 0xFF;
-		return (index & 1) == 0 ? (b & 0xF) : ((b >> 4) & 0xF);
-	}
-
-	/** Inflated byte length of one 1.7 chunk's grouped section payload. */
-	private static int size17Chunk(int lowMask, int upperMask, boolean light, boolean full) {
-		int lc = Integer.bitCount(lowMask);
-		int uc = Integer.bitCount(upperMask);
-		return lc * (4096 + 2048 + 2048) + (light ? lc * 2048 : 0) + uc * 2048 + (full ? 256 : 0);
-	}
-
-	/**
-	 * Converts one 1.7 inflated chunk payload (grouped lower block ids, metadata, block light,
-	 * optional sky light, optional upper id nibbles, biomes) into the 1.8 chunk data layout
-	 * expected by convertModernChunkDataTo19 (grouped 16-bit little-endian block states, block
-	 * light, optional sky light, biomes). Block ids/metadata are combined into (id<<4)|meta.
-	 */
-	private static byte[] convert17ChunkTo18(byte[] inflated, int offset, int lowMask, int upperMask,
-			boolean light, boolean full) {
-		int lc = Integer.bitCount(lowMask);
-		int uc = Integer.bitCount(upperMask);
-		int lowerBase = offset;
-		int metaBase = lowerBase + lc * 4096;
-		int blockLightBase = metaBase + lc * 2048;
-		int skyLightBase = blockLightBase + lc * 2048;
-		int upperBase = skyLightBase + (light ? lc * 2048 : 0);
-		int biomeBase = upperBase + uc * 2048;
-		int end = biomeBase + (full ? 256 : 0);
-		if (inflated == null || end > inflated.length) return null;
-		ByteArrayOutputStream out = new ByteArrayOutputStream(lc * 8192 + lc * 2048 + (light ? lc * 2048 : 0) + (full ? 256 : 0));
-		int sectionIndex = 0;
-		int upperIndex = 0;
-		byte[] states = new byte[8192];
-		for (int section = 0; section < 16; section++) {
-			if ((lowMask & (1 << section)) == 0) continue;
-			int lowOff = lowerBase + sectionIndex * 4096;
-			int metaOff = metaBase + sectionIndex * 2048;
-			boolean hasUpper = (upperMask & (1 << section)) != 0;
-			int upOff = hasUpper ? upperBase + upperIndex * 2048 : -1;
-			if (hasUpper) upperIndex++;
-			for (int i = 0; i < 4096; i++) {
-				int id = inflated[lowOff + i] & 0xFF;
-				if (hasUpper) id |= nibbleAt(inflated, upOff, i) << 8;
-				int meta = nibbleAt(inflated, metaOff, i);
-				int state = (id << 4) | meta;
-				states[i << 1] = (byte) (state & 0xFF);
-				states[(i << 1) + 1] = (byte) ((state >> 8) & 0xFF);
-			}
-			out.write(states, 0, 8192);
-			sectionIndex++;
-		}
-		out.write(inflated, blockLightBase, lc * 2048);
-		if (light) out.write(inflated, skyLightBase, lc * 2048);
-		if (full) out.write(inflated, biomeBase, 256);
-		return out.toByteArray();
-	}
-
 	/** Builds a 1.9+ worldChunk ParsedPacket from converted 1.8-style chunk data. */
 	private ParsedPacket buildModernChunkPacket(Packet targetSingle, int chunkX, int chunkZ, int sections,
 			byte[] data18, boolean includeSkyLight, Versions targetVer) {
@@ -2050,8 +1980,8 @@ public class Proxy {
 		List<Object> values = new ArrayList<Object>();
 		Map<String, Object> overrides = new LinkedHashMap<String, Object>();
 		Map<String, Integer> used = new HashMap<String, Integer>();
-		if (targetSingle.layout != null) buildLayout(targetSingle.layout, fields, overrides, values, used);
-		else buildFlat(targetSingle, fields, overrides, values, used);
+		if (targetSingle.layout != null) PacketFieldMapper.buildLayout(targetSingle.layout, fields, overrides, values, used);
+		else PacketFieldMapper.buildFlat(targetSingle, fields, overrides, values, used);
 		ParsedPacket out = new ParsedPacket();
 		out.packet = targetSingle;
 		out.values = values;
@@ -2105,8 +2035,8 @@ public class Proxy {
 			Map<String, Object> overrides) {
 		List<Object> values = new ArrayList<Object>();
 		Map<String, Integer> used = new HashMap<String, Integer>();
-		if (targetPacket.layout != null) buildLayout(targetPacket.layout, fields, overrides, values, used);
-		else buildFlat(targetPacket, fields, overrides, values, used);
+		if (targetPacket.layout != null) PacketFieldMapper.buildLayout(targetPacket.layout, fields, overrides, values, used);
+		else PacketFieldMapper.buildFlat(targetPacket, fields, overrides, values, used);
 		ParsedPacket out = new ParsedPacket();
 		out.packet = targetPacket;
 		out.values = values;
@@ -2116,100 +2046,6 @@ public class Proxy {
 			out.rawData = null;
 		}
 		return out;
-	}
-
-	/** Compresses bytes into a standard zlib stream (what 1.7 chunk packets carry on the wire). */
-	private static byte[] deflateZlib(byte[] raw) {
-		Deflater deflater = new Deflater();
-		try {
-			deflater.setInput(raw);
-			deflater.finish();
-			ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, raw.length / 4));
-			byte[] buf = new byte[8192];
-			while (!deflater.finished()) {
-				int n = deflater.deflate(buf);
-				if (n <= 0) break;
-				out.write(buf, 0, n);
-			}
-			return out.toByteArray();
-		} finally {
-			deflater.end();
-		}
-	}
-
-	/**
-	 * Converts a 1.8-layout chunk payload (grouped 16-bit block states, block light, optional sky
-	 * light, optional biomes) into a 1.7 inflated chunk payload (grouped lower block ids, metadata
-	 * nibbles, block light, optional sky light, optional upper-id nibbles, optional biomes).
-	 * {@code outUpperMask[0]} receives the section mask of sections that carry non-zero upper ids.
-	 */
-	private static byte[] convert18ChunkTo17(byte[] data18, int lowMask, boolean full, boolean hasSky,
-			int[] outUpperMask) {
-		int lc = Integer.bitCount(lowMask);
-		int per = 8192 + 2048 + (hasSky ? 2048 : 0);
-		if (data18 == null || data18.length != lc * per + (full ? 256 : 0)) return null;
-		int[] states = new int[lc * 4096];
-		int stateBase = 0;
-		int upperMask = 0;
-		int sectionIndex = 0;
-		for (int section = 0; section < 16; section++) {
-			if ((lowMask & (1 << section)) == 0) continue;
-			boolean upper = false;
-			for (int k = 0; k < 4096; k++) {
-				int state = (data18[stateBase + (k << 1)] & 0xFF)
-						| ((data18[stateBase + (k << 1) + 1] & 0xFF) << 8);
-				states[sectionIndex * 4096 + k] = state;
-				if ((state >> 12) != 0) upper = true;
-			}
-			if (upper) upperMask |= 1 << section;
-			stateBase += 8192;
-			sectionIndex++;
-		}
-		int blockLightBase = lc * 8192;
-		int skyLightBase = blockLightBase + lc * 2048;
-		int upperCount = Integer.bitCount(upperMask);
-		int outLen = lc * (4096 + 2048 + 2048) + (hasSky ? lc * 2048 : 0) + upperCount * 2048
-				+ (full ? 256 : 0);
-		byte[] out = new byte[outLen];
-		int pos = 0;
-		// lower 8 bits of block id (state >> 4)
-		for (int s = 0; s < lc; s++) {
-			for (int k = 0; k < 4096; k++) {
-				out[pos++] = (byte) ((states[s * 4096 + k] >> 4) & 0xFF);
-			}
-		}
-		// metadata nibbles
-		for (int s = 0; s < lc; s++) {
-			int off = pos;
-			for (int k = 0; k < 4096; k++) putNibble(out, off, k, states[s * 4096 + k] & 0xF);
-			pos += 2048;
-		}
-		// block light
-		System.arraycopy(data18, blockLightBase, out, pos, lc * 2048);
-		pos += lc * 2048;
-		if (hasSky) {
-			System.arraycopy(data18, skyLightBase, out, pos, lc * 2048);
-			pos += lc * 2048;
-		}
-		// upper id nibbles for sections flagged in upperMask
-		int sIndex = 0;
-		for (int section = 0; section < 16; section++) {
-			if ((lowMask & (1 << section)) == 0) continue;
-			if ((upperMask & (1 << section)) != 0) {
-				int off = pos;
-				for (int k = 0; k < 4096; k++) {
-					putNibble(out, off, k, (states[sIndex * 4096 + k] >> 12) & 0xF);
-				}
-				pos += 2048;
-			}
-			sIndex++;
-		}
-		if (full) {
-			System.arraycopy(data18, lc * per, out, pos, 256);
-			pos += 256;
-		}
-		if (outUpperMask != null) outUpperMask[0] = upperMask;
-		return pos == outLen ? out : null;
 	}
 
 	/** 1.7 bulk worldChunks (zlib-compressed 1.7 chunks) -> 1.8 bulk worldChunks (raw 1.8 chunks). */
@@ -2983,19 +2819,6 @@ public class Proxy {
 		if (is18ChunkTarget(packet)) return true;
 		return hasField(packet, "chunkX") && hasField(packet, "chunkZ") && hasField(packet, "full")
 				&& hasField(packet, "sections") && hasField(packet, "dataLength") && hasField(packet, "data");
-	}
-
-	private static int nibble(byte[] data, int offset, int index) {
-		int b = data[offset + (index >> 1)] & 0xFF;
-		return (index & 1) == 0 ? (b & 0xF) : ((b >> 4) & 0xF);
-	}
-
-	private static void putNibble(byte[] data, int offset, int index, int value) {
-		int p = offset + (index >> 1);
-		int cur = data[p] & 0xFF;
-		if ((index & 1) == 0) cur = (cur & 0xF0) | (value & 0xF);
-		else cur = (cur & 0x0F) | ((value & 0xF) << 4);
-		data[p] = (byte) cur;
 	}
 
 	/**
@@ -6757,9 +6580,9 @@ public class Proxy {
 		List<Object> values = new ArrayList<Object>();
 		Map<String, Integer> used = new HashMap<String, Integer>();
 		if (target.layout != null) {
-			buildLayout(target.layout, fields, overrides, values, used);
+			PacketFieldMapper.buildLayout(target.layout, fields, overrides, values, used);
 		} else {
-			buildFlat(target, fields, overrides, values, used);
+			PacketFieldMapper.buildFlat(target, fields, overrides, values, used);
 		}
 		return values;
 	}
@@ -7297,49 +7120,7 @@ public class Proxy {
 		overrides.put(name, Integer.valueOf((int) Math.round(eff) + delta));
 	}
 
-	// ------------------------------------------------------------------ source value collection
-
-	private static void collectFlat(Packet packet, List<Object> values, Map<String, List<Object>> out) {
-		int count = Math.max(packet.args.size(), packet.argsDesc.size());
-		for (int i = 0; i < count; i++) {
-			String name = i < packet.argsDesc.size() ? packet.argsDesc.get(i) : null;
-			if (name == null || name.isEmpty()) name = "arg" + i;
-			Object value = i < values.size() ? values.get(i) : null;
-			addValue(out, name, value);
-		}
-	}
-
-	private static void collectLayout(PacketLayout layout, List<Object> values, Map<String, List<Object>> out) {
-		int[] cursor = new int[] { 0 };
-		Map<String, Object> env = new HashMap<String, Object>();
-		collectItems(layout.getItems(), values, cursor, env, out);
-	}
-
-	private static void collectItems(List<PacketLayout.Item> items, List<Object> values, int[] cursor,
-			Map<String, Object> env, Map<String, List<Object>> out) {
-		int synthetic = 0;
-		for (PacketLayout.Item item : items) {
-			if (item instanceof PacketLayout.Field) {
-				PacketLayout.Field f = (PacketLayout.Field) item;
-				Object value = cursor[0] < values.size() ? values.get(cursor[0]++) : defaultValue(f.type);
-				String name = f.name != null ? f.name : "field" + (synthetic++);
-				addValue(out, name, value);
-				env.put(name, value);
-			} else if (item instanceof PacketLayout.Repeat) {
-				PacketLayout.Repeat r = (PacketLayout.Repeat) item;
-				long n = PacketLayout.evalLongExpr(r.countExpr, env);
-				for (long i = 0; i < n; i++) collectItems(r.body, values, cursor, env, out);
-			} else if (item instanceof PacketLayout.Cond) {
-				PacketLayout.Cond c = (PacketLayout.Cond) item;
-				if (PacketLayout.evalBoolExpr(c.condition, env)) collectItems(c.thenItems, values, cursor, env, out);
-				else collectItems(c.elseItems, values, cursor, env, out);
-			} else if (item instanceof PacketLayout.Switch) {
-				PacketLayout.Switch sw = (PacketLayout.Switch) item;
-				PacketLayout.Case c = selectCase(sw, PacketLayout.evalExpr(sw.expr, env));
-				if (c != null) collectItems(c.body, values, cursor, env, out);
-			}
-		}
-	}
+	// ------------------------------------------------------------------ values used by packet synthesis
 
 	private static void addValue(Map<String, List<Object>> map, String name, Object value) {
 		List<Object> list = map.get(name);
@@ -7348,246 +7129,6 @@ public class Proxy {
 			map.put(name, list);
 		}
 		list.add(value);
-	}
-
-	// ------------------------------------------------------------------ target value building
-
-	private static void buildFlat(Packet packet, Map<String, List<Object>> fields, Map<String, Object> overrides,
-			List<Object> out, Map<String, Integer> used) {
-		for (int i = 0; i < packet.args.size(); i++) {
-			String name = i < packet.argsDesc.size() ? packet.argsDesc.get(i) : null;
-			if (name == null || name.isEmpty()) name = "arg" + i;
-			Object raw = lookupValue(name, fields, overrides, used);
-			Class<?> type = packet.args.get(i);
-			if (raw == ABSENT && type == byte[].class && !name.toLowerCase().contains("nbt")) {
-				out.add(new byte[0]);
-			} else {
-				out.add(raw == ABSENT ? defaultValue(type) : coerce(raw, type));
-			}
-		}
-	}
-
-	private static void buildLayout(PacketLayout layout, Map<String, List<Object>> fields, Map<String, Object> overrides,
-			List<Object> out, Map<String, Integer> used) {
-		Map<String, Object> env = new HashMap<String, Object>();
-		buildItems(layout.getItems(), fields, overrides, out, used, env);
-	}
-
-	private static void buildItems(List<PacketLayout.Item> items, Map<String, List<Object>> fields,
-			Map<String, Object> overrides, List<Object> out, Map<String, Integer> used, Map<String, Object> env) {
-		int synthetic = 0;
-		for (PacketLayout.Item item : items) {
-			if (item instanceof PacketLayout.Field) {
-				PacketLayout.Field f = (PacketLayout.Field) item;
-				String name = f.name != null ? f.name : "field" + (synthetic++);
-				Object raw = lookupValue(name, fields, overrides, used);
-				Object value;
-				if (raw == ABSENT) {
-					value = (f.lengthExpr != null || (f.type == byte[].class && (name == null || !name.toLowerCase().contains("nbt"))))
-							? new byte[0] : defaultValue(f.type);
-				} else if (f.lengthExpr != null) {
-					int n = (int) PacketLayout.evalLongExpr(f.lengthExpr, env);
-					value = toBytes(raw, n);
-				} else {
-					value = coerce(raw, f.type);
-				}
-				out.add(value);
-				env.put(name, value);
-			} else if (item instanceof PacketLayout.Repeat) {
-				PacketLayout.Repeat r = (PacketLayout.Repeat) item;
-				long n = PacketLayout.evalLongExpr(r.countExpr, env);
-				for (long i = 0; i < n; i++) buildItems(r.body, fields, overrides, out, used, env);
-			} else if (item instanceof PacketLayout.Cond) {
-				PacketLayout.Cond c = (PacketLayout.Cond) item;
-				if (PacketLayout.evalBoolExpr(c.condition, env)) buildItems(c.thenItems, fields, overrides, out, used, env);
-				else buildItems(c.elseItems, fields, overrides, out, used, env);
-			} else if (item instanceof PacketLayout.Switch) {
-				PacketLayout.Switch sw = (PacketLayout.Switch) item;
-				PacketLayout.Case c = selectCase(sw, PacketLayout.evalExpr(sw.expr, env));
-				if (c != null) buildItems(c.body, fields, overrides, out, used, env);
-			}
-		}
-	}
-
-	/**
-	 * Rebuilds a repeated recipe list, dropping entries whose serializer does not exist in the
-	 * target version. The common named-field pass cannot filter repeated variable-shaped records
-	 * because each record contributes different field names depending on its serializer.
-	 */
-	private static List<Object> translateRecipeValues(List<Object> sourceValues, PacketLayout sourceLayout,
-			PacketLayout targetLayout, Versions targetVer) {
-		if (sourceValues == null || sourceValues.isEmpty()) return null;
-		List<PacketLayout.Item> srcItems = sourceLayout.getItems();
-		List<PacketLayout.Item> dstItems = targetLayout.getItems();
-		if (srcItems.size() != 2 || dstItems.size() != 2) return null;
-		if (!(srcItems.get(0) instanceof PacketLayout.Field) || !(srcItems.get(1) instanceof PacketLayout.Repeat)) return null;
-		if (!(dstItems.get(0) instanceof PacketLayout.Field) || !(dstItems.get(1) instanceof PacketLayout.Repeat)) return null;
-		PacketLayout.Repeat srcRepeat = (PacketLayout.Repeat) srcItems.get(1);
-		PacketLayout.Repeat dstRepeat = (PacketLayout.Repeat) dstItems.get(1);
-		Object countValue = sourceValues.get(0);
-		if (!(countValue instanceof Number)) return null;
-		int count = ((Number) countValue).intValue();
-		int cursor = 1;
-		List<Map<String, List<Object>>> kept = new ArrayList<Map<String, List<Object>>>();
-		for (int i = 0; i < count; i++) {
-			int start = cursor;
-			cursor = skipLayoutItems(srcRepeat.body, sourceValues, cursor, new HashMap<String, Object>());
-			if (cursor <= start || cursor > sourceValues.size()) return null;
-			Map<String, List<Object>> recordFields = new LinkedHashMap<String, List<Object>>();
-			collectItems(srcRepeat.body, sourceValues.subList(start, cursor), new int[] { 0 },
-					new HashMap<String, Object>(), recordFields);
-			String serializer = firstString(recordFields.get("serializer"));
-			String bareSerializer = bareRecipeSerializer(serializer);
-			if (recipeSerializerSupported(targetVer, bareSerializer)) {
-				if (serializer != null) {
-					List<Object> serializerValues = recordFields.get("serializer");
-					if (serializerValues != null && !serializerValues.isEmpty()) {
-						serializerValues.set(0, formatRecipeSerializer(serializer, targetVer == null ? 0 : targetVer.protocolNumber));
-					}
-				}
-				kept.add(recordFields);
-			}
-		}
-		if (cursor != sourceValues.size()) return null;
-		List<Object> out = new ArrayList<Object>();
-		out.add(Integer.valueOf(kept.size()));
-		for (Map<String, List<Object>> recordFields : kept) {
-			buildItems(dstRepeat.body, recordFields, new LinkedHashMap<String, Object>(), out,
-					new HashMap<String, Integer>(), new HashMap<String, Object>());
-		}
-		return out;
-	}
-
-	private static int skipLayoutItems(List<PacketLayout.Item> items, List<Object> values, int cursor,
-			Map<String, Object> env) {
-		for (PacketLayout.Item item : items) {
-			if (item instanceof PacketLayout.Field) {
-				if (cursor >= values.size()) return -1;
-				PacketLayout.Field f = (PacketLayout.Field) item;
-				Object value = values.get(cursor++);
-				if (f.name != null) env.put(f.name, value);
-			} else if (item instanceof PacketLayout.Repeat) {
-				PacketLayout.Repeat r = (PacketLayout.Repeat) item;
-				long n = PacketLayout.evalLongExpr(r.countExpr, env);
-				if (n < 0 || n > 1000000L) return -1;
-				for (long i = 0; i < n; i++) {
-					cursor = skipLayoutItems(r.body, values, cursor, env);
-					if (cursor < 0) return -1;
-				}
-			} else if (item instanceof PacketLayout.Cond) {
-				PacketLayout.Cond c = (PacketLayout.Cond) item;
-				List<PacketLayout.Item> branch = PacketLayout.evalBoolExpr(c.condition, env) ? c.thenItems : c.elseItems;
-				cursor = skipLayoutItems(branch, values, cursor, env);
-				if (cursor < 0) return -1;
-			} else if (item instanceof PacketLayout.Switch) {
-				PacketLayout.Switch sw = (PacketLayout.Switch) item;
-				PacketLayout.Case c = selectCase(sw, PacketLayout.evalExpr(sw.expr, env));
-				if (c != null) {
-					cursor = skipLayoutItems(c.body, values, cursor, env);
-					if (cursor < 0) return -1;
-				}
-			}
-		}
-		return cursor;
-	}
-
-	private static String firstString(List<Object> values) {
-		if (values == null || values.isEmpty() || values.get(0) == null) return null;
-		return String.valueOf(values.get(0));
-	}
-
-	private static String bareRecipeSerializer(String serializer) {
-		if (serializer == null) return null;
-		return serializer.startsWith("minecraft:") ? serializer.substring(10) : serializer;
-	}
-
-	/** 19w03a+ (protocol 453+) writes namespaced registry ids; earlier versions use bare names. */
-	private static String formatRecipeSerializer(String serializer, int targetProtocol) {
-		if (serializer == null) return null;
-		String bare = bareRecipeSerializer(serializer);
-		if (targetProtocol >= 453) {
-			return bare.indexOf(':') >= 0 ? bare : "minecraft:" + bare;
-		}
-		return bare;
-	}
-
-	private static boolean recipeSerializerSupported(Versions target, String serializer) {
-		if (serializer == null) return true;
-		if (target.protocolNumber > 498) return true;
-		if (recipeSerializerSet(target.protocolNumber).contains(serializer)) return true;
-		// Unknown/custom serializer names (e.g. data-pack/mod serializers) are preserved; only
-		// names that existed in another vanilla 1.13/1.14 version are known to be rejected here.
-		return !KNOWN_RECIPE_SERIALIZERS.contains(serializer);
-	}
-
-	private static final Set<String> KNOWN_RECIPE_SERIALIZERS = buildKnownRecipeSerializers();
-
-	private static Set<String> buildKnownRecipeSerializers() {
-		Set<String> all = new HashSet<String>();
-		for (int protocol : new int[] { 404, 440, 448, 451, 453, 456, 490 }) all.addAll(recipeSerializerSet(protocol));
-		return all;
-	}
-
-	private static Set<String> recipeSerializerSet(int protocol) {
-		Set<String> s = new HashSet<String>();
-		s.add("crafting_shaped");
-		s.add("crafting_shapeless");
-		s.add("smelting");
-		s.add("crafting_special_armordye");
-		s.add("crafting_special_bannerduplicate");
-		s.add("crafting_special_bookcloning");
-		s.add("crafting_special_firework_rocket");
-		s.add("crafting_special_firework_star");
-		s.add("crafting_special_firework_star_fade");
-		s.add("crafting_special_mapcloning");
-		s.add("crafting_special_mapextending");
-		s.add("crafting_special_shielddecoration");
-		s.add("crafting_special_shulkerboxcoloring");
-		s.add("crafting_special_tippedarrow");
-		if (protocol < 440) {
-			s.add("crafting_special_banneraddpattern");
-			s.add("crafting_special_repairitem");
-			return s;
-		}
-		s.add("crafting_special_suspiciousstew");
-		if (protocol <= 447 || protocol >= 490) s.add("crafting_special_repairitem");
-		if (protocol >= 451) {
-			s.add("blasting");
-			s.add("smoking");
-		}
-		if (protocol >= 453) s.add("campfire_cooking");
-		if (protocol >= 456) s.add("stonecutting");
-		return s;
-	}
-
-	private static final Object ABSENT = new Object();
-
-	private static Object lookupValue(String name, Map<String, List<Object>> fields, Map<String, Object> overrides,
-			Map<String, Integer> used) {
-		if (overrides.containsKey(name)) return overrides.get(name);
-		List<Object> list = fields.get(name);
-		if (list == null) return ABSENT;
-		int idx = used.containsKey(name) ? used.get(name) : 0;
-		if (idx >= list.size()) return ABSENT;
-		used.put(name, idx + 1);
-		return list.get(idx);
-	}
-
-	private static PacketLayout.Case selectCase(PacketLayout.Switch sw, Object value) {
-		PacketLayout.Case def = null;
-		for (PacketLayout.Case c : sw.cases) {
-			if (c.label == null) {
-				def = c;
-			} else if (value instanceof Number) {
-				try {
-					if (Long.parseLong(c.label.trim()) == ((Number) value).longValue()) return c;
-				} catch (NumberFormatException ignored) {
-				}
-			} else if (PacketLayout.matchesLabel(c.label, value)) {
-				return c;
-			}
-		}
-		return def;
 	}
 
 	// ------------------------------------------------------------------ special conversions
@@ -9173,83 +8714,4 @@ public class Proxy {
 		return false;
 	}
 
-	// ------------------------------------------------------------------ type coercion / defaults
-
-	private static Object defaultValue(Class<?> type) {
-		if (type == Byte.TYPE) return Byte.valueOf((byte) 0);
-		if (type == Short.TYPE) return Short.valueOf((short) 0);
-		if (type == Integer.TYPE || type == DefinedPacket.VarInt.class) return Integer.valueOf(0);
-		if (type == Long.TYPE || type == DefinedPacket.VarLong.class) return Long.valueOf(0L);
-		if (type == Float.TYPE) return Float.valueOf(0.0f);
-		if (type == Double.TYPE) return Double.valueOf(0.0);
-		if (type == Boolean.TYPE) return Boolean.FALSE;
-		if (type == Character.TYPE) return Character.valueOf((char) 0);
-		if (type == String.class) return "";
-		// Missing byte[] fields default to null so optional NBT tails are written as the "no tag"
-		// marker (short -1) by the item-stack writers. Generic byte[] writers treat null as empty.
-		if (type == byte[].class) return null;
-		if (type == DefinedPacket.Bytes.class) return new byte[0];
-		if (type == DefinedPacket.LpVec3.class) return new byte[] { 0 };
-		if (type == short[].class) return new short[0];
-		if (type == int[].class) return new int[0];
-		if (type == long[].class) return new long[0];
-		if (type == ItemStackData.class || type == DefinedPacket.ItemStack.class) return ItemStackData.EMPTY;
-		return null;
-	}
-
-	/** Coerces a source value to the wrapper/type the target packet writer expects. */
-	private static Object coerce(Object raw, Class<?> type) {
-		if (raw == null) {
-			// A present-but-null optional field (notably a null NBT byte[] on legacy item stacks)
-			// must stay null so writers can emit the "no tag" marker (-1) instead of empty NBT.
-			if (type == byte[].class || type == DefinedPacket.Bytes.class
-					|| type == Nbt.class || type == DefinedPacket.NBT.class) {
-				return null;
-			}
-			return defaultValue(type);
-		}
-		if (type == Byte.TYPE) return Byte.valueOf(raw instanceof Number ? ((Number) raw).byteValue() : raw instanceof Boolean ? (byte) (((Boolean) raw).booleanValue() ? 1 : 0) : 0);
-		if (type == Short.TYPE) return Short.valueOf(raw instanceof Number ? ((Number) raw).shortValue() : raw instanceof Boolean ? (short) (((Boolean) raw).booleanValue() ? 1 : 0) : 0);
-		if (type == Integer.TYPE) return Integer.valueOf(raw instanceof Number ? ((Number) raw).intValue() : raw instanceof Boolean ? (((Boolean) raw).booleanValue() ? 1 : 0) : 0);
-		if (type == Long.TYPE) return Long.valueOf(raw instanceof Number ? ((Number) raw).longValue() : raw instanceof Boolean ? (((Boolean) raw).booleanValue() ? 1L : 0L) : 0L);
-		if (type == Float.TYPE) return Float.valueOf(raw instanceof Number ? ((Number) raw).floatValue() : 0f);
-		if (type == Double.TYPE) return Double.valueOf(raw instanceof Number ? ((Number) raw).doubleValue() : 0.0);
-		if (type == Boolean.TYPE) {
-			if (raw instanceof Boolean) return raw;
-			if (raw instanceof Number) return Boolean.valueOf(((Number) raw).byteValue() != 0);
-			return Boolean.FALSE;
-		}
-		if (type == Character.TYPE) {
-			if (raw instanceof Character) return raw;
-			if (raw instanceof Number) return Character.valueOf((char) ((Number) raw).intValue());
-			return Character.valueOf((char) 0);
-		}
-		if (type == DefinedPacket.VarInt.class) return Integer.valueOf(raw instanceof Number ? ((Number) raw).intValue() : 0);
-		if (type == DefinedPacket.VarLong.class) return Long.valueOf(raw instanceof Number ? ((Number) raw).longValue() : 0L);
-		if (type == String.class) return raw instanceof String ? raw : String.valueOf(raw);
-		if (type == byte[].class) return raw instanceof byte[] ? raw : new byte[0];
-		if (type == short[].class) return raw instanceof short[] ? raw : new short[0];
-		if (type == int[].class) return raw instanceof int[] ? raw : new int[0];
-		if (type == long[].class) return raw instanceof long[] ? raw : new long[0];
-		if (type == Nbt.class || type == DefinedPacket.NBT.class) return raw instanceof Nbt ? raw : null;
-		if (type == ItemStackData.class || type == DefinedPacket.ItemStack.class) {
-			return raw instanceof ItemStackData ? raw : ItemStackData.EMPTY;
-		}
-		if (type == DefinedPacket.Bytes.class) return raw instanceof byte[] ? raw : new byte[0];
-		if (type == DefinedPacket.LpVec3.class) {
-			if (raw instanceof byte[] && ((byte[]) raw).length > 0) return raw;
-			if (raw instanceof byte[] || raw instanceof Number) return raw;
-			return new byte[] { 0 };
-		}
-		return raw;
-	}
-
-	private static byte[] toBytes(Object raw, int expectedLength) {
-		if (expectedLength < 0) expectedLength = 0;
-		byte[] source = raw instanceof byte[] ? (byte[]) raw : new byte[0];
-		if (source.length == expectedLength) return source;
-		byte[] result = new byte[expectedLength];
-		System.arraycopy(source, 0, result, 0, Math.min(source.length, expectedLength));
-		return result;
-	}
 }
