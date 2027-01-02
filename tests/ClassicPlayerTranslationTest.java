@@ -31,6 +31,8 @@ public final class ClassicPlayerTranslationTest {
 		testAlphaCameraSpawn(classic);
 		testClassicLoginReply(classic);
 		testClassicBlockUpdate(classic);
+		testClassicAbilityLimits(classic);
+		testOldServerHealth();
 		System.out.println("Classic player translation checks passed");
 	}
 
@@ -79,6 +81,39 @@ public final class ClassicPlayerTranslationTest {
 		ParsedPacket update262 = roundTrip(target262,
 				fullProxy().translate(source, classic, target262, PLAY, CLIENTBOUND));
 		expect(update262, "blockState", 137); // oak_log in 26.2
+	}
+
+	private static void testClassicAbilityLimits(Versions classic) {
+		ParsedPacket spawn = classicPacket(classic, (byte) -1, true, 64, 0, 0);
+		for (String label : List.of("b1.8-pre1", "1.2.1", "1.7.10", "26.2", "26.4.1")) {
+			Versions target = Utils.getVersionByName(label);
+			ParsedPacket teleport = fullProxy().translate(spawn, classic, target, PLAY, CLIENTBOUND);
+			require(teleport.followUps != null, label + " should limit abilities on spawn");
+			ParsedPacket health = null;
+			for (ParsedPacket followUp : teleport.followUps) {
+				ParsedPacket sent = roundTrip(target, followUp);
+				if (sent.packet.packetType == PacketType.playerHealth) health = sent;
+			}
+			require(health != null, label + " should receive a food level");
+			expect(health, "hunger", 6);
+		}
+		// Clients from before hunger and flight have nothing to limit.
+		Versions alpha = Utils.getVersionByName("a1.2.6");
+		ParsedPacket teleport = fullProxy().translate(spawn, classic, alpha, PLAY, CLIENTBOUND);
+		require(teleport.followUps == null || teleport.followUps.isEmpty(), "a1.2.6 needs no ability limits");
+	}
+
+	private static void testOldServerHealth() {
+		Versions server = Utils.getVersionByName("a1.2.6");
+		ByteBuffer bytes = ByteBuffer.allocate(2);
+		bytes.put((byte) 8).put((byte) 15).flip();
+		ParsedPacket source = read(server, bytes);
+		for (String label : List.of("b1.8-pre1", "26.2")) {
+			Versions target = Utils.getVersionByName(label);
+			ParsedPacket health = roundTrip(target,
+					fullProxy().translate(source, server, target, PLAY, CLIENTBOUND));
+			expect(health, "hunger", 6);
+		}
 	}
 
 	private static Proxy fullProxy() {

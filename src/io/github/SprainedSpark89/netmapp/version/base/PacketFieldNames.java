@@ -519,6 +519,7 @@ public final class PacketFieldNames {
 		alias(PacketType.playerHandAction, "status", "action");
 		alias(PacketType.playerHealth);
 		alias(PacketType.playerHealth, "health", "health");
+		alias(PacketType.playerHealth, "food", "hunger");
 		alias(PacketType.playerHealth, "hunger", "hunger");
 		alias(PacketType.playerHealth, "saturation", "saturation");
 		alias(PacketType.playerInfo);
