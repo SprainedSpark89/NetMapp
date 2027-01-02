@@ -744,6 +744,13 @@ public class NetMapp {
 									}
 								}
 							}
+							// Disconnect/kick (and login rejection) end the logical session whichever
+							// side sent them. Forward the packet if the destination understands it, then
+							// tear the connection down from one place at the bottom of this block.
+							// Old clients rely on this: a1.2.6 sends a 0xFF "Quitting" packet when the
+							// player leaves and then stops reading, and classic servers without a
+							// disconnect packet can only signal a kick by closing the socket.
+							boolean sessionEnding = endsSession(parsed, src, dst);
 							String previousPacket = lastPacket;
 							lastPacket = parsed.packet.packetType + "#" + parsed.packet.packetID + " ("
 									+ src.version.version + " -> " + dst.version.version + ", " + flow + ")";
@@ -753,62 +760,68 @@ public class NetMapp {
 							} catch (RuntimeException e) {
 								log.log(Level.WARNING, "Proxy remap failed for " + parsed.packet.packetType + " ("
 										+ src.version.version + " -> " + dst.version.version + "): " + e.getMessage());
+								if (sessionEnding) return;
 								continue;
 							}
 							if (translated == null || translated.packet == null) {
 								if (translated != null && translated.consumed) {
 									log.fine("Proxy: consumed " + parsed.packet.packetType + " locally ("
 											+ src.version.version + " -> " + dst.version.version + ")");
-									if(parsed.packet.packetType == PacketType.disconnect && in.isConnected() && out.isConnected()) {
-										closeQuietly(in);
-										closeQuietly(out);
+								} else if (sessionEnding) {
+									// The destination version has no equivalent packet (c0.0.15a has
+									// no disconnect packet at all): closing the socket is the disconnect.
+									log.fine("Proxy: " + dst.version.version + " has no " + parsed.packet.packetType
+											+ " packet; closing the connection");
+								} else {
+									log.warning("Proxy: no target packet for " + parsed.packet.packetType + " in "
+											+ dst.version.version + " (" + dst.state + "/" + flow + ")");
+								}
+							} else {
+								if (listener.dumpPackets) {
+									log.info("Proxy translated packet (" + (clientToServer ? "C2S" : "S2C") + "):\n"
+											+ PacketInspector.dump(translated));
+								}
+								byte[] bytes;
+								try {
+									synchronized (dst) {
+										bytes = dst.encode(translated.packet, translated.values);
 									}
+								} catch (RuntimeException e) {
+									log.log(Level.WARNING, "Proxy encode failed for " + translated.packet.packetType + " ("
+											+ dst.version.version + "); previous packet " + previousPacket, e);
+									if (sessionEnding) return;
 									continue;
 								}
-								log.warning("Proxy: no target packet for " + parsed.packet.packetType + " in "
-										+ dst.version.version + " (" + dst.state + "/" + flow + ")");
-								if(parsed.packet.packetType == PacketType.disconnect && in.isConnected() && out.isConnected()) {
-									closeQuietly(in);
-									closeQuietly(out);
-								}
-								continue;
-							}
-							if (listener.dumpPackets) {
-								log.info("Proxy translated packet (" + (clientToServer ? "C2S" : "S2C") + "):\n"
-										+ PacketInspector.dump(translated));
-							}
-							byte[] bytes;
-							try {
-								synchronized (dst) {
-									bytes = dst.encode(translated.packet, translated.values);
-								}
-							} catch (RuntimeException e) {
-								log.log(Level.WARNING, "Proxy encode failed for " + translated.packet.packetType + " ("
-										+ dst.version.version + "); previous packet " + previousPacket, e);
-								continue;
-							}
-							if (clientToServer) writeAll(out, bytes);
-							else writeClient(out, bytes, link);
-							if (translated.followUps != null) {
-								for (ParsedPacket extra : translated.followUps) {
-									byte[] extraBytes;
-									try {
-										synchronized (dst) {
-											extraBytes = dst.encode(extra.packet, extra.values);
+								if (clientToServer) writeAll(out, bytes);
+								else writeClient(out, bytes, link);
+								if (translated.followUps != null) {
+									for (ParsedPacket extra : translated.followUps) {
+										byte[] extraBytes;
+										try {
+											synchronized (dst) {
+												extraBytes = dst.encode(extra.packet, extra.values);
+											}
+										} catch (RuntimeException e) {
+											log.log(Level.WARNING, "Proxy encode failed for follow-up "
+													+ extra.packet.packetType + " (" + dst.version.version + "); previous packet "
+													+ previousPacket, e);
+											break;
 										}
-									} catch (RuntimeException e) {
-										log.log(Level.WARNING, "Proxy encode failed for follow-up "
-												+ extra.packet.packetType + " (" + dst.version.version + "); previous packet "
-												+ previousPacket, e);
-										break;
+										if (clientToServer) writeAll(out, extraBytes);
+										else writeClient(out, extraBytes, link);
+										if (endsSession(extra, src, dst)) {
+											sessionEnding = true;
+											break;
+										}
 									}
-									if (clientToServer) writeAll(out, extraBytes);
-									else writeClient(out, extraBytes, link);
 								}
+								if (endsSession(translated, src, dst)) sessionEnding = true;
 							}
-							if(parsed.packet.packetType == PacketType.disconnect && in.isConnected() && out.isConnected()) {
-								closeQuietly(in);
-								closeQuietly(out);
+							if (sessionEnding) {
+								log.fine("Proxy: " + parsed.packet.packetType + " ended the session ("
+										+ src.version.version + " -> " + dst.version.version
+										+ "); closing both sides");
+								return; // finally closes both sockets
 							}
 						}
 					} finally {
@@ -834,6 +847,18 @@ public class NetMapp {
 			closeQuietly(in);
 			if (!keepClientForStatus) closeQuietly(out);
 		}
+	}
+
+	/**
+	 * True when handling {@code packet} ends the proxied session. Disconnect/kick and login
+	 * rejection packets are terminal in every state except STATUS, where legacy servers reuse
+	 * the 0xFF disconnect packet as their server-list response.
+	 */
+	private static boolean endsSession(ParsedPacket packet, PacketSession src, PacketSession dst) {
+		if (packet == null || packet.packet == null || !packet.packet.packetType.endsConnection()) return false;
+		if (src != null && PacketSession.STATUS.equals(src.state)) return false;
+		if (dst != null && PacketSession.STATUS.equals(dst.state)) return false;
+		return true;
 	}
 
 	/**

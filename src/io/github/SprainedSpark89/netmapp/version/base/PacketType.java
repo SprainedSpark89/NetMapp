@@ -279,5 +279,14 @@ public enum PacketType {
 	unknownClientboundUpdateUnlockedEffectsPacket,
 	unknownClientboundOpenDoorPacket,
 	unknownClientboundChangeDimensionTypePacket,
-	unknownClientboundUpdatePlayerUnlocksPacket,
+	unknownClientboundUpdatePlayerUnlocksPacket;
+
+	/**
+	 * True for packets whose job is to end the connection: a disconnect/kick in either direction
+	 * or a 1.7+ login rejection. The proxy closes both sides once one of these has been delivered
+	 * (or deliberately dropped because the destination protocol has no equivalent packet).
+	 */
+	public boolean endsConnection() {
+		return this == disconnect || this == loginFail;
+	}
 }
