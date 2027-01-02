@@ -157,6 +157,11 @@ public class Proxy {
 	private static volatile int[] config2641Kinds;
 	private static volatile byte[][] config2641Bodies;
 	/** 26.2 block-state/biome ids matching the bundled vanilla registry data. */
+	/**
+	 * Entity id given to a newer client on a classic server. Classic calls the client -1/255 and
+	 * numbers other players from 0, so 0 would make the client share an id with another player.
+	 */
+	private static final int CLASSIC_SELF_ENTITY_ID = 255;
 	private static final int CONFIG_26_2_PLAINS_BIOME_ID = 40;
 	private static final int CONFIG_26_2_OVERWORLD_DIMENSION_TYPE_ID = 0;
 	/** minecraft:player entity type registry id in the bundled 26.2 configuration. */
@@ -7486,10 +7491,16 @@ public class Proxy {
 					if (hasField(targetPacket, "mppass")) overrides.put("mppass", "");
 					if (hasField(targetPacket, "unused")) overrides.put("unused", Byte.valueOf((byte) 0));
 				} else if ("alpha".equals(targetVer.networkType)) {
-					// Alpha clients expect the server login reply to confirm with {0, "", ""}.
-					if (hasField(targetPacket, "protocolOrPlayerId")) overrides.put("protocolOrPlayerId", Integer.valueOf(0));
+					// Alpha clients expect the server login reply to confirm with {id, "", ""}.
+					if (hasField(targetPacket, "protocolOrPlayerId")) {
+						overrides.put("protocolOrPlayerId",
+								Integer.valueOf(sourceIsClassic ? CLASSIC_SELF_ENTITY_ID : 0));
+					}
 					if (hasField(targetPacket, "username")) overrides.put("username", "");
 					if (hasField(targetPacket, "password")) overrides.put("password", "");
+				} else if (sourceIsClassic && hasField(targetPacket, "protocolOrPlayerId")) {
+					// Beta/release login replies also carry the client's own entity id in this field.
+					overrides.put("protocolOrPlayerId", Integer.valueOf(CLASSIC_SELF_ENTITY_ID));
 				}
 			}
 		}

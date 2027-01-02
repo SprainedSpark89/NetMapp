@@ -1,5 +1,6 @@
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.List;
 
 import io.github.SprainedSpark89.netmapp.version.base.Packet;
@@ -28,8 +29,33 @@ public final class ClassicPlayerTranslationTest {
 		testModernPlayer(classic, move);
 		testNativeClassicPlayer(classic, spawn, move);
 		testAlphaCameraSpawn(classic);
+		testClassicLoginReply(classic);
 		testClassicBlockUpdate(classic);
 		System.out.println("Classic player translation checks passed");
+	}
+
+	private static void testClassicLoginReply(Versions classic) {
+		Packet login = classic.getPacket(PacketType.login, PLAY, CLIENTBOUND);
+		require(login != null, "Missing classic login packet");
+		byte[] raw = new PacketSession(classic, null)
+				.encode(login, Collections.singletonList(String.format("%-64s", "ClassicPlayer")));
+		ParsedPacket source = read(classic, ByteBuffer.wrap(raw));
+		for (String label : List.of("a1.2.6", "b1.0", "b1.7.3", "1.2.1")) {
+			Versions target = Utils.getVersionByName(label);
+			Proxy proxy = fullProxy();
+			ParsedPacket translated = proxy.translate(source, classic, target, PLAY, CLIENTBOUND);
+			ParsedPacket reply = roundTrip(target, translated);
+			require(reply.packet.packetType == PacketType.login, label + " login reply type");
+			// Classic self id is -1/255 while its first remote player id is 0; legacy clients read
+			// this first field as their own entity id, so it must not collide with id 0.
+			expect(reply, "protocolOrPlayerId", 255);
+
+			ParsedPacket remoteSpawn = classicPacket(classic, (byte) 0, true, 64, 0, 0);
+			ParsedPacket spawn = roundTrip(target,
+					proxy.translate(remoteSpawn, classic, target, PLAY, CLIENTBOUND));
+			require(spawn.packet.packetType == PacketType.addPlayer, label + " remote spawn type");
+			expect(spawn, "id", 0);
+		}
 	}
 
 	private static void testClassicBlockUpdate(Versions classic) {
