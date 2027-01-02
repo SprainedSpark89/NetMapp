@@ -655,9 +655,10 @@ public class Proxy {
 		if (source == null || source.packet == null || targetVer == null || PacketCodec.isModernVersion(targetVer)) return null;
 		Packet target = targetVer.getPacket(PacketType.login, Packet.UNKNOWN, Packet.CLIENTBOUND);
 		if (target == null) return null;
-		int entityId = valueInt(source, 0, "Protocol | PlayerID", "id", "entityId", "gameVersion");
 		boolean sourceClassic = source.packet.ownerVersion != null
 				&& "classic".equals(source.packet.ownerVersion.networkType);
+		int entityId = sourceClassic ? CLASSIC_SELF_ENTITY_ID
+				: valueInt(source, 0, "Protocol | PlayerID", "id", "entityId", "gameVersion");
 		// Classic servers have no game mode; legacy servers do not enforce survival, so put
 		// clients that understand a game mode field into creative when possible.
 		int gameMode = sourceClassic ? 1 : valueInt(source, 3, "Gamemode", "gameMode", "gamemode");
@@ -754,10 +755,11 @@ public class Proxy {
 		boolean modernConfig = targetVer.protocolNumber >= 764;
 		String username = fieldString(source, "username", "name");
 		if (username == null || username.isEmpty()) username = loginUsername == null ? "" : loginUsername;
-		int entityId = fieldInt(source, 0, "protocolOrPlayerId", "id", "entityId");
-		legacyEntityKinds.put(Integer.valueOf(entityId), Integer.valueOf(-1));
 		boolean sourceClassic = source.packet.ownerVersion != null
 				&& "classic".equals(source.packet.ownerVersion.networkType);
+		int entityId = sourceClassic ? CLASSIC_SELF_ENTITY_ID
+				: fieldInt(source, 0, "protocolOrPlayerId", "id", "entityId");
+		legacyEntityKinds.put(Integer.valueOf(entityId), Integer.valueOf(-1));
 		// A classic server has no server-controlled game mode and no survival rules to enforce;
 		// default its newer clients to creative so they can fly/build like classic creative.
 		int gameMode = sourceClassic ? 1 : fieldInt(source, 0, "gameMode", "gamemode");
